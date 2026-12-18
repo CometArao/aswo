@@ -1,14 +1,16 @@
 # Agente de abastecimiento: núcleo de cálculo
 
-Convierte el texto de una especificación en una compra lista para aprobar: cubica con margen, revisa cotizaciones y reparte el pedido al menor costo total. No tiene dependencias y puede correr en Node o en el navegador.
+Convierte el texto de una especificación en una compra lista para aprobar: cubica con margen, revisa cotizaciones y reparte el pedido al menor costo total. El cálculo no tiene dependencias; solo la lectura del PDF usa `unpdf` (licencia MIT).
 
 ```
+npm install
 npm test        # pruebas
 npm run demo    # caso completo por consola, con datos simulados
 ```
 
 | Archivo | Qué resuelve |
 |---|---|
+| `src/pdf.ts` | Texto del PDF separado por página |
 | `src/lectura.ts` | Lectura con IA y comprobación de cada cita contra el PDF |
 | `src/cubicacion.ts` | Capas del sistema, cantidades, margen, envases y fuentes |
 | `src/riesgos.ts` | Letra chica: validez, anticipo, flete, plazo y sustitutos |
