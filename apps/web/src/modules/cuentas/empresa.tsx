@@ -1,11 +1,51 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Copy } from 'lucide-react';
 import { useState } from 'react';
+import { DatosEmpresa, empresaCompleta } from '@aswo/contracts';
 import { api } from '../../lib/api';
 import { Aviso, Boton, Campo, Cargando } from '../../ui/piezas';
-import { useUsuario } from './sesion';
+import { SESION, useUsuario } from './sesion';
 
 const fecha = (iso: string) => new Date(iso).toLocaleDateString('es-CL', { day: 'numeric', month: 'long' });
+
+/** Los ve el proveedor al cotizar y van en la orden de compra. */
+export function FormularioEmpresa({ listo }: { listo?: () => void }) {
+  const cache = useQueryClient();
+  const { empresa } = useUsuario();
+  const [problema, setProblema] = useState<string | null>(null);
+  const guardar = useMutation({
+    mutationFn: api.guardarEmpresa,
+    onSuccess: (usuario) => {
+      cache.setQueryData(SESION, usuario);
+      listo?.();
+    },
+  });
+  return (
+    <form
+      className="space-y-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const r = DatosEmpresa.safeParse(Object.fromEntries(new FormData(e.currentTarget)));
+        setProblema(r.success ? null : (r.error.issues[0]?.message ?? 'Revisa los datos.'));
+        if (r.success) guardar.mutate(r.data);
+      }}
+    >
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Campo etiqueta="Razón social" name="nombre" defaultValue={empresa.nombre} maxLength={80} required />
+        <Campo etiqueta="RUT" name="rut" defaultValue={empresa.rut ?? ''} placeholder="76.123.456-7" maxLength={20} required />
+        <Campo etiqueta="Giro" name="giro" defaultValue={empresa.giro ?? ''} placeholder="Construcción de viviendas" maxLength={120} required />
+        <Campo etiqueta="Dirección" name="direccion" defaultValue={empresa.direccion ?? ''} maxLength={200} required />
+      </div>
+      <Aviso error={problema ?? guardar.error} />
+      <div className="flex flex-wrap items-center gap-3">
+        <Boton type="submit" cargando={guardar.isPending}>
+          Guardar
+        </Boton>
+        {guardar.isSuccess && !listo ? <span className="text-sm text-emerald-800">Guardado.</span> : null}
+      </div>
+    </form>
+  );
+}
 
 function Invitar() {
   const cache = useQueryClient();
@@ -57,12 +97,24 @@ function Invitar() {
   );
 }
 
-export function PaginaEquipo() {
+export function PaginaEmpresa() {
   const usuario = useUsuario();
   const equipo = useQuery({ queryKey: ['equipo'], queryFn: api.equipo });
   return (
     <main className="mx-auto w-full max-w-3xl space-y-5 p-4 sm:p-6">
-      <h1 className="text-2xl font-bold">Equipo de {usuario.empresa.nombre}</h1>
+      <h1 className="text-2xl font-bold">{usuario.empresa.nombre}</h1>
+      <section className="space-y-4 rounded-xl border border-borde bg-white p-5">
+        <div>
+          <h2 className="font-bold">Datos de la empresa</h2>
+          <p className="text-sm text-tenue">
+            {empresaCompleta(usuario.empresa)
+              ? 'Van en cada solicitud y en la orden de compra.'
+              : 'Complétalos para poder cotizar. Van en cada solicitud y en la orden de compra.'}
+          </p>
+        </div>
+        <FormularioEmpresa />
+      </section>
+      <h2 className="text-lg font-bold">Equipo</h2>
       {usuario.rol === 'dueno' ? <Invitar /> : null}
       <Aviso error={equipo.error} />
       {equipo.isPending ? <Cargando /> : null}

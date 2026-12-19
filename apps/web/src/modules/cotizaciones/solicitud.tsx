@@ -1,19 +1,16 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CircleCheck, FileText, MessageCircle, Sparkles } from 'lucide-react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { MessageCircle, Sparkles } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
-import type { Comparacion, Oferta, VistaCotizaciones } from '@aswo/contracts';
+import { TIPOS_PEDIDO, type Comparacion, type Oferta } from '@aswo/contracts';
 import { api } from '../../lib/api';
 import { dia, numero, pesos } from '../../ui/formato';
 import { Aviso, Boton, Cargando, Practica, TARJETA, Ventana } from '../../ui/piezas';
 import { useUsuario } from '../cuentas/sesion';
+import { claveCotizaciones, useComparacion, type SolicitudVista } from '../obras/flujo';
+import { TarjetaCompra } from './compra';
 
-type SolicitudVista = VistaCotizaciones['cotizaciones'][number];
-
-/** null = cotizaciones directas, sin obra. */
-export const claveCotizaciones = (obra: string | null) => ['cotizaciones', obra];
-
-const cuando = (f: string) => new Date(f).toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' });
+export const cuando = (f: string) => new Date(f).toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' });
 
 /** 9 1234 5678 → 56912345678. null si no es un número chileno. */
 const paraWhatsApp = (telefono: string | null | undefined) => {
@@ -83,92 +80,6 @@ function Aprobacion({ obra, c, oferta, cerrar }: { obra: string | null; c: Solic
         </Boton>
       </div>
     </Ventana>
-  );
-}
-
-/** Qué pasó con la orden en ASWO. */
-function Seguimiento({ obra, c, visible }: { obra: string | null; c: SolicitudVista; visible: boolean }) {
-  const cache = useQueryClient();
-  const enviada = Boolean(c.compra?.enviada);
-  const { data, error } = useQuery({
-    queryKey: ['estado-orden', c.compra?.id],
-    queryFn: () => api.estadoOrden(c.id),
-    enabled: visible && enviada,
-    refetchInterval: 60_000,
-  });
-  const reenviar = useMutation({
-    mutationFn: () => api.reenviarOrden(c.id),
-    onSuccess: () => cache.invalidateQueries({ queryKey: claveCotizaciones(obra) }),
-  });
-  if (!enviada) {
-    return (
-      <div className="space-y-2 rounded-lg bg-acento-fondo p-3">
-        <p>No sabemos si ASWO recibió la orden. Reenviarla no la duplica.</p>
-        <Aviso error={reenviar.error} />
-        <Boton estilo="borde" cargando={reenviar.isPending} onClick={() => reenviar.mutate()}>
-          Reenviar orden
-        </Boton>
-      </div>
-    );
-  }
-  if (!data) return <Aviso error={error} />;
-  if (data.factura) return <p>El proveedor aceptó la orden y subió la factura {data.factura}.</p>;
-  if (data.estado === 'aceptada') return <p>El proveedor aceptó la orden. Falta su factura.</p>;
-  if (data.estado === 'rechazada') {
-    return (
-      <p className="break-words text-red-700">
-        El proveedor rechazó la orden. Anúlala para elegir otra oferta.
-        {data.motivo ? <span className="block">Motivo: {data.motivo}</span> : null}
-      </p>
-    );
-  }
-  if (data.estado === 'sin_orden') return <p className="text-acento-texto">Esta orden ya no está vigente en ASWO.</p>;
-  return <p>Orden enviada. Falta que el proveedor la acepte.</p>;
-}
-
-function CompraAprobada({ obra, c, visible }: { obra: string | null; c: SolicitudVista; visible: boolean }) {
-  const cache = useQueryClient();
-  const [anulando, setAnulando] = useState(false);
-  const anular = useMutation({
-    mutationFn: () => api.anularCompra(c.id),
-    onSuccess: () => cache.invalidateQueries({ queryKey: claveCotizaciones(obra) }),
-  });
-  if (!c.compra) return null;
-  return (
-    <div className="space-y-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm">
-      <p className="flex items-start gap-2 text-emerald-800">
-        <CircleCheck size={18} className="mt-0.5 shrink-0" aria-hidden />
-        <span>
-          Compra aprobada a <strong>{c.compra.oferta.proveedor}</strong> por{' '}
-          <strong>{pesos(c.compra.oferta.total)}</strong>. {c.compra.aprobadaPor}, {cuando(c.compra.fecha)}
-        </span>
-      </p>
-      <Seguimiento obra={obra} c={c} visible={visible} />
-      {c.impedimento ? <p className="text-acento-texto">Después de aprobar hubo cambios. {c.impedimento}</p> : null}
-      <div className="flex flex-wrap gap-2">
-        <Link
-          to={obra ? `/obras/${obra}/orden/${c.id}` : `/cotizaciones/${c.id}/orden`}
-          className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-marca px-4 font-semibold text-white hover:bg-marca-claro"
-        >
-          <FileText size={16} aria-hidden />
-          Ver orden
-        </Link>
-        <Boton estilo="borde" onClick={() => setAnulando(true)}>
-          Anular
-        </Boton>
-      </div>
-      {anulando ? (
-        <Ventana titulo="Anular compra" cerrar={() => setAnulando(false)}>
-          <div className="space-y-4">
-            <p>ASWO le avisa al proveedor que la orden quedó sin efecto. Después puedes elegir otra oferta.</p>
-            <Aviso error={anular.error} />
-            <Boton className="w-full" cargando={anular.isPending} onClick={() => anular.mutate()}>
-              Anular compra
-            </Boton>
-          </div>
-        </Ventana>
-      ) : null}
-    </div>
   );
 }
 
@@ -280,12 +191,7 @@ export function Solicitud({ obra, c, abierta }: { obra: string | null; c: Solici
   const empresa = useUsuario().empresa.nombre;
   const [elegida, setElegida] = useState<Oferta | null>(null);
   const [vista, setVista] = useState(abierta);
-  const { data, error, isFetching, refetch } = useQuery({
-    queryKey: ['comparacion', c.id],
-    queryFn: () => api.comparar(c.id),
-    enabled: vista && c.estado === 'enviada',
-    refetchInterval: (q) => (q.state.data?.pendientes.length ? 30_000 : false),
-  });
+  const { data, error, isFetching, refetch } = useComparacion(c, vista);
   return (
     <details open={vista} onToggle={(e) => setVista(e.currentTarget.open)} className={TARJETA}>
       <summary className="min-h-14 px-4 py-3">
@@ -296,6 +202,7 @@ export function Solicitud({ obra, c, abierta }: { obra: string | null; c: Solici
         <span className="block text-xs text-tenue">
           {c.items.length === 1 ? '1 material' : `${c.items.length} materiales`}, por {c.creadaPor} el{' '}
           {cuando(c.creada)}
+          {c.tipo ? ` · ${TIPOS_PEDIDO[c.tipo]}` : ''}
         </span>
       </summary>
       <div className="space-y-3 border-t border-borde p-4">
@@ -303,7 +210,15 @@ export function Solicitud({ obra, c, abierta }: { obra: string | null; c: Solici
         {c.estado === 'enviando' ? <p className="text-sm text-tenue">Enviando a ASWO…</p> : null}
         {c.estado === 'enviada' ? (
           <>
-            <CompraAprobada obra={obra} c={c} visible={vista} />
+            {c.compra && obra ? (
+              <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">
+                Compraste a <strong>{c.compra.oferta.proveedor}</strong> por {pesos(c.compra.oferta.total)}.{' '}
+                <Link to="?ver=compra" className="font-semibold underline underline-offset-2">
+                  Ver la compra
+                </Link>
+              </p>
+            ) : null}
+            {c.compra && !obra ? <TarjetaCompra obra={obra} c={c} /> : null}
             {!c.compra && c.impedimento && data?.ofertas.length ? (
               <p className="rounded-lg bg-acento-fondo p-3 text-sm">
                 <strong>Todavía no se puede comprar.</strong> {c.impedimento}

@@ -1,10 +1,12 @@
 import type {
   AceptarInvitacion,
   AprobarCubicacion,
+  CambioPedido,
   Comparacion,
   Compra,
   Cotizacion,
   DatoPersona,
+  DatosEmpresa,
   Decision,
   ElegirOferta,
   EstadoOrden,
@@ -13,8 +15,8 @@ import type {
   LineaLista,
   MaterialesPartida,
   NuevaPartida,
+  Pago,
   PedirCotizacion,
-  PedirDirecta,
   PropuestaEnvio,
   Registro,
   ResultadoCatalogo,
@@ -61,6 +63,7 @@ export const api = {
   registrar: (d: Registro) => pedir<Usuario>('POST', '/cuentas', d),
   ingresar: (d: Ingreso) => pedir<Usuario>('POST', '/sesion', d),
   salir: () => pedir<void>('DELETE', '/sesion'),
+  guardarEmpresa: (d: DatosEmpresa) => pedir<Usuario>('PUT', '/empresa', d),
   equipo: () => pedir<Equipo>('GET', '/equipo'),
   invitar: (correo: string) => pedir<{ token: string }>('POST', '/equipo/invitaciones', { correo }),
   invitacion: (token: string) => pedir<{ empresa: string; correo: string }>('POST', '/invitacion/ver', { token }),
@@ -82,7 +85,8 @@ export const api = {
   leerDeNuevo: (id: string) => pedir<VistaObra>('POST', obra(id, '/lectura')),
   guardarDato: (id: string, d: DatoPersona) => pedir<VistaObra>('PUT', obra(id, '/datos'), d),
   sumarPartida: (id: string, d: NuevaPartida) => pedir<VistaObra>('POST', obra(id, '/partidas'), d),
-  guardarEnLista: (id: string, d: LineaLista) => pedir<VistaObra>('PUT', obra(id, '/lista'), d),
+  guardarEnLista: (id: string, lineas: LineaLista[]) => pedir<VistaObra>('PUT', obra(id, '/lista'), { lineas }),
+  guardarPedido: (id: string, d: CambioPedido) => pedir<VistaObra>('PUT', obra(id, '/pedido'), d),
   quitarDeLista: (id: string, clave: string) => pedir<VistaObra>('DELETE', obra(id, `/lista/${clave}`)),
   aprobarDiseno: (id: string, partida: string) => pedir<VistaObra>('POST', obra(id, '/disenos'), { partida }),
   guardarMateriales: (id: string, d: MaterialesPartida) => pedir<VistaObra>('PUT', obra(id, '/materiales'), d),
@@ -100,12 +104,18 @@ export const api = {
   armarEnvio: (comuna: string, despacho: boolean) =>
     pedir<PropuestaEnvio>('GET', `/envio?${new URLSearchParams({ comuna, despacho: String(despacho) })}`),
   directas: () => pedir<VistaCotizaciones['cotizaciones']>('GET', '/cotizaciones'),
-  pedirDirecta: (d: PedirDirecta) => pedir<Cotizacion>('POST', '/cotizaciones', d),
   cotizaciones: (id: string) => pedir<VistaCotizaciones>('GET', obra(id, '/cotizaciones')),
   pedirCotizacion: (id: string, d: PedirCotizacion) => pedir<Cotizacion>('POST', obra(id, '/cotizaciones'), d),
   comparar: (id: string) => pedir<Comparacion>('GET', `/cotizaciones/${id}/comparacion`),
   comprar: (id: string, d: ElegirOferta) => pedir<Compra>('POST', `/cotizaciones/${id}/compra`, d),
   estadoOrden: (id: string) => pedir<EstadoOrden>('GET', `/cotizaciones/${id}/orden`),
   reenviarOrden: (id: string) => pedir<Compra>('POST', `/cotizaciones/${id}/orden`),
+  pagar(id: string, monto: number, archivo: File | null) {
+    const f = new FormData();
+    f.set('monto', String(monto));
+    if (archivo) f.set('archivo', archivo);
+    return pedir<Pago>('POST', `/cotizaciones/${id}/pago`, f);
+  },
+  recibir: (id: string, nota: string | null) => pedir<void>('POST', `/cotizaciones/${id}/recepcion`, { nota }),
   anularCompra: (id: string) => pedir<void>('DELETE', `/cotizaciones/${id}/compra`),
 };

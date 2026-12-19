@@ -1,12 +1,12 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Building2, ClipboardList, LogOut, Search, Users } from 'lucide-react';
+import { Building2, LogOut, MessagesSquare, Search } from 'lucide-react';
 import { Link, Navigate, NavLink, Outlet, useNavigate, useOutletContext } from 'react-router';
 import type { Usuario } from '@aswo/contracts';
 import { api, ErrorApi } from '../../lib/api';
 import logo from '../../ui/logo.svg';
 import { Aviso, Boton, Cargando } from '../../ui/piezas';
 
-const SESION = ['sesion'];
+export const SESION = ['sesion'];
 
 const useSesion = () =>
   useQuery({
@@ -40,10 +40,9 @@ export function SoloSinSesion() {
 }
 
 const PAGINAS = [
-  { a: '/obras', texto: 'Obras', Icono: Building2 },
-  { a: '/cotizaciones', texto: 'Cotizar', Icono: ClipboardList },
+  { a: '/obras', texto: 'Compras', Icono: MessagesSquare },
   { a: '/catalogo', texto: 'Catálogo', Icono: Search },
-  { a: '/equipo', texto: 'Equipo', Icono: Users },
+  { a: '/empresa', texto: 'Empresa', Icono: Building2 },
 ];
 
 export function Privado() {
@@ -70,8 +69,8 @@ export function Privado() {
   return (
     <div className="flex min-h-dvh flex-col">
       <header className="bg-marca text-white print:hidden">
-        <div className="mx-auto flex h-16 max-w-7xl items-center gap-1 px-3 sm:gap-6 sm:px-4">
-          <Link to="/obras" aria-label="Ir a las obras">
+        <div className="mx-auto flex h-16 items-center gap-1 px-3 sm:gap-6 sm:px-4">
+          <Link to="/obras" aria-label="Ir a tus compras">
             <img src={logo} alt="ASWO" className="w-16 sm:w-28" />
           </Link>
           <nav className="flex flex-1 gap-1" aria-label="Principal">

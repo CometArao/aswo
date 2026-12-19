@@ -1,0 +1,64 @@
+# Handoff
+
+Estado al 19 de diciembre de 2026. Rama de trabajo `feat/agente-abastecimiento`; `main` (uso local) y `fork/dokploy` (despliegue de obras.aswo.cl) quedan en el mismo commit.
+
+## Lo hecho
+
+**Obra sin partidas.** Una obra parte eligiendo materiales (catálogo, a mano o recomendados por el agente) y no pide ficha ni partidas. La especificación técnica es opcional y se puede subir después.
+
+**Interfaz agéntica.** La pantalla principal es una conversación a la izquierda y los resultados a la derecha, con etapas: Materiales · Pedido · Ofertas · Compra, y Especificación como opcional (`?ver=`). En el celular se alterna entre Chat y Resultados. El agente puede cambiar el panel de la derecha con su respuesta. Al pie del chat hay una tarjeta con el siguiente paso, calculada por código (`apps/web/src/modules/obras/flujo.ts`), sin IA. La entrada del chat es una sola función `enviar(texto)`, lista para conectar voz.
+
+**Inicio (`/obras`).** Mismo esquema: se escribe o adjunta a la izquierda y se crea un "Pedido del dd-mm-aaaa"; a la derecha, la lista de pedidos con su etapa.
+
+**Flujo completo del diagrama:**
+
+1. Pedir materiales por chat, pegando una lista, con Excel o CSV (lector propio, sin dependencias, en `apps/web/src/lib/planilla.ts`) o con la especificación.
+2. Datos de la empresa (RUT con dígito verificador, giro y dirección), despacho opcional y forma de pago. El agente anota lo que dice la persona y el código lo revisa.
+3. Tipo de pedido con reglas fijas (`packages/contracts/src/pedido.ts`): se prioriza **rápido**; si falta algo, queda **calzada**. La persona lo puede cambiar.
+4. Proveedores y envío por correo o WhatsApp (Zavu), con aprobación.
+5. Comparación, recomendación y aprobación.
+6. Orden de compra (PDF con RUT, giro, dirección y forma de pago) enviada al proveedor.
+7. Factura, datos bancarios y pago con comprobante. La aplicación no mueve dinero: la persona paga desde su banco y lo registra.
+8. Seguimiento de la entrega y confirmación de la recepción.
+
+**API nueva:** `PUT /empresa`, `PUT /obras/:id/pedido`, `POST /cotizaciones/:id/pago` (monto + comprobante; sin comprobante solo si es a crédito), `POST /cotizaciones/:id/recepcion`. Se quitó la cotización directa suelta (`pedirDirecta`); ahora todo pasa por una obra con lista.
+
+**Migración `009_flujo.sql`** (se aplica sola al partir, solo agrega columnas): datos de la empresa, `obras.pedido`, `cotizaciones.pago/tipo`, `compras.pagos/recibida`.
+
+**Pruebas:** core 12 y API 61, todas en verde.
+
+## Lo pendiente
+
+- **Backend de ASWO:** en `ASWO-BACKEND` (develop) hay un commit local sin subir, `c697f71`, que agrega `fulfillment`, `payment` y `receipt` a `partner/v1`. Subirlo despliega api.aswo.cl a producción, así que espera el OK de Comet. Mientras no esté, el pago y la recepción se guardan aquí y la pantalla pide mandarle el comprobante al proveedor.
+- **IA real:** las respuestas nuevas del agente (`panel`, `pedido`, `nombre`) no se probaron con OpenCode, porque el `.env` local no tiene clave. Probarlo en obras.aswo.cl.
+- **Revisión visual:** la interfaz nueva no se revisó en un navegador. Hacer un recorrido en obras.aswo.cl después del despliegue.
+- **Confirmar con el equipo la regla rápido/calzada:** rápido = todo identificado exacto (del catálogo o con detalle) y con comuna, dirección y pago; calzada = el resto (a pedido).
+- Voz con ElevenLabs, recuperar la contraseña, leer imágenes dentro del PDF y fuentes de Mercado Público.
+- `requests:send_real` solo cuando el equipo lo decida.
+- Día de la demo: escribir "Hola" al número de Zavu desde cada celular de prueba. Después de la demo, devolver `phone = null` en las ferreterías "Demo" y rotar las claves que se compartieron.
+
+## Decisiones
+
+- La IA propone, el código calcula y la persona aprueba. Nada sale a un proveedor sin aprobación.
+- Misma base Supabase que develop de ASWO; todo lo de la hackatón vive en el esquema `hackaton` y la app nunca toca las tablas de `public`.
+- ASWO se usa solo desde el servidor, por `partner/v1`.
+- Zavu reemplazó a Kapso para WhatsApp.
+- OpenCode Go como proveedor de IA, con salida JSON estricta y revisión de cada respuesta (`agente/domain/revisar-respuesta.ts`).
+- Si una función de ASWO todavía no existe (404), la app sigue funcionando y guarda el dato aquí.
+- Commits pocos, simples y en español.
+
+## Cómo correr
+
+Requiere Node 22.14 o superior y pnpm 11.
+
+```
+pnpm install
+cp apps/api/.env.example apps/api/.env    # completar las claves; nunca se suben
+pnpm test                                 # compila y prueba todo
+pnpm start                                # API y web en http://localhost:3001
+pnpm dev                                  # en otra terminal, web con recarga en http://localhost:5180
+```
+
+Sin `DATABASE_URL` usa un Postgres local en `apps/api/.datos`. Sin clave de IA funciona igual, completando a mano.
+
+Desplegar: avanzar `main` en `origin` y `fork`, y `dokploy` en `fork`. Dokploy vuelve a construir obras.aswo.cl y las migraciones corren solas.

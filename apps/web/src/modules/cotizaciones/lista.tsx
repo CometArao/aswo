@@ -1,7 +1,7 @@
 import { Minus, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
-import type { LineaLista, Producto } from '@aswo/contracts';
-import { leerNumero, numero, pesos } from '../../ui/formato';
+import { leerNumero, type LineaLista, type Producto } from '@aswo/contracts';
+import { numero, pesos } from '../../ui/formato';
 import { Aviso, Boton, CAJA, Campo, Ventana } from '../../ui/piezas';
 import { NOMBRE_TIENDA } from '../catalogo/buscador';
 

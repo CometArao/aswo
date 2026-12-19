@@ -40,6 +40,37 @@ export const CAJA =
 export const TARJETA = 'rounded-xl border border-borde bg-white';
 export const CASILLA = 'h-5 w-5 shrink-0 accent-marca';
 
+/** Elegir una entre pocas vistas. */
+export function Pestanas<T extends string>({
+  nombre,
+  opciones,
+  valor,
+  cambiar,
+  className = '',
+}: {
+  nombre: string;
+  opciones: Record<T, string>;
+  valor: T;
+  cambiar: (v: T) => void;
+  className?: string;
+}) {
+  return (
+    <div role="group" aria-label={nombre} className={`flex gap-1 rounded-lg bg-borde p-1 ${className}`}>
+      {(Object.entries(opciones) as Array<[T, string]>).map(([clave, texto]) => (
+        <button
+          key={clave}
+          type="button"
+          aria-pressed={valor === clave}
+          onClick={() => cambiar(clave)}
+          className={`min-h-9 flex-1 rounded-md px-4 text-sm font-semibold whitespace-nowrap ${valor === clave ? 'bg-white' : 'text-tenue'}`}
+        >
+          {texto}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function Practica() {
   return <span className="rounded bg-suave px-1.5 py-0.5 text-xs font-semibold text-tenue">De práctica</span>;
 }

@@ -13,7 +13,7 @@ import {
   type Partida,
   type VistaObra,
 } from '@aswo/contracts';
-import { leerNumero } from '../../ui/formato';
+import { leerNumero } from '@aswo/contracts';
 import { api } from '../../lib/api';
 import { Aviso, Boton, CAJA, Campo, Ventana } from '../../ui/piezas';
 import { PanelCubicacion } from './cubicacion';

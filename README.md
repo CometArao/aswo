@@ -11,7 +11,18 @@ Un agente de abastecimiento para contratistas. Lee la especificación técnica d
 Una obra puede partir de dos formas, y se pueden combinar:
 
 - **Eligiendo los materiales:** del catálogo, a mano o con recomendaciones del agente según lo que se quiere construir. No pide ficha ni partidas.
-- **Con una especificación técnica:** el agente la lee, prepara la ficha y sigue hasta la cubicación.
+- **Con una especificación técnica:** es opcional. El agente la lee, prepara la ficha y sigue hasta la cubicación.
+
+La pantalla principal es una conversación, con los resultados al lado. El flujo completo:
+
+1. La persona pide materiales por chat, pega una lista, sube un Excel o CSV, los elige del catálogo o adjunta la especificación.
+2. Se completan los datos de la empresa (RUT, giro y dirección), el despacho opcional y la forma de pago. El agente anota lo que la persona diga.
+3. Reglas fijas deciden el tipo de pedido. Se prioriza el **pedido rápido**; si falta alguna variable queda, por descarte, como **compra calzada**. La persona lo puede cambiar.
+4. El agente busca proveedores y, con la aprobación de la persona, les envía la cotización por correo o WhatsApp.
+5. Compara las respuestas y recomienda una. La persona aprueba o no.
+6. Se crea la orden de compra y se envía al proveedor.
+7. Llega la factura. La persona paga desde su banco y registra el comprobante: la aplicación no mueve dinero.
+8. Se sigue la entrega hasta confirmar que llegó.
 
 ## Cómo partir
 
@@ -40,11 +51,11 @@ Monolito modular con arquitectura hexagonal. Cada módulo de la API separa `doma
 
 | Carpeta | Contenido |
 |---|---|
-| `apps/web` | PWA: ingreso, equipo, obras, ficha, conversación, cotizaciones y orden de compra |
+| `apps/web` | PWA: conversación, materiales, especificación, pedido, ofertas, compra y empresa |
 | `apps/api/src/modules/cuentas` | Empresas, usuarios, sesiones e invitaciones |
 | `apps/api/src/modules/especificacion` | Obras, ficha técnica, niveles de avance y decisiones |
 | `apps/api/src/modules/catalogo` | Precios públicos de referencia y buscador |
-| `apps/api/src/modules/cotizacion` | Envío a proveedores por ASWO, ferreterías nuevas, comparación, recomendación y compra |
+| `apps/api/src/modules/cotizacion` | Envío a proveedores por ASWO, ferreterías nuevas, comparación, recomendación, compra, pago y entrega |
 | `apps/api/src/modules/cubicacion` | Materiales por partida, cálculo y aprobación |
 | `apps/api/src/modules/agente` | Reglas de la IA, revisión de sus respuestas y conexión con OpenCode |
 | `apps/api/src/modules/documentos` | Lectura del PDF por página |
@@ -74,7 +85,7 @@ El catálogo y las ferreterías se cargan una vez, desde un computador con el mi
 
 Pon la clave de la API de integraciones en `apps/api/.env` como `ASWO_API_KEY`. La usa solo el servidor. Con una clave de prueba, las solicitudes llegan únicamente a ferreterías de práctica.
 
-Se puede cotizar una obra o una lista suelta de materiales. En los dos casos el agente arma el envío con reglas fijas, sin gastar IA:
+El agente arma el envío con reglas fijas, sin gastar IA:
 
 - **Registrados en ASWO:** los que despachan a la comuna o no informan su zona.
 - **Nuevos:** ferreterías a menos de 50 km, tomadas de OpenStreetMap y del correo que publican en su sitio. Al aprobar el envío se registran en ASWO y reciben la solicitud por correo. La clave necesita los permisos `suppliers:write` y `requests:send_real`.
@@ -82,6 +93,8 @@ Se puede cotizar una obra o una lista suelta de materiales. En los dos casos el 
 Con las respuestas recomienda una oferta: primero que no falte nada, después que llegue a tiempo y después el precio.
 
 De la especificación solo se envían cantidades aprobadas; de la lista, las que eligió la persona. Nada sale sin que una persona lo apruebe, y un reintento no manda la solicitud dos veces. La compra también la aprueba una persona y guarda una copia de la oferta. ASWO le envía la orden de compra en PDF al proveedor, que la acepta o rechaza en su enlace; mientras no suba la factura se puede anular. La clave necesita el permiso `orders:write`.
+
+El comprobante de pago, la recepción y los avances de la entrega usan `payment`, `receipt` y `fulfillment` de la API de ASWO. Si esa versión no está disponible, el pago y la recepción quedan registrados aquí y la pantalla pide mandarle el comprobante al proveedor.
 
 Todas las empresas registradas aquí cotizan con la misma cuenta de ASWO.
 
@@ -94,7 +107,8 @@ Cada empresa ve solo sus obras. Quien la registra es el dueño e invita al resto
 Las reglas están escritas en `agente/domain/reglas.ts`, y además el código revisa cada respuesta antes de mostrarla:
 
 - Cada cita debe existir en la página indicada del PDF.
-- Los números deben venir del documento, de la ficha, de la lista de materiales o de la persona.
+- Los números deben venir del documento, de la ficha, de la lista de materiales, de la compra o de la persona.
+- La comuna que anota debe existir y haberla dicho la persona o el documento. La fecha no puede haber pasado.
 - Cuando recomienda materiales solo dice qué buscar. Los productos y precios salen del catálogo, y la persona elige cuáles agregar.
 - No puede afirmar que aprobó, compró, pagó o envió algo.
 - No puede cambiar un material especificado: eso corresponde a arquitectura o ingeniería.
@@ -102,7 +116,7 @@ Las reglas están escritas en `agente/domain/reglas.ts`, y además el código re
 
 ## Estado
 
-Funciona desde la cuenta hasta la orden de compra aprobada. La cotización se probó contra un ASWO simulado; falta probarla con la API real. Faltan recuperar la contraseña y la lectura de imágenes dentro del PDF.
+Funciona desde la cuenta hasta la recepción del pedido. El pago y la entrega se probaron contra un ASWO simulado; falta probarlos con la API real. Faltan recuperar la contraseña y la lectura de imágenes dentro del PDF.
 
 ## Servicios y librerías externas
 

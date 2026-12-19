@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { LineaLista, VistaObra } from '@aswo/contracts';
+import { PEDIDO_VACIO, type CambioPedido, type LineaLista, type VistaObra } from '@aswo/contracts';
 import { api } from '../../lib/api';
 
 /** Mientras se lee el documento, pregunta cada pocos segundos si ya terminó. */
@@ -23,24 +23,17 @@ export function useCambiarObra<T>(id: string, accion: (datos: T) => Promise<Vist
 }
 
 /**
- * Lista de materiales de la obra. Se ve al instante y se guarda en orden: varios clics
+ * Cambios pequeños a la obra. Se ven al instante y se guardan en orden: varios clics
  * seguidos no se pisan ni hacen esperar.
  */
-export function useLista(id: string) {
+function useEdicion(id: string) {
   const cache = useQueryClient();
   const clave = ['obra', id];
-  const mutationKey = ['lista', id];
-  const actual = () => cache.getQueryData<VistaObra>(clave)?.lista ?? [];
-  const poner = (lista: LineaLista[]) => {
-    // Una respuesta pedida antes no debe deshacer este cambio.
-    void cache.cancelQueries({ queryKey: clave });
-    cache.setQueryData<VistaObra>(clave, (o) => (o ? { ...o, lista } : o));
-  };
+  const mutationKey = ['edicion', id];
   const { mutate, error } = useMutation({
     mutationKey,
     scope: { id: mutationKey.join() },
-    mutationFn: (c: { guardar: LineaLista } | { quitar: string }) =>
-      'guardar' in c ? api.guardarEnLista(id, c.guardar) : api.quitarDeLista(id, c.quitar),
+    mutationFn: (guardar: () => Promise<VistaObra>) => guardar(),
     onSuccess: (obra) => {
       // Con otro cambio en camino, la respuesta ya quedó atrás.
       if (cache.isMutating({ mutationKey }) === 1) cache.setQueryData(clave, obra);
@@ -48,22 +41,44 @@ export function useLista(id: string) {
     },
     onError: () => cache.invalidateQueries({ queryKey: clave }),
   });
-  const guardar = (l: LineaLista) => {
-    const lista = actual();
-    poner(lista.some((x) => x.clave === l.clave) ? lista.map((x) => (x.clave === l.clave ? l : x)) : [...lista, l]);
-    mutate({ guardar: l });
+  return {
+    error,
+    actual: () => cache.getQueryData<VistaObra>(clave),
+    editar(cambio: Partial<VistaObra>, guardar: () => Promise<VistaObra>) {
+      // Una respuesta pedida antes no debe deshacer este cambio.
+      void cache.cancelQueries({ queryKey: clave });
+      cache.setQueryData<VistaObra>(clave, (o) => (o ? { ...o, ...cambio } : o));
+      mutate(guardar);
+    },
   };
+}
+
+export function useLista(id: string) {
+  const { error, actual, editar } = useEdicion(id);
+  const lista = () => actual()?.lista ?? [];
+  const guardar = (...lineas: LineaLista[]) =>
+    editar({ lista: [...new Map([...lista(), ...lineas].map((l) => [l.clave, l])).values()] }, () =>
+      api.guardarEnLista(id, lineas),
+    );
   return {
     error,
     guardar,
     /** Elegir dos veces el mismo producto suma cantidad. */
     agregar(l: LineaLista) {
-      const ya = actual().find((x) => x.clave === l.clave);
+      const ya = lista().find((x) => x.clave === l.clave);
       guardar(ya ? { ...ya, cantidad: ya.cantidad + l.cantidad } : l);
     },
-    quitar(quitada: string) {
-      poner(actual().filter((x) => x.clave !== quitada));
-      mutate({ quitar: quitada });
-    },
+    quitar: (clave: string) =>
+      editar({ lista: lista().filter((x) => x.clave !== clave) }, () => api.quitarDeLista(id, clave)),
+  };
+}
+
+/** Entrega y pago: los mismos datos que anota el agente en la conversación. */
+export function usePedido(id: string) {
+  const { error, actual, editar } = useEdicion(id);
+  return {
+    error,
+    cambiar: (c: CambioPedido) =>
+      editar({ pedido: { ...PEDIDO_VACIO, ...actual()?.pedido, ...c } }, () => api.guardarPedido(id, c)),
   };
 }

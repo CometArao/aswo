@@ -1,154 +1,176 @@
-import { ArrowLeft, FileUp, RotateCw, Send } from 'lucide-react';
+import { ArrowLeft, Check } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
-import { api } from '../../lib/api';
-import { Aviso, Boton, Cargando } from '../../ui/piezas';
-import { PanelAgente } from './agente';
-import { Ficha } from './ficha';
+import { PANELES, type Carga, type Panel, type VistaObra } from '@aswo/contracts';
+import { Aviso, Cargando, Pestanas } from '../../ui/piezas';
+import { TarjetaCompra } from '../cotizaciones/compra';
+import { Solicitud } from '../cotizaciones/solicitud';
+import { VentanaCarga } from './carga';
+import { Chat } from './chat';
+import { PanelEspecificacion } from './especificacion';
+import { useCotizaciones, useFlujo } from './flujo';
 import { PanelMateriales } from './materiales';
-import { useCambiarObra, useObra } from './usar-obra';
+import { PanelPedido } from './pedido';
+import { useLista, useObra } from './usar-obra';
 
-const PARTES = { materiales: 'Materiales', especificacion: 'Especificación técnica' } as const;
-const VISTAS = { ficha: 'Ficha', agente: 'Agente' } as const;
+const NOMBRES: Record<Panel, string> = {
+  materiales: 'Materiales',
+  especificacion: 'Especificación',
+  pedido: 'Pedido',
+  ofertas: 'Ofertas',
+  compra: 'Compra',
+};
+/** En el orden de la compra. La especificación es opcional y va aparte. */
+const ETAPAS = PANELES.filter((p) => p !== 'especificacion');
+
+/** Listas leídas en el inicio, por obra: se revisan al abrirla. */
+export const porRevisar = new Map<string, Carga>();
+
+const Vacio = ({ children }: { children: string }) => (
+  <p className="rounded-xl border border-dashed border-borde bg-white p-10 text-center text-sm text-tenue">{children}</p>
+);
+
+function Cotizaciones({ obra, panel }: { obra: string; panel: 'ofertas' | 'compra' }) {
+  const { data, error } = useCotizaciones(obra);
+  if (!data) return error ? <Aviso error={error} /> : <Cargando />;
+  if (panel === 'compra') {
+    const compras = data.cotizaciones.filter((c) => c.compra);
+    return compras.length ? (
+      compras.map((c) => <TarjetaCompra key={c.id} obra={obra} c={c} />)
+    ) : (
+      <Vacio>Cuando apruebes una oferta, aquí sigues la orden, la factura, el pago y la entrega.</Vacio>
+    );
+  }
+  return data.cotizaciones.length ? (
+    data.cotizaciones.map((c, i) => <Solicitud key={c.id} obra={obra} c={c} abierta={i === 0} />)
+  ) : (
+    <Vacio>Cuando envíes el pedido, aquí comparas lo que responda cada proveedor.</Vacio>
+  );
+}
+
+function Mesa({ obra }: { obra: VistaObra }) {
+  const { paso, hechas } = useFlujo(obra);
+  const { agregar, guardar } = useLista(obra.id);
+  const [consulta, setConsulta] = useSearchParams();
+  // En celular se ve una a la vez; en pantalla grande, las dos.
+  const [vista, setVista] = useState<'chat' | 'resultados'>('chat');
+  // undefined = ventana cerrada; null = abierta sin nada leído.
+  const [carga, setCarga] = useState<Carga | null | undefined>(() => porRevisar.get(obra.id));
+  const pedido = PANELES.find((p) => p === consulta.get('ver'));
+  const panel = pedido ?? paso?.panel ?? 'materiales';
+  const ver = (p: Panel) => setConsulta({ ver: p }, { replace: true });
+  const abrir = (p: Panel) => {
+    ver(p);
+    setVista('resultados');
+  };
+
+  return (
+    <main className="flex h-[calc(100dvh-4rem)] flex-col lg:flex-row">
+      <Pestanas
+        nombre="Qué ver"
+        opciones={{ chat: 'Conversación', resultados: NOMBRES[panel] }}
+        valor={vista}
+        cambiar={setVista}
+        className="m-2 shrink-0 lg:hidden"
+      />
+      <section
+        aria-label="Agente"
+        className={`min-h-0 flex-1 border-borde lg:block lg:w-[27rem] lg:flex-none lg:border-r ${vista === 'chat' ? '' : 'hidden'}`}
+      >
+        <Chat
+          obra={obra}
+          paso={paso}
+          visible={vista === 'chat'}
+          // Al lado se cambia solo; en celular la persona decide cuándo dejar la conversación.
+          mostrar={(p) => (window.matchMedia('(min-width: 64rem)').matches ? ver(p) : abrir(p))}
+          cargar={setCarga}
+        />
+      </section>
+
+      <section
+        aria-label="Resultados"
+        className={`min-h-0 min-w-0 flex-1 flex-col lg:flex ${vista === 'resultados' ? 'flex' : 'hidden'}`}
+      >
+        <header className="shrink-0 border-b border-borde bg-white px-4 pt-2">
+          <div className="flex items-center gap-1">
+            <Link
+              to="/obras"
+              aria-label="Volver a tus compras"
+              className="-ml-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg hover:bg-suave"
+            >
+              <ArrowLeft size={20} />
+            </Link>
+            <h1 className="min-w-0 truncate text-lg font-bold">{obra.nombre}</h1>
+          </div>
+          <nav aria-label="Etapas de la compra" className="-mx-4 flex overflow-x-auto px-4 [scrollbar-width:none]">
+            {[...ETAPAS, 'especificacion' as const].map((p, i) => (
+              <button
+                key={p}
+                type="button"
+                aria-current={panel === p ? 'step' : undefined}
+                onClick={() => abrir(p)}
+                className={`-mb-px flex min-h-11 items-center gap-2 border-b-2 px-3 text-sm font-semibold whitespace-nowrap ${
+                  panel === p ? 'border-acento' : 'border-transparent text-tenue hover:text-marca'
+                } ${p === 'especificacion' ? 'ml-auto' : ''}`}
+              >
+                {p === 'especificacion' ? null : (
+                  <span
+                    className={`flex h-5 w-5 items-center justify-center rounded-full text-xs ${
+                      hechas[p] ? 'bg-emerald-600 text-white' : 'bg-borde text-texto'
+                    }`}
+                  >
+                    {hechas[p] ? <Check size={12} aria-label="Listo" /> : i + 1}
+                  </span>
+                )}
+                {NOMBRES[p]}
+                {p === 'especificacion' && !obra.paginas ? <span className="font-normal">opcional</span> : null}
+              </button>
+            ))}
+          </nav>
+        </header>
+        <div key={panel} className="min-h-0 flex-1 overflow-y-auto p-4">
+          <div className="mx-auto max-w-4xl space-y-4">
+            {panel === 'materiales' ? (
+              <PanelMateriales obra={obra} cargar={() => setCarga(null)} seguir={() => ver('pedido')} />
+            ) : panel === 'especificacion' ? (
+              <PanelEspecificacion obra={obra} />
+            ) : panel === 'pedido' ? (
+              <PanelPedido obra={obra} enviada={() => ver('ofertas')} />
+            ) : (
+              <Cotizaciones obra={obra.id} panel={panel} />
+            )}
+          </div>
+        </div>
+      </section>
+
+      {carga === undefined ? null : (
+        <VentanaCarga
+          inicial={carga}
+          agregar={(lineas) => {
+            if (lineas.length === 1) agregar(lineas[0]!);
+            else guardar(...lineas);
+            ver('materiales');
+          }}
+          cerrar={() => {
+            porRevisar.delete(obra.id);
+            setCarga(undefined);
+          }}
+        />
+      )}
+    </main>
+  );
+}
 
 export function PaginaObra() {
   const { id = '' } = useParams();
   const { data: obra, error } = useObra(id);
-  const leer = useCambiarObra(id, () => api.leerDeNuevo(id));
-  const subir = useCambiarObra(id, (archivo: File) => api.subirDocumento(id, archivo));
-  const [consulta, setConsulta] = useSearchParams();
-  // Sin documento ni partidas se parte por elegir materiales: la especificación es opcional.
-  const pedida = consulta.get('ver');
-  const parte =
-    pedida === 'materiales' || pedida === 'especificacion'
-      ? pedida
-      : obra && (obra.paginas || obra.ficha.partidas.length)
-        ? 'especificacion'
-        : 'materiales';
-  // En celular se ve una a la vez; en pantalla grande, las dos.
-  const [vista, setVista] = useState<keyof typeof VISTAS>('ficha');
-
+  if (obra) return <Mesa key={id} obra={obra} />;
   return (
-    <main className="mx-auto w-full max-w-7xl space-y-4 p-4">
-      <div className="flex items-center gap-2">
-        <Link
-          to="/obras"
-          aria-label="Volver a las obras"
-          className="-ml-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg hover:bg-white"
-        >
-          <ArrowLeft size={20} />
-        </Link>
-        <h1 className="min-w-0 flex-1 truncate text-xl font-bold">{obra?.nombre ?? 'Obra'}</h1>
-        {obra ? (
-          <Link
-            to={`/obras/${id}/cotizar`}
-            className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg border border-borde bg-white px-4 text-sm font-semibold hover:bg-suave"
-          >
-            <Send size={16} aria-hidden />
-            Cotizaciones
-          </Link>
-        ) : null}
-      </div>
-
-      {!obra ? error ? <Aviso error={error} /> : <Cargando /> : null}
-
-      {obra ? (
-        <div className="flex gap-1 border-b border-borde" role="group" aria-label="Partes de la obra">
-          {Object.entries(PARTES).map(([clave, nombre]) => (
-            <button
-              key={clave}
-              type="button"
-              aria-pressed={parte === clave}
-              onClick={() => setConsulta({ ver: clave }, { replace: true })}
-              className={`-mb-px min-h-11 border-b-2 px-3 text-sm font-semibold whitespace-nowrap ${
-                parte === clave ? 'border-acento' : 'border-transparent text-tenue hover:text-marca'
-              }`}
-            >
-              {nombre}
-              {clave === 'materiales' && obra.lista.length ? ` (${obra.lista.length})` : ''}
-              {clave === 'especificacion' && !obra.paginas ? <span className="hidden font-normal sm:inline"> · opcional</span> : null}
-            </button>
-          ))}
-        </div>
-      ) : null}
-
-      {obra && parte === 'materiales' ? <PanelMateriales obra={obra} /> : null}
-
-      {parte === 'especificacion' ? (
-        <>
-          {obra?.estado === 'leyendo' ? (
-            <div className="rounded-xl border border-borde bg-white">
-              <Cargando texto={`Leyendo ${obra.paginas} páginas. Puede tardar unos minutos; puedes salir y volver.`} />
-            </div>
-          ) : null}
-
-          {obra?.estado === 'error' ? (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm">
-              <p className="text-red-700">
-                <strong>No se pudo leer el documento.</strong> {obra.error} También puedes completar la ficha a mano.
-              </p>
-              <Boton estilo="borde" cargando={leer.isPending} onClick={() => leer.mutate(undefined)}>
-                <RotateCw size={16} aria-hidden />
-                Leer de nuevo
-              </Boton>
-              <Aviso error={leer.error} />
-            </div>
-          ) : null}
-
-          {obra && obra.estado !== 'leyendo' && obra.paginas === 0 ? (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-borde bg-white p-4 text-sm">
-              <p className="text-tenue">
-                <strong className="text-texto">Esta obra no tiene especificación técnica.</strong> Es opcional: si la subes, la
-                IA completa la ficha y mantiene lo que ya confirmaste.
-              </p>
-              <label
-                className={`inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-2 rounded-lg border border-borde px-4 font-semibold hover:bg-suave has-focus-visible:outline-3 has-focus-visible:outline-acento ${subir.isPending ? 'pointer-events-none opacity-60' : ''}`}
-              >
-                <FileUp size={16} aria-hidden />
-                {subir.isPending ? 'Subiendo…' : 'Subir PDF'}
-                <input
-                  type="file"
-                  accept="application/pdf"
-                  className="sr-only"
-                  disabled={subir.isPending}
-                  onChange={(e) => {
-                    const archivo = e.target.files?.[0];
-                    e.target.value = '';
-                    if (archivo) subir.mutate(archivo);
-                  }}
-                />
-              </label>
-              <Aviso error={subir.error} />
-            </div>
-          ) : null}
-
-          {obra && obra.estado !== 'leyendo' ? (
-            <>
-              <div className="grid grid-cols-2 gap-1 rounded-lg bg-borde p-1 lg:hidden">
-                {Object.entries(VISTAS).map(([clave, nombre]) => (
-                  <button
-                    key={clave}
-                    type="button"
-                    aria-pressed={vista === clave}
-                    onClick={() => setVista(clave as keyof typeof VISTAS)}
-                    className={`min-h-11 rounded-md text-sm font-semibold ${vista === clave ? 'bg-white' : 'text-tenue'}`}
-                  >
-                    {nombre}
-                  </button>
-                ))}
-              </div>
-              <div className="grid items-start gap-5 lg:grid-cols-[1fr_26rem]">
-                <div className={`min-w-0 ${vista === 'ficha' ? '' : 'hidden lg:block'}`}>
-                  <Ficha obra={obra} />
-                </div>
-                <div className={`min-w-0 lg:sticky lg:top-4 ${vista === 'agente' ? '' : 'hidden lg:block'}`}>
-                  <PanelAgente obra={obra} />
-                </div>
-              </div>
-            </>
-          ) : null}
-        </>
-      ) : null}
+    <main className="mx-auto w-full max-w-3xl space-y-4 p-4">
+      {error ? <Aviso error={error} /> : <Cargando />}
+      <Link to="/obras" className="inline-flex min-h-11 items-center font-semibold underline">
+        Volver a tus compras
+      </Link>
     </main>
   );
 }

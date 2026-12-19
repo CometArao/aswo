@@ -6,13 +6,12 @@ import { createBrowserRouter, Navigate } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { ErrorApi } from './lib/api';
 import { PaginaCatalogo } from './modules/catalogo/buscador';
-import { PaginaCotizaciones, PaginaNueva } from './modules/cotizaciones/directa';
+import { PaginaCotizaciones } from './modules/cotizaciones/directa';
 import { PaginaOrden } from './modules/cotizaciones/orden';
-import { PaginaEquipo } from './modules/cuentas/equipo';
+import { PaginaEmpresa } from './modules/cuentas/empresa';
 import { Ingresar, Invitacion, Registrar } from './modules/cuentas/ingreso';
 import { Privado, SoloSinSesion } from './modules/cuentas/sesion';
-import { PaginaCotizar } from './modules/obras/cotizar';
-import { PaginaObras } from './modules/obras/lista';
+import { PaginaInicio } from './modules/obras/inicio';
 import { PaginaObra } from './modules/obras/obra';
 import './ui/estilos.css';
 
@@ -44,15 +43,13 @@ const rutas = createBrowserRouter([
   {
     element: <Privado />,
     children: [
-      { path: '/obras', element: <PaginaObras /> },
+      { path: '/obras', element: <PaginaInicio /> },
       { path: '/obras/:id', element: <PaginaObra /> },
-      { path: '/obras/:id/cotizar', element: <PaginaCotizar /> },
       { path: '/obras/:id/orden/:cotizacion', element: <PaginaOrden /> },
       { path: '/cotizaciones', element: <PaginaCotizaciones /> },
-      { path: '/cotizaciones/nueva', element: <PaginaNueva /> },
       { path: '/cotizaciones/:cotizacion/orden', element: <PaginaOrden /> },
       { path: '/catalogo', element: <PaginaCatalogo /> },
-      { path: '/equipo', element: <PaginaEquipo /> },
+      { path: '/empresa', element: <PaginaEmpresa /> },
     ],
   },
   { path: '*', element: <Navigate to="/obras" replace /> },

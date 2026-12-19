@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Printer } from 'lucide-react';
 import { Link, useParams } from 'react-router';
-import { numeroOrden } from '@aswo/contracts';
+import { FORMAS_PAGO, numeroOrden } from '@aswo/contracts';
 import { api } from '../../lib/api';
 import { dia, numero, pesos } from '../../ui/formato';
 import { Aviso, Boton, Cargando } from '../../ui/piezas';
@@ -30,8 +30,8 @@ export function PaginaOrden() {
     <main className="mx-auto w-full max-w-3xl space-y-4 p-4 print:p-0">
       <div className="flex items-center gap-2 print:hidden">
         <Link
-          to={id ? `/obras/${id}/cotizar` : '/cotizaciones'}
-          aria-label="Volver a las cotizaciones"
+          to={id ? `/obras/${id}?ver=compra` : '/cotizaciones'}
+          aria-label="Volver a la compra"
           className="-ml-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg hover:bg-white"
         >
           <ArrowLeft size={20} />
@@ -55,13 +55,18 @@ export function PaginaOrden() {
             <p className="text-tenue">N.º {numeroOrden(compra.id)}</p>
           </header>
           <dl className="grid gap-3 sm:grid-cols-2 print:grid-cols-2">
-            <Dato nombre="Compra">{usuario.empresa.nombre}</Dato>
+            <Dato nombre="Compra">
+              {[usuario.empresa.nombre, usuario.empresa.rut, usuario.empresa.giro, usuario.empresa.direccion]
+                .filter(Boolean)
+                .join(', ')}
+            </Dato>
             <Dato nombre="Proveedor">
               {compra.oferta.practica ? `${compra.oferta.proveedor} (de práctica)` : compra.oferta.proveedor}
             </Dato>
             <Dato nombre={id ? 'Obra' : 'Cotización'}>{c.nombre}</Dato>
             <Dato nombre="Entrega">{c.direccion ?? 'Retiro en tienda'}</Dato>
             <Dato nombre="Fecha requerida">{c.fecha ? dia(c.fecha) : 'Sin fecha'}</Dato>
+            {c.pago ? <Dato nombre="Forma de pago">{FORMAS_PAGO[c.pago]}</Dato> : null}
             <Dato nombre="Aprobada">{`${compra.aprobadaPor}, ${new Date(compra.fecha).toLocaleDateString('es-CL')}`}</Dato>
             {compra.oferta.condiciones ? <Dato nombre="Condiciones">{compra.oferta.condiciones}</Dato> : null}
             {compra.oferta.anticipo ? <Dato nombre="Anticipo">{`${numero(compra.oferta.anticipo)} %`}</Dato> : null}
