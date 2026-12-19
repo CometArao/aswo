@@ -16,6 +16,7 @@ import {
   type MaterialesPartida,
   type Mensaje,
   type NuevaPartida,
+  type AgenteEnCurso,
   type PasoAgente,
   type Panel,
   type Partida,
@@ -131,7 +132,7 @@ export class Obras {
   readonly #extraerPdf?: ExtraerPdf;
   readonly #catalogo: Pick<Catalogo, 'buscar'>;
   /** Lo que va consultando el agente mientras responde, por obra. Se borra al terminar. */
-  readonly #enCurso = new Map<string, PasoAgente[]>();
+  readonly #enCurso = new Map<string, AgenteEnCurso>();
 
   constructor(
     repo: RepositorioObras,
@@ -335,13 +336,22 @@ export class Obras {
       planos: planosBreve(obra),
       turnos: [...obra.turnos.filter((t) => !t.hito), pregunta],
     };
-    const { respuesta: r, pasos } = await this.#agente
-      .conversar(id, contexto, { ...herramientasDeObra(obra, this.#catalogo), ...consultas }, (p) => this.#enCurso.set(clave, p))
-      .finally(() => this.#enCurso.delete(clave));
+    const avanza = (a: AgenteEnCurso) => void this.#enCurso.set(clave, a);
+    const responder = async () => {
+      avanza({ pasos: [], ahora: 'piensa', consulta: null });
+      const { respuesta, pasos } = await this.#agente.conversar(
+        id,
+        contexto,
+        { ...herramientasDeObra(obra, this.#catalogo), ...consultas },
+        avanza,
+      );
+      if (respuesta.materiales.length) avanza({ pasos, ahora: 'productos', consulta: null });
+      return { r: respuesta, pasos, recomendados: await this.#recomendados(respuesta) };
+    };
+    const { r, pasos, recomendados } = await responder().finally(() => this.#enCurso.delete(clave));
     const propuesta: Propuesta | null = r.propuesta
       ? { id: randomUUID(), ...r.propuesta, estado: 'pendiente', comentario: null }
       : null;
-    const recomendados = await this.#recomendados(r);
     return vista(
       await this.#cambiar(quien, id, (o) => {
         // La persona pidió agregarlos (revisar-respuesta.ts lo comprueba): no tiene que elegirlos uno por uno.
@@ -363,9 +373,9 @@ export class Obras {
     );
   }
 
-  /** Lo que el agente ya consultó para la respuesta que está preparando. */
-  pasosEnCurso(quien: Usuario, id: string): PasoAgente[] {
-    return this.#enCurso.get(`${quien.empresa.id}:${id}`) ?? [];
+  /** En qué va la respuesta que se está preparando. null = ninguna. */
+  pasosEnCurso(quien: Usuario, id: string): AgenteEnCurso | null {
+    return this.#enCurso.get(`${quien.empresa.id}:${id}`) ?? null;
   }
 
   /** El agente escribe en la conversación sin que nadie le pregunte. El texto sale de reglas fijas, sin IA. */

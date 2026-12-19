@@ -69,6 +69,16 @@ export interface PasoAgente {
   detalle: string;
 }
 
+/** En qué está el agente mientras prepara la respuesta. */
+export interface AgenteEnCurso {
+  /** Lo que ya consultó. */
+  pasos: PasoAgente[];
+  /** «piensa»: decide o redacta. «productos»: ya redactó y busca lo que va a recomendar. */
+  ahora: 'piensa' | 'productos' | NombreHerramienta;
+  /** Lo que está buscando, si la consulta lo lleva. */
+  consulta: string | null;
+}
+
 export interface Recomendado {
   nombre: string;
   motivo: string;

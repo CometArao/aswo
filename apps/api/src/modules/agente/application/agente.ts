@@ -6,6 +6,7 @@ import {
   type Ficha,
   type LineaLista,
   type NombreHerramienta,
+  type AgenteEnCurso,
   type PasoAgente,
   type Pedido,
   type ProgresoLectura,
@@ -472,7 +473,7 @@ export class Agente {
       turnos: Turno[];
     },
     herramientas: Herramientas = {},
-    alAvanzar: (pasos: PasoAgente[]) => void = () => {},
+    alAvanzar: (avance: AgenteEnCurso) => void = () => {},
   ): Promise<{ respuesta: RespuestaIA; pasos: PasoAgente[] }> {
     // Lo que ninguna cuenta puede pedir no llega a la IA: se rechaza igual siempre y no gasta tokens.
     const ultimo = obra.turnos.at(-1);
@@ -522,6 +523,7 @@ export class Agente {
         );
         if (!herramienta) return { respuesta, pasos };
         usados.push(claveUso(herramienta));
+        alAvanzar({ pasos: [...pasos], ahora: herramienta.nombre, consulta: herramienta.consulta?.trim() || null });
         const r = await herramientas[herramienta.nombre]!((herramienta.consulta ?? '').trim()).catch((e: unknown) => {
           console.warn('Agente: falló la consulta', herramienta.nombre, e instanceof Error ? e.message : e);
           return { datos: { error: 'No se pudo consultar.' }, titulo: 'Intentó una consulta', detalle: 'No respondió. Sigue sin ese dato.' };
@@ -529,7 +531,7 @@ export class Agente {
         const datos = JSON.stringify(r.datos).slice(0, MAX_RESULTADO);
         resultados.push(datos);
         pasos.push(pasoDe(herramienta, r));
-        alAvanzar([...pasos]);
+        alAvanzar({ pasos: [...pasos], ahora: 'piensa', consulta: null });
         turnos = [
           ...turnos,
           { rol: 'agente', texto: JSON.stringify({ herramienta, ...respuesta }) },

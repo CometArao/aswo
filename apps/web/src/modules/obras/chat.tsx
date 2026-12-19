@@ -5,8 +5,10 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Circle,
   Eye,
   FileText,
+  LoaderCircle,
   MapPin,
   Paperclip,
   Plus,
@@ -22,6 +24,7 @@ import {
   CAMPOS_OBRA,
   CAMPOS_PARTIDA,
   FORMAS_PAGO,
+  type AgenteEnCurso,
   type Campo,
   type CambioPedido,
   type Carga,
@@ -43,7 +46,7 @@ import { deProducto } from '../cotizaciones/lista';
 import { cuando } from '../cotizaciones/solicitud';
 import { listaPegada } from './carga';
 import { conEspecificacion, type Lugar, type Paso } from './flujo';
-import { DE_HERRAMIENTA, pasosEjecutados, type IconoPaso } from './pensamiento';
+import { pasosEjecutados, pasosEnCurso, type IconoPaso } from './pensamiento';
 import { useSugeridos } from './sugeridos';
 import { useCambiarObra, usePedido } from './usar-obra';
 
@@ -83,37 +86,71 @@ const ICONOS_PASO: Record<IconoPaso, typeof Sparkles> = {
   validar: ShieldCheck,
 };
 
-/** Lo que el agente va consultando de verdad mientras prepara la respuesta. */
-function LineaPensamiento({ obra }: { obra: string }) {
-  const { data: pasos = [] } = useQuery({
-    queryKey: ['pasos', obra],
-    queryFn: () => api.pasos(obra),
+const PUNTO = {
+  hecho: 'bg-emerald-600 text-white',
+  ahora: 'bg-marca text-white',
+  despues: 'border border-borde bg-white text-tenue',
+};
+
+/** La línea de pensamiento: lo que el agente va haciendo de verdad mientras prepara la respuesta. */
+function LineaPensamiento({ obra }: { obra: VistaObra }) {
+  const { data } = useQuery({
+    queryKey: ['pasos', obra.id],
+    queryFn: () => api.pasos(obra.id),
     refetchInterval: 1000,
     // Los de la respuesta anterior no sirven para esta.
     gcTime: 0,
   });
+  const [segundos, setSegundos] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setSegundos((s) => s + 1), 1000);
+    return () => clearInterval(t);
+  }, []);
+  // Entre que el servidor termina y llega la respuesta ya no informa nada: se queda en lo último que se supo.
+  const [ultimo, setUltimo] = useState<AgenteEnCurso | null>(null);
+  const enCurso = data?.enCurso ?? null;
+  if (enCurso && enCurso !== ultimo) setUltimo(enCurso);
+  const pasos = pasosEnCurso(obra, enCurso ?? ultimo);
+  const ahora = pasos.find((p) => p.estado === 'ahora');
   return (
-    <li className="anim-burbuja mr-4 rounded-2xl rounded-bl-sm border border-borde bg-white p-4 text-sm shadow-xs sm:mr-6">
-      {pasos.length ? (
-        <ol className="mb-3 space-y-2.5">
-          {pasos.map((p, i) => {
-            const Icono = ICONOS_PASO[DE_HERRAMIENTA[p.herramienta].icono];
-            return (
-              <li key={i} className="anim-entrar flex items-start gap-2">
-                <Icono size={16} className="mt-0.5 shrink-0 text-emerald-600" aria-hidden />
-                <span className="min-w-0 flex-1 break-words">
-                  <span className="text-marca">{p.titulo}</span>
-                  <span className="block text-xs text-tenue">{p.detalle}</span>
-                </span>
-              </li>
-            );
-          })}
-        </ol>
-      ) : null}
-      <p role="status" className="flex items-center gap-2.5 font-semibold">
+    <li className="anim-burbuja mr-4 rounded-2xl rounded-bl-sm border border-borde bg-white p-3.5 text-sm shadow-xs sm:mr-6">
+      <div className="mb-3 flex items-center gap-2.5">
         <Mascota animo="piensa" className="h-10 w-10" />
-        {pasos.length ? 'Decidiendo qué sigue…' : 'Pensando…'}
+        <p className="flex-1 font-semibold">Línea de pensamiento</p>
+        <span className="rounded-full bg-suave px-2 py-0.5 text-[11px] font-semibold text-tenue tabular-nums ring-1 ring-borde/80" aria-hidden>
+          {segundos}s
+        </span>
+      </div>
+      <p role="status" className="sr-only">
+        {ahora?.titulo}
       </p>
+      <ol className="pl-2.5">
+        {pasos.map((p, i) => (
+          <li key={i} className="anim-entrar relative flex items-start gap-2.5 pb-3 last:pb-0">
+            {i < pasos.length - 1 ? (
+              <span
+                aria-hidden
+                className={`absolute top-6 bottom-0 left-[9px] w-px ${p.estado === 'hecho' ? 'bg-emerald-300' : 'bg-borde'}`}
+              />
+            ) : null}
+            <span
+              className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full transition-colors ${PUNTO[p.estado]}`}
+            >
+              {p.estado === 'hecho' ? (
+                <Check size={12} className="anim-escala" aria-label="Listo" />
+              ) : p.estado === 'ahora' ? (
+                <LoaderCircle size={12} className="animate-spin" aria-hidden />
+              ) : (
+                <Circle size={6} aria-hidden />
+              )}
+            </span>
+            <div className={`min-w-0 flex-1 break-words ${p.estado === 'despues' ? 'opacity-60' : ''}`}>
+              <p className={p.estado === 'ahora' ? 'font-semibold text-marca' : 'text-texto'}>{p.titulo}</p>
+              <p className="text-xs text-tenue">{p.detalle}</p>
+            </div>
+          </li>
+        ))}
+      </ol>
     </li>
   );
 }
@@ -881,7 +918,7 @@ export function Chat({
         {enviando ? (
           <>
             <Burbuja m={{ ...DE_PERSONA, texto: enviando }} obra={obra} mostrar={mostrar} />
-            <LineaPensamiento obra={obra.id} />
+            <LineaPensamiento obra={obra} />
           </>
         ) : paso ? (
           <LoQueSigue obra={obra} paso={paso} lugar={lugar} callada={diciendo} mostrar={mostrar} />

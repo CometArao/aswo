@@ -199,7 +199,7 @@ export class ObrasController {
   /** Se pregunta seguido mientras el agente responde, para mostrar lo que va haciendo. */
   @Get(':id/pasos')
   pasos(@Quien() quien: Usuario, @Param('id', ParseUUIDPipe) id: string) {
-    return this.obras.pasosEnCurso(quien, id);
+    return { enCurso: this.obras.pasosEnCurso(quien, id) };
   }
 
   @Post(':id/propuestas/:propuesta/respuesta')

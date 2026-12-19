@@ -1,4 +1,12 @@
-import { FORMAS_PAGO, type CambioPedido, type Mensaje, type NombreHerramienta, type Panel } from '@aswo/contracts';
+import {
+  FORMAS_PAGO,
+  type AgenteEnCurso,
+  type CambioPedido,
+  type Mensaje,
+  type NombreHerramienta,
+  type Panel,
+  type VistaObra,
+} from '@aswo/contracts';
 
 export type IconoPaso = 'alcance' | 'catalogo' | 'ubicacion' | 'calculo' | 'documento' | 'compra' | 'validar';
 
@@ -36,6 +44,56 @@ const PANEL_ETIQUETA: Record<Panel, string> = {
   ofertas: 'Ofertas',
   compra: 'Compra',
 };
+
+const CONSULTANDO: Record<NombreHerramienta, string> = {
+  buscar_catalogo: 'Buscando en el catálogo',
+  calcular_presupuesto: 'Calculando tu presupuesto',
+  buscar_proveedores: 'Buscando proveedores',
+  comparar_ofertas: 'Comparando las ofertas',
+  buscar_en_documento: 'Buscando en tu especificación',
+};
+
+export interface PasoEnCurso {
+  titulo: string;
+  detalle: string;
+  estado: 'hecho' | 'ahora' | 'despues';
+}
+
+/** La línea de pensamiento mientras responde. Un paso se marca solo cuando el servidor avisa que terminó. */
+export function pasosEnCurso(obra: VistaObra, e: AgenteEnCurso | null): PasoEnCurso[] {
+  const revisa = [
+    obra.lista.length ? `${plural(obra.lista.length, 'material', 'materiales')} en tu lista` : '',
+    obra.paginas ? 'tu especificación' : '',
+    'tu pedido',
+  ].filter(Boolean);
+  const leer = { titulo: 'Leer tu mensaje y tu compra', detalle: revisa.join(' · ') };
+  const redactar = { titulo: 'Preparar la respuesta', detalle: 'Reviso que todo lo que diga tenga respaldo' };
+  if (!e) return [{ ...leer, estado: 'ahora' }, { ...redactar, estado: 'despues' }];
+  const hechos: PasoEnCurso[] = [leer, ...e.pasos].map(({ titulo, detalle }) => ({ titulo, detalle, estado: 'hecho' }));
+  if (e.ahora === 'productos') {
+    return [
+      ...hechos,
+      { ...redactar, estado: 'hecho' },
+      { titulo: 'Buscando los productos para ti', detalle: 'Con precio y foto del catálogo', estado: 'ahora' },
+    ];
+  }
+  if (e.ahora === 'piensa') {
+    return [
+      ...hechos,
+      {
+        titulo: e.pasos.length ? 'Decidiendo qué sigue' : 'Pensando qué necesitas',
+        detalle: e.pasos.length ? 'Veo si falta consultar algo más' : 'Elijo qué consultar para responderte',
+        estado: 'ahora',
+      },
+      { ...redactar, estado: 'despues' },
+    ];
+  }
+  return [
+    ...hechos,
+    { titulo: CONSULTANDO[e.ahora], detalle: e.consulta ?? 'Con los datos de tu compra', estado: 'ahora' },
+    { ...redactar, estado: 'despues' },
+  ];
+}
 
 /** Construye los pasos realmente ejecutados a partir de lo que devolvió el agente en un turno. */
 export function pasosEjecutados(m: Mensaje, tienePropuesta: boolean): PasoPensamiento[] {

@@ -18,7 +18,7 @@ import type {
   MaterialesPartida,
   NuevaPartida,
   Pago,
-  PasoAgente,
+  AgenteEnCurso,
   PedirCotizacion,
   Producto,
   RecomendacionEnvio,
@@ -106,7 +106,7 @@ export const api = {
   guardarMateriales: (id: string, d: MaterialesPartida) => pedir<VistaObra>('PUT', obra(id, '/materiales'), d),
   aprobarCubicacion: (id: string, d: AprobarCubicacion) =>
     pedir<VistaObra>('POST', obra(id, '/cubicaciones/aprobacion'), d),
-  pasos: (id: string) => pedir<PasoAgente[]>('GET', obra(id, '/pasos')),
+  pasos: (id: string) => pedir<{ enCurso: AgenteEnCurso | null }>('GET', obra(id, '/pasos')),
   conversar: (id: string, mensaje: string) => pedir<VistaObra>('POST', obra(id, '/mensajes'), { mensaje }),
   responder: (id: string, propuesta: string, d: Decision) =>
     pedir<VistaObra>('POST', obra(id, `/propuestas/${propuesta}/respuesta`), d),

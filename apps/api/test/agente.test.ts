@@ -480,7 +480,16 @@ test('el agente elige qué consultar, mira el resultado y responde con sus núme
   const obras = await obrasCon(ia);
   const { id } = await obras.crearSinDocumento();
   await obras.guardarEnLista(id, { clave: 'y', nombre: 'Yeso', unidad: 'saco', cantidad: 2, nota: '', referencia: 7430 });
+  // Lo que se ve mientras tanto: cada consulta se marca recién cuando terminó.
+  const vistos: Array<[number, string] | null> = [];
+  const completar = ia.completar.bind(ia);
+  ia.completar = (s) => {
+    const e = obras.enCurso(id);
+    vistos.push(e && [e.pasos.length, e.ahora]);
+    return completar(s);
+  };
   const m = (await obras.conversar(id, '¿Cuánto me sale el yeso?')).mensajes.at(-1)!;
+  assert.deepEqual(vistos, [[0, 'piensa'], [1, 'piensa'], [1, 'piensa'], [2, 'piensa'], [2, 'piensa']]);
   assert.equal(m.texto, 'El yeso sale $7.430 y tu lista suma $14.860.');
   assert.deepEqual(m.pasos.map((p) => [p.herramienta, p.detalle]), [
     ['buscar_catalogo', '1 producto, desde $7.430'],
@@ -488,7 +497,7 @@ test('el agente elige qué consultar, mira el resultado y responde con sus núme
   ]);
   assert.match(pedidos[2]!.turnos.at(-1)!.texto, /Ya usaste/);
   assert.match(pedidos[4]!.turnos.at(-1)!.texto, /9999/);
-  assert.deepEqual(obras.enCurso(id), []);
+  assert.equal(obras.enCurso(id), null);
 });
 
 test('tiene un máximo de consultas y, si la IA se pierde, responde con lo averiguado', async () => {
