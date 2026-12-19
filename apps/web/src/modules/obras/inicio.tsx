@@ -80,14 +80,13 @@ export function PaginaInicio() {
     empezar.reset();
     setConsulta(c ? { desde: c } : {});
   };
-  const enviar = async (texto: string) => {
+  const enviar = (texto: string) => {
     setProblema(null);
     const lista = listaPegada(texto);
     if (!lista && texto.length > 2000) {
-      setProblema('Escribe hasta 2.000 letras por mensaje.');
-      throw new Error('largo');
+      return setProblema('No reconocimos esta lista. Escribe un material por línea, con su cantidad.');
     }
-    return empezar.mutateAsync(lista ? { lista } : { mensaje: texto });
+    empezar.mutate(lista ? { lista } : { mensaje: texto });
   };
   const adjuntar = async (archivo: File) => {
     setProblema(null);
@@ -129,7 +128,8 @@ export function PaginaInicio() {
           <Aviso error={problema ?? empezar.error} />
         </section>
 
-        <section aria-label="Tus compras" className="space-y-4">
+        {/* Con un camino elegido, la pantalla es solo para completarlo. */}
+        <section aria-label="Tus compras" className={camino ? 'hidden' : 'space-y-4'}>
           <h2 className="text-lg font-bold">Tus compras</h2>
           <Aviso error={obras.error} />
           {obras.isPending ? <Esqueleto filas={3} /> : null}

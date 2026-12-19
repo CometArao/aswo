@@ -578,23 +578,19 @@ function Anotado({ datos }: { datos: CambioPedido }) {
 }
 
 /** Caja para escribir. La voz, cuando llegue, va a usar este mismo `enviar`. */
-export function Compositor({
+function Compositor({
   enviar,
   adjuntar,
   ocupado,
   ayuda,
-  lineas = 1,
-  inicial = '',
 }: {
   /** Si falla, la persona no pierde lo que escribió. */
   enviar: (texto: string) => Promise<unknown>;
   adjuntar: (archivo: File) => void;
   ocupado: boolean;
   ayuda: string;
-  lineas?: number;
-  inicial?: string;
 }) {
-  const [texto, setTexto] = useState(inicial);
+  const [texto, setTexto] = useState('');
   const mandar = () => {
     const t = texto.trim();
     if (!t || ocupado) return;
@@ -635,7 +631,7 @@ export function Compositor({
             mandar();
           }
         }}
-        rows={lineas}
+        rows={1}
         // Una lista pegada puede ser larga: se carga aparte, sin pasar por la IA.
         maxLength={20_000}
         aria-label="Mensaje para el agente"
