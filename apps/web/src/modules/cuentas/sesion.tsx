@@ -68,7 +68,7 @@ export function Privado() {
 
   return (
     <div className="flex min-h-dvh flex-col">
-      <header className="bg-marca text-white">
+      <header className="bg-marca text-white print:hidden">
         <div className="mx-auto flex h-16 max-w-7xl items-center gap-2 px-4 sm:gap-6">
           <Link to="/obras" aria-label="Ir a las obras">
             <img src={logo} alt="ASWO" className="w-20 sm:w-28" />

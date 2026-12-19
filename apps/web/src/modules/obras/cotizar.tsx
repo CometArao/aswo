@@ -1,25 +1,26 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Send } from 'lucide-react';
+import { ArrowLeft, CircleCheck, FileText, Send } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router';
 import {
   PedirCotizacion,
   type Comparacion,
-  type Cotizacion,
+  type Oferta,
   type PartidaCotizable,
   type Proveedor,
+  type VistaCotizaciones,
 } from '@aswo/contracts';
 import { api } from '../../lib/api';
-import { pesos } from '../../ui/formato';
-import { Aviso, Boton, CAJA, Campo, Cargando } from '../../ui/piezas';
+import { dia, pesos } from '../../ui/formato';
+import { Aviso, Boton, CAJA, Campo, Cargando, Ventana } from '../../ui/piezas';
 import { numero } from './numeros';
 import { useObra } from './usar-obra';
+
+type SolicitudVista = VistaCotizaciones['cotizaciones'][number];
 
 const TARJETA = 'rounded-xl border border-borde bg-white';
 const CASILLA = 'h-5 w-5 shrink-0 accent-marca';
 const cuando = (f: string) => new Date(f).toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' });
-/** Día sin hora: se lee a mediodía para que la zona horaria no lo cambie. */
-const dia = (f: string) => new Date(`${f.slice(0, 10)}T12:00:00`).toLocaleDateString('es-CL');
 
 const alternar = (s: Set<string>, v: string) => {
   const n = new Set(s);
@@ -179,7 +180,84 @@ function Formulario({
   );
 }
 
-function Cuadro({ c }: { c: Comparacion }) {
+function Aprobacion({ obra, c, oferta, cerrar }: { obra: string; c: SolicitudVista; oferta: Oferta; cerrar: () => void }) {
+  const cache = useQueryClient();
+  const comprar = useMutation({
+    mutationFn: () => api.comprar(c.id, { oferta: oferta.id, total: oferta.total }),
+    onSuccess: async () => {
+      await cache.invalidateQueries({ queryKey: ['cotizaciones', obra] });
+      cerrar();
+    },
+    // Si la oferta cambió, que se vea la nueva.
+    onError: () => cache.invalidateQueries({ queryKey: ['comparacion', c.id] }),
+  });
+  return (
+    <Ventana titulo="Aprobar compra" cerrar={cerrar}>
+      <div className="space-y-4 text-sm">
+        <p>
+          <strong>{oferta.proveedor}</strong> por <strong>{pesos(oferta.total)}</strong>, IVA incluido.
+        </p>
+        {oferta.faltan.length ? (
+          <p className="text-acento-texto">Tendrás que comprar aparte: {oferta.faltan.join(', ')}</p>
+        ) : null}
+        <p className="text-tenue">
+          Queda registrada a tu nombre y se genera la orden. ASWO no le avisa al proveedor: la orden la envías tú.
+        </p>
+        <Aviso error={comprar.error} />
+        <Boton className="w-full" cargando={comprar.isPending} onClick={() => comprar.mutate()}>
+          Aprobar compra
+        </Boton>
+      </div>
+    </Ventana>
+  );
+}
+
+function CompraAprobada({ obra, c }: { obra: string; c: SolicitudVista }) {
+  const cache = useQueryClient();
+  const [anulando, setAnulando] = useState(false);
+  const anular = useMutation({
+    mutationFn: () => api.anularCompra(c.id),
+    onSuccess: () => cache.invalidateQueries({ queryKey: ['cotizaciones', obra] }),
+  });
+  if (!c.compra) return null;
+  return (
+    <div className="space-y-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm">
+      <p className="flex items-start gap-2 text-emerald-800">
+        <CircleCheck size={18} className="mt-0.5 shrink-0" aria-hidden />
+        <span>
+          Compra aprobada a <strong>{c.compra.oferta.proveedor}</strong> por{' '}
+          <strong>{pesos(c.compra.oferta.total)}</strong>. {c.compra.aprobadaPor}, {cuando(c.compra.fecha)}
+        </span>
+      </p>
+      {c.impedimento ? <p className="text-acento-texto">Después de aprobar hubo cambios. {c.impedimento}</p> : null}
+      <div className="flex flex-wrap gap-2">
+        <Link
+          to={`/obras/${obra}/orden/${c.id}`}
+          className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-marca px-4 font-semibold text-white hover:bg-marca-claro"
+        >
+          <FileText size={16} aria-hidden />
+          Ver orden
+        </Link>
+        <Boton estilo="borde" onClick={() => setAnulando(true)}>
+          Anular
+        </Boton>
+      </div>
+      {anulando ? (
+        <Ventana titulo="Anular compra" cerrar={() => setAnulando(false)}>
+          <div className="space-y-4">
+            <p>Si ya le enviaste la orden al proveedor, avísale tú.</p>
+            <Aviso error={anular.error} />
+            <Boton className="w-full" cargando={anular.isPending} onClick={() => anular.mutate()}>
+              Anular compra
+            </Boton>
+          </div>
+        </Ventana>
+      ) : null}
+    </div>
+  );
+}
+
+function Cuadro({ c, elegir }: { c: Comparacion; elegir: ((o: Oferta) => void) | null }) {
   const nombreDe = new Map(c.ofertas.map((o) => [o.id, o.proveedor]));
   return (
     <div className="space-y-4">
@@ -217,6 +295,11 @@ function Cuadro({ c }: { c: Comparacion }) {
                 <p className="text-red-700">Oferta vencida</p>
               ) : o.validaHasta ? (
                 <p className="text-xs text-tenue">Válida hasta el {dia(o.validaHasta)}</p>
+              ) : null}
+              {elegir && o.vigente ? (
+                <Boton className="mt-2 w-full" onClick={() => elegir(o)} aria-label={`Elegir ${o.proveedor}`}>
+                  Elegir
+                </Boton>
               ) : null}
             </li>
           ))}
@@ -261,7 +344,8 @@ function Cuadro({ c }: { c: Comparacion }) {
   );
 }
 
-function Solicitud({ c, abierta }: { c: Cotizacion; abierta: boolean }) {
+function Solicitud({ obra, c, abierta }: { obra: string; c: SolicitudVista; abierta: boolean }) {
+  const [elegida, setElegida] = useState<Oferta | null>(null);
   const [vista, setVista] = useState(abierta);
   const { data, error, isFetching, refetch } = useQuery({
     queryKey: ['comparacion', c.id],
@@ -283,11 +367,18 @@ function Solicitud({ c, abierta }: { c: Cotizacion; abierta: boolean }) {
         {c.estado === 'enviando' ? <p className="text-sm text-tenue">Enviando a ASWO…</p> : null}
         {c.estado === 'enviada' ? (
           <>
+            <CompraAprobada obra={obra} c={c} />
+            {!c.compra && c.impedimento && data?.ofertas.length ? (
+              <p className="rounded-lg bg-acento-fondo p-3 text-sm">
+                <strong>Todavía no se puede comprar.</strong> {c.impedimento}
+              </p>
+            ) : null}
             <Aviso error={error} />
-            {data ? <Cuadro c={data} /> : error ? null : <Cargando texto="Consultando respuestas…" />}
+            {data ? <Cuadro c={data} elegir={c.compra || c.impedimento ? null : setElegida} /> : error ? null : <Cargando texto="Consultando respuestas…" />}
             <Boton estilo="borde" cargando={isFetching} onClick={() => void refetch()}>
               Actualizar
             </Boton>
+            {elegida ? <Aprobacion obra={obra} c={c} oferta={elegida} cerrar={() => setElegida(null)} /> : null}
           </>
         ) : null}
       </div>
@@ -326,7 +417,7 @@ export function PaginaCotizar() {
         <section className="space-y-3">
           <h2 className="font-bold">Solicitudes</h2>
           {data.cotizaciones.map((c, i) => (
-            <Solicitud key={c.id} c={c} abierta={i === 0} />
+            <Solicitud key={c.id} obra={id} c={c} abierta={i === 0} />
           ))}
         </section>
       ) : null}

@@ -2,9 +2,11 @@ import type {
   AceptarInvitacion,
   AprobarCubicacion,
   Comparacion,
+  Compra,
   Cotizacion,
   DatoPersona,
   Decision,
+  ElegirOferta,
   Equipo,
   Ingreso,
   MaterialesPartida,
@@ -89,4 +91,6 @@ export const api = {
   cotizaciones: (id: string) => pedir<VistaCotizaciones>('GET', obra(id, '/cotizaciones')),
   pedirCotizacion: (id: string, d: PedirCotizacion) => pedir<Cotizacion>('POST', obra(id, '/cotizaciones'), d),
   comparar: (id: string) => pedir<Comparacion>('GET', `/cotizaciones/${id}/comparacion`),
+  comprar: (id: string, d: ElegirOferta) => pedir<Compra>('POST', `/cotizaciones/${id}/compra`, d),
+  anularCompra: (id: string) => pedir<void>('DELETE', `/cotizaciones/${id}/compra`),
 };
