@@ -49,11 +49,14 @@ Monolito modular con arquitectura hexagonal. Cada módulo de la API separa `doma
 
 ## Supabase
 
-1. En Supabase, **Connect > Session pooler**: copia la dirección y pon tu contraseña. Si tiene símbolos como `@` o `#`, escríbelos codificados (`%40`, `%23`).
-2. Guárdala en `apps/api/.env` como `DATABASE_URL`.
-3. `pnpm --filter @aswo/api catalogo:cargar datos-locales/catalogo.json`
+Se usa la base de desarrollo de ASWO, con todo lo de la hackatón aparte, en el esquema `hackaton`. Las tablas de ASWO no se modifican. Los productos de ese esquema solo sirven de referencia para especificaciones técnicas y cotizaciones complejas.
 
-Al conectarse se crean las tablas. La clave pública de Supabase no tiene acceso a ellas: todo pasa por la API. El archivo del catálogo no está en el repositorio. Sus precios son referencias con fecha, no cotizaciones.
+1. En el **SQL Editor** de Supabase, ejecuta una vez `apps/api/supabase/hackaton.sql` con una clave propia.
+2. En **Connect > Session pooler**, copia la dirección. Cambia el usuario `postgres.` por `hackaton_app.` y pon esa clave.
+3. Guárdala en `apps/api/.env` como `DATABASE_URL`.
+4. `pnpm --filter @aswo/api catalogo:cargar datos-locales/catalogo.json`
+
+Las tablas se crean al conectarse. La aplicación no parte si su usuario alcanza tablas de ASWO. La clave pública de Supabase no llega a este esquema: todo pasa por la API. El archivo del catálogo no está en el repositorio y sus precios son referencias con fecha, no cotizaciones.
 
 ## Cotizar por ASWO
 
