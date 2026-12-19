@@ -1,48 +1,93 @@
 import { randomUUID } from 'node:crypto';
-import type {
-  Comparacion,
-  Compra,
-  Cotizacion,
-  ElegirOferta,
-  PedirCotizacion,
-  Proveedor,
-  Usuario,
-  VistaCotizaciones,
+import {
+  COMUNAS,
+  numeroOrden,
+  type ArmarEnvio,
+  type Comparacion,
+  type Compra,
+  type Cotizacion,
+  type Destinatario,
+  type ElegirOferta,
+  type Envio,
+  type EstadoOrden,
+  type FerreteriaNueva,
+  type ItemCotizado,
+  type PedirCotizacion,
+  type PedirDirecta,
+  type PropuestaEnvio,
+  type Proveedor,
+  type Usuario,
+  type VistaCotizaciones,
 } from '@aswo/contracts';
 import { ErrorNegocio } from '../../../shared/error-negocio.ts';
 import type { Obras } from '../../especificacion/application/obras.ts';
+import { elegirNuevos, elegirRegistrados, RADIO_KM } from '../domain/armar-envio.ts';
 import { impedimentoCompra } from '../domain/comprable.ts';
 import { cotizables } from '../domain/cotizables.ts';
+import type { Punto } from '../domain/distancia.ts';
+import { recomendar } from '../domain/recomendar.ts';
 
 const MAX_ITEMS = 300;
 
-export type Solicitud = Omit<PedirCotizacion, 'id' | 'partidas'> & Pick<Cotizacion, 'items'> & { obra: string };
+export type Solicitud = Omit<Envio, 'id' | 'nuevos'> & Pick<Cotizacion, 'items'> & { obra: string };
 
-/** ASWO no confirmó si recibió la solicitud: repetirla podría enviarla dos veces. */
+export interface Enviada {
+  id: string;
+  /** Página de respuesta por proveedor. ASWO solo la entrega para los propios. */
+  enlaces: Map<string, string | null>;
+}
+
+/** Lo que va impreso en la orden de compra. */
+export interface Orden {
+  compra: Compra;
+  comprador: string;
+  cotizacion: string;
+  direccion: string | null;
+  fecha: string | null;
+}
+
+/** ASWO no confirmó si recibió lo enviado. Repetir una solicitud podría enviarla dos veces; una orden, no. */
 export class EnvioIncierto extends Error {}
 
 /** Puerto hacia el backend de ASWO. */
 export interface Aswo {
   proveedores(): Promise<Proveedor[]>;
-  pedir(solicitud: Solicitud): Promise<string>;
-  comparar(aswoId: string): Promise<Comparacion>;
+  /** La clave no permite escribirle a proveedores reales. */
+  soloPractica(): Promise<boolean>;
+  registrar(p: { nombre: string; correo: string; telefono: string | null }): Promise<string>;
+  pedir(solicitud: Solicitud): Promise<Enviada>;
+  comparar(aswoId: string): Promise<Omit<Comparacion, 'recomendacion'>>;
+  /** Acepta la oferta con su orden. Repetir la misma no la envía dos veces. */
+  ordenar(aswoId: string, orden: { oferta: string; numero: string; total: number; pdf: Uint8Array }): Promise<void>;
+  estadoOrden(aswoId: string): Promise<EstadoOrden>;
+  /** Sin una orden vigente no hace nada. */
+  anularOrden(aswoId: string): Promise<void>;
+}
+
+/** Ferreterías encontradas en fuentes públicas. */
+export interface Directorio {
+  cerca(punto: Punto, radioKm: number): Promise<FerreteriaNueva[]>;
+  buscar(ids: string[]): Promise<FerreteriaNueva[]>;
 }
 
 export interface CotizacionGuardada extends Cotizacion {
   empresaId: string;
-  obraId: string;
+  /** null = cotización directa, sin obra. */
+  obraId: string | null;
   aswoId: string | null;
 }
 
 export interface RepositorioCotizaciones {
   /** false = ya existía. */
   crear(c: CotizacionGuardada): Promise<boolean>;
-  terminar(id: string, fin: { aswoId: string } | { error: string }): Promise<void>;
-  listar(empresaId: string, obraId: string): Promise<CotizacionGuardada[]>;
+  terminar(id: string, fin: { aswoId: string; proveedores: Destinatario[] } | { error: string }): Promise<void>;
+  listar(empresaId: string, obraId: string | null): Promise<CotizacionGuardada[]>;
   buscar(empresaId: string, id: string): Promise<CotizacionGuardada | null>;
   /** false = ya había una compra vigente. */
   comprar(cotizacion: string, compra: Compra): Promise<boolean>;
-  anularCompra(cotizacion: string, quien: string): Promise<void>;
+  /** Solo si esa compra sigue vigente. */
+  marcarEnviada(compra: string, fecha: string): Promise<void>;
+  anularCompra(compra: string, quien: string): Promise<void>;
   /** Cierra los envíos que quedaron a medias al apagar el servidor. */
   cortarEnvios(motivo: string): Promise<void>;
 }
@@ -53,15 +98,40 @@ export class Cotizaciones {
   readonly #repo: RepositorioCotizaciones;
   readonly #aswo: Aswo;
   readonly #obras: Pick<Obras, 'ver'>;
+  readonly #directorio: Directorio;
+  readonly #imprimir: (o: Orden) => Promise<Uint8Array>;
 
-  constructor(repo: RepositorioCotizaciones, aswo: Aswo, obras: Pick<Obras, 'ver'>) {
+  constructor(
+    repo: RepositorioCotizaciones,
+    aswo: Aswo,
+    obras: Pick<Obras, 'ver'>,
+    directorio: Directorio,
+    imprimir: (o: Orden) => Promise<Uint8Array>,
+  ) {
+    this.#imprimir = imprimir;
     this.#repo = repo;
     this.#aswo = aswo;
     this.#obras = obras;
+    this.#directorio = directorio;
   }
 
-  proveedores(): Promise<Proveedor[]> {
-    return this.#aswo.proveedores();
+  /** El agente arma el envío con reglas fijas, sin gastar IA. No envía nada. */
+  async armar({ comuna, despacho }: ArmarEnvio): Promise<PropuestaEnvio> {
+    const [, region, lat, lon] = COMUNAS.find(([n]) => n === comuna)!;
+    const [proveedores, soloPractica, cercanas] = await Promise.all([
+      this.#aswo.proveedores(),
+      this.#aswo.soloPractica(),
+      this.#directorio.cerca({ lat, lon }, RADIO_KM),
+    ]);
+    return {
+      registrados: elegirRegistrados(proveedores, { comuna, region, despacho }),
+      nuevos: elegirNuevos(cercanas, { lat, lon }, proveedores, !soloPractica),
+      soloPractica,
+    };
+  }
+
+  async directas(quien: Usuario): Promise<VistaCotizaciones['cotizaciones']> {
+    return (await this.#repo.listar(quien.empresa.id, null)).map((c) => ({ ...publica(c), impedimento: null }));
   }
 
   async listar(quien: Usuario, obraId: string): Promise<VistaCotizaciones> {
@@ -89,25 +159,41 @@ export class Cotizaciones {
       return actual.items;
     });
     if (items.length > MAX_ITEMS) throw new ErrorNegocio('invalido', `Máximo ${MAX_ITEMS} materiales por solicitud.`);
+    return this.#enviar(quien, { id: obraId, nombre: obra.nombre }, items, p);
+  }
 
+  /** Solo se llega aquí por una acción de la persona: el agente no conoce este método. */
+  pedirDirecta(quien: Usuario, p: PedirDirecta): Promise<Cotizacion> {
+    const items = p.items.map((i) => ({ ...i, partida: null }));
+    return this.#enviar(quien, { id: null, nombre: p.nombre }, items, p);
+  }
+
+  async #enviar(
+    quien: Usuario,
+    obra: { id: string | null; nombre: string },
+    items: ItemCotizado[],
+    p: Envio,
+  ): Promise<Cotizacion> {
     const disponibles = await this.#aswo.proveedores();
-    const proveedores = p.proveedores.map((id) => {
+    const registrados = p.proveedores.map((id): Destinatario => {
       const x = disponibles.find((d) => d.id === id);
       if (!x) throw new ErrorNegocio('invalido', 'Un proveedor ya no está disponible. Actualiza la lista.');
       return { id, nombre: x.nombre, practica: x.practica };
     });
+    const nuevos = await this.#nuevos(p.nuevos);
 
     const guardada: CotizacionGuardada = {
       id: p.id,
       empresaId: quien.empresa.id,
-      obraId,
+      obraId: obra.id,
+      nombre: obra.nombre,
       aswoId: null,
       estado: 'enviando',
       error: null,
       creada: new Date().toISOString(),
       creadaPor: quien.nombre,
       items,
-      proveedores,
+      proveedores: [...registrados, ...nuevos.map(({ correo: _, ...d }) => d)],
       direccion: p.direccion,
       fecha: p.fecha,
       compra: null,
@@ -115,22 +201,64 @@ export class Cotizaciones {
     // Se guarda antes de enviar: si algo se corta, queda registro del intento.
     if (!(await this.#repo.crear(guardada))) throw new ErrorNegocio('repetido', 'Esta solicitud ya se envió.');
     let aswoId: string;
+    let proveedores: Destinatario[];
     try {
-      aswoId = await this.#aswo.pedir({ ...p, obra: obra.nombre, items });
+      const inscritos = await this.#registrar(nuevos);
+      proveedores = [...registrados, ...inscritos];
+      const enviada = await this.#aswo.pedir({
+        direccion: p.direccion,
+        fecha: p.fecha,
+        horas: p.horas,
+        notas: p.notas,
+        proveedores: proveedores.map((d) => d.id),
+        obra: obra.nombre,
+        items,
+      });
+      aswoId = enviada.id;
+      proveedores = proveedores.map((d) => (d.nuevo ? { ...d, enlace: enviada.enlaces.get(d.id) ?? null } : d));
     } catch (e) {
       const error = e instanceof ErrorNegocio ? e.message : INCIERTO;
       if (!(e instanceof ErrorNegocio || e instanceof EnvioIncierto)) console.error('Falló el envío', p.id, e);
       await this.#repo.terminar(p.id, { error });
       return publica({ ...guardada, estado: 'error', error });
     }
-    await this.#repo.terminar(p.id, { aswoId });
-    return publica({ ...guardada, estado: 'enviada', aswoId });
+    await this.#repo.terminar(p.id, { aswoId, proveedores });
+    return publica({ ...guardada, estado: 'enviada', aswoId, proveedores });
+  }
+
+  async #nuevos(pedidos: Envio['nuevos']): Promise<Array<Destinatario & { correo: string }>> {
+    if (!pedidos.length) return [];
+    if (await this.#aswo.soloPractica()) {
+      throw new ErrorNegocio('invalido', 'La clave de ASWO solo permite ferreterías de práctica.');
+    }
+    const fichas = await this.#directorio.buscar(pedidos.map((n) => n.id));
+    return pedidos.map(({ id, correo }) => {
+      const f = fichas.find((x) => x.id === id);
+      if (!f) throw new ErrorNegocio('invalido', 'Una ferretería ya no está disponible. Actualiza la lista.');
+      return { id, nombre: f.nombre, practica: false, nuevo: true, telefono: f.telefono, enlace: null, correo };
+    });
+  }
+
+  /** Registrar no le avisa al proveedor: si algo falla aquí, es seguro que no se envió nada. */
+  async #registrar(nuevos: Array<Destinatario & { correo: string }>): Promise<Destinatario[]> {
+    const listos: Destinatario[] = [];
+    for (const { correo, ...d } of nuevos) {
+      try {
+        const id = await this.#aswo.registrar({ nombre: d.nombre, correo, telefono: d.telefono ?? null });
+        listos.push({ ...d, id });
+      } catch (e) {
+        const motivo = e instanceof Error ? ` ${e.message}` : '';
+        throw new ErrorNegocio('servicio_externo', `No se envió nada: no se pudo registrar a ${d.nombre}.${motivo}`);
+      }
+    }
+    return listos;
   }
 
   /** Solo se llega aquí por una acción de la persona: el agente no conoce este método. */
   async comprar(quien: Usuario, id: string, { oferta: elegida, total }: ElegirOferta): Promise<Compra> {
     const c = await this.#obtener(quien, id);
-    const impedimento = impedimentoCompra(c, await this.#obras.ver(quien, c.obraId));
+    // Sin obra no hay especificación que revisar: la persona eligió los materiales.
+    const impedimento = c.obraId && impedimentoCompra(c, await this.#obras.ver(quien, c.obraId));
     if (impedimento) throw new ErrorNegocio('invalido', impedimento);
     // Se vuelve a pedir a ASWO: el precio no puede venir de la pantalla.
     const { ofertas, items } = await this.comparar(quien, id);
@@ -147,17 +275,73 @@ export class Cotizaciones {
       }),
       aprobadaPor: quien.nombre,
       fecha: new Date().toISOString(),
+      enviada: null,
     };
     if (!compra.items.length) throw new ErrorNegocio('invalido', 'Este proveedor no tiene ninguno de los materiales.');
     if (!(await this.#repo.comprar(id, compra))) {
       throw new ErrorNegocio('repetido', 'Ya hay una compra aprobada para esta cotización.');
     }
-    return compra;
+    try {
+      return await this.#ordenar(quien, c, compra);
+    } catch (e) {
+      // Queda aprobada sin confirmar: se puede reenviar.
+      if (e instanceof EnvioIncierto) return compra;
+      // ASWO la rechazó: no hay compra.
+      await this.#repo.anularCompra(compra.id, quien.nombre);
+      throw e;
+    }
+  }
+
+  /** Cuando no se supo si la orden llegó. */
+  async reenviarOrden(quien: Usuario, id: string): Promise<Compra> {
+    const { c, compra } = await this.#conCompra(quien, id);
+    if (compra.enviada) return compra;
+    try {
+      return await this.#ordenar(quien, c, compra);
+    } catch (e) {
+      throw e instanceof EnvioIncierto ? new ErrorNegocio('servicio_externo', e.message) : e;
+    }
+  }
+
+  async #ordenar(quien: Usuario, c: CotizacionGuardada, compra: Compra): Promise<Compra> {
+    const pdf = await this.#imprimir({
+      compra,
+      comprador: quien.empresa.nombre,
+      cotizacion: c.nombre,
+      direccion: c.direccion,
+      fecha: c.fecha,
+    });
+    await this.#aswo.ordenar(c.aswoId!, {
+      oferta: compra.oferta.id,
+      numero: numeroOrden(compra.id),
+      total: compra.oferta.total,
+      pdf,
+    });
+    const enviada = new Date().toISOString();
+    await this.#repo.marcarEnviada(compra.id, enviada);
+    return { ...compra, enviada };
+  }
+
+  async estadoOrden(quien: Usuario, id: string): Promise<EstadoOrden> {
+    const { c } = await this.#conCompra(quien, id);
+    return this.#aswo.estadoOrden(c.aswoId!);
   }
 
   async anularCompra(quien: Usuario, id: string): Promise<void> {
-    await this.#obtener(quien, id);
-    await this.#repo.anularCompra(id, quien.nombre);
+    const { c, compra } = await this.#conCompra(quien, id);
+    // Primero en ASWO: si no se puede anular allá, aquí sigue vigente.
+    try {
+      await this.#aswo.anularOrden(c.aswoId!);
+    } catch (e) {
+      throw e instanceof EnvioIncierto ? new ErrorNegocio('servicio_externo', e.message) : e;
+    }
+    await this.#repo.anularCompra(compra.id, quien.nombre);
+  }
+
+  async #conCompra(quien: Usuario, id: string) {
+    const c = await this.#obtener(quien, id);
+    if (!c.compra) throw new ErrorNegocio('no_existe', 'Esta cotización no tiene una compra aprobada.');
+    return { c, compra: c.compra };
   }
 
   async #obtener(quien: Usuario, id: string): Promise<CotizacionGuardada> {
@@ -169,7 +353,10 @@ export class Cotizaciones {
   async comparar(quien: Usuario, id: string): Promise<Comparacion> {
     const c = await this.#obtener(quien, id);
     if (!c.aswoId) throw new ErrorNegocio('invalido', 'Esta solicitud no se envió.');
-    return this.#aswo.comparar(c.aswoId);
+    const cuadro = await this.#aswo.comparar(c.aswoId);
+    // Formato AAAA-MM-DD, con el día de Chile.
+    const hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
+    return { ...cuadro, recomendacion: recomendar(cuadro, c.fecha, hoy) };
   }
 }
 

@@ -2,10 +2,9 @@ import { CircleCheck, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Material, type Cubicacion, type Referencia } from '@aswo/contracts';
 import { api } from '../../lib/api';
-import { pesos } from '../../ui/formato';
+import { leerNumero, numero, pesos } from '../../ui/formato';
 import { Aviso, Boton, Campo, Ventana } from '../../ui/piezas';
 import { Buscador, mes, NOMBRE_TIENDA } from '../catalogo/buscador';
-import { leerNumero, numero } from './numeros';
 import { useCambiarObra } from './usar-obra';
 
 const ICONO = 'flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-tenue hover:bg-white hover:text-marca';

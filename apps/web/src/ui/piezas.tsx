@@ -37,6 +37,13 @@ export function Boton({ estilo = 'principal', cargando, disabled, className = ''
 export const CAJA =
   'w-full rounded-lg border border-borde bg-suave px-3 text-base text-marca outline-none placeholder:text-tenue focus:border-marca sm:text-sm';
 
+export const TARJETA = 'rounded-xl border border-borde bg-white';
+export const CASILLA = 'h-5 w-5 shrink-0 accent-marca';
+
+export function Practica() {
+  return <span className="rounded bg-suave px-1.5 py-0.5 text-xs font-semibold text-tenue">De práctica</span>;
+}
+
 interface CampoProps extends InputHTMLAttributes<HTMLInputElement> {
   etiqueta: string;
   ayuda?: string;

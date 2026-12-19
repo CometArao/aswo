@@ -1,23 +1,92 @@
 import { z } from 'zod';
+import { COMUNAS } from './comunas.ts';
+import type { FerreteriaNueva } from './ferreteria.ts';
 
+/** Tope de ASWO por solicitud. */
+export const MAX_PROVEEDORES_ENVIO = 15;
+
+const ENVIO = {
+  /** Lo genera la pantalla: un doble clic o un reintento no envía dos veces. */
+  id: z.uuid(),
+  /** Registrados en ASWO. */
+  proveedores: z.array(z.uuid()),
+  /** Ferreterías que todavía no están en ASWO. El correo puede haberlo escrito la persona. */
+  nuevos: z.array(
+    z.object({ id: z.string().max(40), correo: z.string().trim().toLowerCase().pipe(z.email('Revisa el correo.').max(200)) }),
+  ),
+  /** null = se retira en tienda. */
+  direccion: z.string().trim().min(5, 'Escribe la dirección de entrega.').max(300).nullable(),
+  fecha: z.iso.date('Revisa la fecha.').nullable(),
+  horas: z.literal([4, 24, 48]),
+  notas: z.string().trim().max(2000).nullable(),
+};
+const Envio = z.object(ENVIO);
+export type Envio = z.infer<typeof Envio>;
+
+const unicos = (lista: string[]) => new Set(lista).size === lista.length;
+const revisarDestinos = ({ proveedores, nuevos }: Pick<Envio, 'proveedores' | 'nuevos'>, ctx: z.RefinementCtx) => {
+  const total = proveedores.length + nuevos.length;
+  const problema = !total
+    ? 'Elige al menos un proveedor.'
+    : total > MAX_PROVEEDORES_ENVIO
+      ? `Máximo ${MAX_PROVEEDORES_ENVIO} proveedores.`
+      : !unicos(proveedores) || !unicos(nuevos.map((n) => n.id)) || !unicos(nuevos.map((n) => n.correo))
+        ? 'Hay un proveedor o un correo repetido.'
+        : null;
+  if (problema) ctx.addIssue({ code: 'custom', message: problema });
+};
+
+/** Desde una obra: solo partidas con la cubicación aprobada. */
 export const PedirCotizacion = z
   .object({
-    /** Lo genera la pantalla: un doble clic o un reintento no envía dos veces. */
-    id: z.uuid(),
+    ...ENVIO,
     partidas: z
       .array(z.object({ partida: z.string(), huella: z.string() }))
       .min(1, 'Elige al menos una partida.')
       .max(300),
-    proveedores: z.array(z.uuid()).min(1, 'Elige al menos un proveedor.').max(15, 'Máximo 15 proveedores.'),
-    /** null = se retira en tienda. */
-    direccion: z.string().trim().min(5, 'Escribe la dirección de entrega.').max(300).nullable(),
-    fecha: z.iso.date('Revisa la fecha.').nullable(),
-    horas: z.literal([4, 24, 48]),
-    notas: z.string().trim().max(2000).nullable(),
   })
-  .refine((p) => new Set(p.proveedores).size === p.proveedores.length, 'Hay un proveedor repetido.')
+  .superRefine(revisarDestinos)
   .refine((p) => new Set(p.partidas.map((x) => x.partida)).size === p.partidas.length, 'Hay una partida repetida.');
 export type PedirCotizacion = z.infer<typeof PedirCotizacion>;
+
+/** Materiales elegidos a mano, sin una especificación detrás. */
+export const PedirDirecta = z
+  .object({
+    ...ENVIO,
+    nombre: z.string().trim().min(3, 'Ponle un nombre a la cotización.').max(120),
+    items: z
+      .array(
+        z.object({
+          nombre: z.string().trim().min(2, 'Escribe el nombre del material.').max(200),
+          unidad: z.string().trim().min(1, 'Falta la unidad de un material.').max(20, 'La unidad tiene máximo 20 letras.'),
+          cantidad: z.number('Revisa las cantidades.').positive('Las cantidades deben ser mayores que cero.').max(1_000_000),
+          nota: z.string().trim().max(1000),
+        }),
+      )
+      .min(1, 'Agrega al menos un material.')
+      .max(300, 'Máximo 300 materiales.'),
+  })
+  .superRefine(revisarDestinos);
+export type PedirDirecta = z.infer<typeof PedirDirecta>;
+
+export const ArmarEnvio = z.object({
+  comuna: z.string().refine((c) => COMUNAS.some(([n]) => n === c), 'Elige la comuna.'),
+  despacho: z.stringbool(),
+});
+export type ArmarEnvio = z.infer<typeof ArmarEnvio>;
+
+export type Ferreteria = Omit<FerreteriaNueva, 'lat' | 'lon'> & {
+  /** En línea recta desde el centro de la comuna. */
+  km: number;
+};
+
+/** Lo que el agente propone. No se envía nada hasta que una persona lo aprueba. */
+export interface PropuestaEnvio {
+  registrados: Array<Proveedor & { elegido: boolean; motivo: string }>;
+  nuevos: Array<Ferreteria & { elegido: boolean }>;
+  /** La clave de ASWO solo permite ferreterías de práctica: no se le puede escribir a nadie nuevo. */
+  soloPractica: boolean;
+}
 
 export interface Proveedor {
   id: string;
@@ -31,7 +100,8 @@ export interface Proveedor {
 }
 
 export interface ItemCotizado {
-  partida: string;
+  /** null = material elegido a mano, sin obra. */
+  partida: string | null;
   nombre: string;
   unidad: string;
   cantidad: number;
@@ -47,14 +117,26 @@ export interface PartidaCotizable {
   impedimento: string | null;
 }
 
+export interface Destinatario {
+  id: string;
+  nombre: string;
+  practica: boolean;
+  /** No estaba en ASWO: se registró para esta solicitud. */
+  nuevo?: boolean;
+  telefono?: string | null;
+  /** Página donde el proveedor nuevo responde. */
+  enlace?: string | null;
+}
+
 export interface Cotizacion {
   id: string;
+  nombre: string;
   estado: 'enviando' | 'enviada' | 'error';
   error: string | null;
   creada: string;
   creadaPor: string;
   items: ItemCotizado[];
-  proveedores: Array<Pick<Proveedor, 'id' | 'nombre' | 'practica'>>;
+  proveedores: Destinatario[];
   /** null = retiro en tienda. */
   direccion: string | null;
   fecha: string | null;
@@ -102,9 +184,31 @@ export interface Compra {
   items: Array<{ nombre: string; cantidad: number; unidad: string; precio: number; alternativa: string | null }>;
   aprobadaPor: string;
   fecha: string;
+  /** Cuándo confirmó ASWO que recibió la orden. null = no se sabe si llegó. */
+  enviada: string | null;
+}
+
+/** Número con que el proveedor reconoce la orden. */
+export const numeroOrden = (compra: string) => compra.slice(0, 8).toUpperCase();
+
+/** Lo que respondió el proveedor en su enlace. */
+export interface EstadoOrden {
+  estado: 'sin_orden' | 'enviada' | 'aceptada' | 'rechazada';
+  motivo: string | null;
+  /** Con la factura, la compra ya no se puede anular. */
+  factura: string | null;
+}
+
+/** Sale de reglas fijas sobre las ofertas, sin IA. */
+export interface Recomendacion {
+  oferta: string;
+  motivos: string[];
+  /** Lo que conviene mirar antes de aprobar. */
+  avisos: string[];
 }
 
 export interface Comparacion {
+  recomendacion: Recomendacion | null;
   ofertas: Oferta[];
   pendientes: Array<{ proveedor: string; vence: string }>;
   items: Array<{

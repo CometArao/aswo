@@ -35,11 +35,11 @@ Monolito modular con arquitectura hexagonal. Cada módulo de la API separa `doma
 
 | Carpeta | Contenido |
 |---|---|
-| `apps/web` | PWA: ingreso, equipo, obras, ficha y conversación |
+| `apps/web` | PWA: ingreso, equipo, obras, ficha, conversación, cotizaciones y orden de compra |
 | `apps/api/src/modules/cuentas` | Empresas, usuarios, sesiones e invitaciones |
 | `apps/api/src/modules/especificacion` | Obras, ficha técnica, niveles de avance y decisiones |
 | `apps/api/src/modules/catalogo` | Precios públicos de referencia y buscador |
-| `apps/api/src/modules/cotizacion` | Solicitudes a proveedores por ASWO y comparación de ofertas |
+| `apps/api/src/modules/cotizacion` | Envío a proveedores por ASWO, ferreterías nuevas, comparación, recomendación y compra |
 | `apps/api/src/modules/cubicacion` | Materiales por partida, cálculo y aprobación |
 | `apps/api/src/modules/agente` | Reglas de la IA, revisión de sus respuestas y conexión con OpenCode |
 | `apps/api/src/modules/documentos` | Lectura del PDF por página |
@@ -55,14 +55,28 @@ Se usa la base de desarrollo de ASWO, con todo lo de la hackatón aparte, en el 
 2. En **Connect > Session pooler**, copia la dirección. Cambia el usuario `postgres.` por `hackaton_app.` y pon esa clave.
 3. Guárdala en `apps/api/.env` como `DATABASE_URL`.
 4. `pnpm --filter @aswo/api catalogo:cargar datos-locales/catalogo.json`
+5. `pnpm --filter @aswo/api ferreterias:buscar datos-locales/ferreterias.json` y luego `ferreterias:cargar` con el mismo archivo
 
 Las tablas se crean al conectarse. La aplicación no parte si su usuario alcanza tablas de ASWO. La clave pública de Supabase no llega a este esquema: todo pasa por la API. El archivo del catálogo no está en el repositorio y sus precios son referencias con fecha, no cotizaciones.
+
+## Desplegar
+
+El `Dockerfile` arma un solo servicio con la web y la API en el puerto **3001**. Necesita las variables `DATABASE_URL`, `ASWO_API_KEY` y `OPENCODE_API_KEY`; sin la primera no parte. La revisión de estado es `GET /api/salud`.
+
+El catálogo y las ferreterías se cargan una vez, desde un computador con el mismo `DATABASE_URL`.
 
 ## Cotizar por ASWO
 
 Pon la clave de la API de integraciones en `apps/api/.env` como `ASWO_API_KEY`. La usa solo el servidor. Con una clave de prueba, las solicitudes llegan únicamente a ferreterías de práctica.
 
-Solo se envían cantidades aprobadas, cuando una persona lo pide, y un reintento no manda la solicitud dos veces. La compra también la aprueba una persona y guarda una copia de la oferta. La orden se imprime o guarda en PDF; ASWO no le avisa al proveedor.
+Se puede cotizar una obra o una lista de materiales elegidos del catálogo. En los dos casos el agente arma el envío con reglas fijas, sin gastar IA:
+
+- **Registrados en ASWO:** los que despachan a la comuna o no informan su zona.
+- **Nuevos:** ferreterías a menos de 50 km, tomadas de OpenStreetMap y del correo que publican en su sitio. Al aprobar el envío se registran en ASWO y reciben la solicitud por correo. La clave necesita los permisos `suppliers:write` y `requests:send_real`.
+
+Con las respuestas recomienda una oferta: primero que no falte nada, después que llegue a tiempo y después el precio.
+
+De una obra solo se envían cantidades aprobadas. Nada sale sin que una persona lo apruebe, y un reintento no manda la solicitud dos veces. La compra también la aprueba una persona y guarda una copia de la oferta. ASWO le envía la orden de compra en PDF al proveedor, que la acepta o rechaza en su enlace; mientras no suba la factura se puede anular. La clave necesita el permiso `orders:write`.
 
 Todas las empresas registradas aquí cotizan con la misma cuenta de ASWO.
 
@@ -86,4 +100,4 @@ Funciona desde la cuenta hasta la orden de compra aprobada. La cotización se pr
 
 ## Servicios y librerías externas
 
-OpenCode Go (modelos de IA), NestJS, React, Vite, Tailwind, Postgres (PGlite en local), Zod y unpdf. El logo y los colores son de la marca ASWO. El código se desarrolla con asistencia de IA.
+OpenCode Go (modelos de IA), datos © colaboradores de OpenStreetMap (ODbL), NestJS, React, Vite, Tailwind, Postgres (PGlite en local), Zod y unpdf. El logo y los colores son de la marca ASWO. El código se desarrolla con asistencia de IA.

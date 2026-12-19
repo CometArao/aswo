@@ -9,6 +9,9 @@ import { Agente } from '../src/modules/agente/application/agente.ts';
 import { Cotizaciones } from '../src/modules/cotizacion/application/cotizaciones.ts';
 import { AswoPartner } from '../src/modules/cotizacion/infrastructure/aswo-partner.ts';
 import { CotizacionesSql } from '../src/modules/cotizacion/infrastructure/cotizaciones-sql.ts';
+import { ordenPdf } from '../src/modules/cotizacion/infrastructure/orden-pdf.ts';
+import { textoDePdf } from '../src/modules/documentos/infrastructure/pdf.ts';
+import { FerreteriasSql } from '../src/modules/cotizacion/infrastructure/ferreterias-sql.ts';
 import { CuentasSql } from '../src/modules/cuentas/infrastructure/cuentas-sql.ts';
 import { Obras } from '../src/modules/especificacion/application/obras.ts';
 import { ObrasSql } from '../src/modules/especificacion/infrastructure/obras-sql.ts';
@@ -25,7 +28,15 @@ const proveedor = (id: string, name: string, can_send: boolean) => ({
   is_sandbox: can_send,
   can_send,
 });
+const PROPIO = randomUUID();
+let soloPractica = true;
 let vigente = true;
+/** Órdenes recibidas y cómo responde ASWO a la próxima. */
+const ordenes: Array<{ ruta: string; datos: FormData }> = [];
+let alOrdenar = 200;
+let alAnular = 200;
+let anuladas = 0;
+let oc: { status: string; reject_reason: string | null } | null = null;
 const recibidas: Array<Record<string, unknown>> = [];
 /** Cómo responde ASWO al crear: un estado HTTP o cortar la conexión. */
 let alCrear: number | 'corta' = 201;
@@ -33,9 +44,35 @@ const aswo = createServer((q, r) => {
   const responder = (estado: number, cuerpo: unknown) =>
     r.writeHead(estado, { 'content-type': 'application/json' }).end(JSON.stringify(cuerpo));
   if (q.headers['x-api-key'] !== 'aswo_test_x') return responder(401, { message: 'no' });
+  if (q.url === '/me') return responder(200, { data: { sandbox_only: soloPractica } });
+  if (q.url === '/my-suppliers') {
+    if (q.method === 'GET') return responder(200, { data: [] });
+    return responder(201, { data: { id: PROPIO, email: 'ventas@nueva.cl' } });
+  }
   if (q.url!.startsWith('/suppliers')) {
     if (!q.url!.includes('includeOwn=false')) return responder(400, { message: 'pidió proveedores propios' });
     return responder(200, { data: [proveedor(PRACTICA, 'Práctica', true), proveedor(REAL, 'Real', false)] });
+  }
+  if (q.url!.endsWith('/undo-acceptance')) {
+    if (alAnular === 200) {
+      anuladas++;
+      oc = null;
+    }
+    return responder(alAnular, alAnular === 200 ? { data: {} } : { message: 'El proveedor ya subió la factura' });
+  }
+  if (q.url!.endsWith('/purchase-order')) {
+    const partes: Buffer[] = [];
+    return q
+      .on('data', (d: Buffer) => partes.push(d))
+      .on('end', async () => {
+        const tipo = { 'content-type': q.headers['content-type']! };
+        ordenes.push({ ruta: q.url!, datos: await new Response(Buffer.concat(partes), { headers: tipo }).formData() });
+        if (alOrdenar === 200) oc = { status: 'submitted', reject_reason: null };
+        responder(alOrdenar, alOrdenar === 200 ? { data: {} } : { message: 'La cotización cambió' });
+      });
+  }
+  if (q.method === 'GET' && !q.url!.endsWith('/comparison')) {
+    return responder(200, { data: { order: oc && { purchase_order: oc, invoice: null } } });
   }
   if (q.method === 'GET') {
     return responder(200, {
@@ -74,7 +111,7 @@ const aswo = createServer((q, r) => {
   q.on('data', (d) => (texto += d)).on('end', () => {
     recibidas.push(JSON.parse(texto));
     if (alCrear === 'corta') return q.socket.destroy();
-    responder(alCrear, alCrear === 201 ? { data: { budget_id: randomUUID() } } : { message: 'Fecha inválida' });
+    responder(alCrear, alCrear === 201 ? { data: { budget_id: randomUUID(), requests: [{ store_id: PROPIO, share_url: 'https://aswo.test/p/1' }] } } : { message: 'Fecha inválida' });
   });
 }).listen(0, '127.0.0.1');
 await new Promise((ok) => aswo.once('listening', ok));
@@ -86,7 +123,8 @@ after(async () => {
 
 const obras = new Obras(new ObrasSql(db), new Agente({ completar: () => Promise.reject(new Error()) }), async () => []);
 const url = `http://127.0.0.1:${(aswo.address() as AddressInfo).port}`;
-const con = (clave?: string) => new Cotizaciones(new CotizacionesSql(db), new AswoPartner({ clave, url }), obras);
+const directorio = new FerreteriasSql(db);
+const con = (clave?: string) => new Cotizaciones(new CotizacionesSql(db), new AswoPartner({ clave, url }), obras, directorio, ordenPdf);
 const cotizaciones = con('aswo_test_x');
 
 async function persona(): Promise<Usuario> {
@@ -137,6 +175,7 @@ const pedido = async (cambios: Partial<PedirCotizacion> = {}): Promise<PedirCoti
   id: randomUUID(),
   partidas: [{ partida: 'C1', huella: (await partida()).huella }],
   proveedores: [PRACTICA],
+  nuevos: [],
   direccion: null,
   fecha: null,
   horas: 24,
@@ -212,14 +251,14 @@ test('la compra exige los datos completos, la oferta vista y que nada haya cambi
 test('no envía a quien la clave no permite ni con datos que cambiaron', async () => {
   const antes = recibidas.length;
   assert.deepEqual(
-    (await cotizaciones.proveedores()).map((p) => p.id),
+    (await cotizaciones.armar({ comuna: 'Santiago', despacho: true })).registrados.map((p) => p.id),
     [PRACTICA],
   );
   await assert.rejects(cotizaciones.pedir(ana, obra, await pedido({ proveedores: [REAL] })), /no está disponible/);
   const vieja = await pedido({ partidas: [{ partida: 'C1', huella: 'otra' }] });
   await assert.rejects(cotizaciones.pedir(ana, obra, vieja), /cambió/);
   await assert.rejects(con().pedir(ana, obra, await pedido()), /ASWO_API_KEY/);
-  await assert.rejects(con('mala').proveedores(), /no es válida/);
+  await assert.rejects(con('mala').armar({ comuna: 'Santiago', despacho: true }), /no es válida/);
   assert.equal(recibidas.length, antes);
 });
 
@@ -230,4 +269,83 @@ test('distingue un rechazo de un envío que no se sabe si llegó', async () => {
     alCrear = caso;
     assert.match((await cotizaciones.pedir(ana, obra, await pedido())).error!, /No sabemos si/);
   }
+});
+
+test('cotización directa: propone ferreterías nuevas, las registra al enviar y recomienda', async () => {
+  alCrear = 201;
+  const f = { comuna: 'Santiago', direccion: null, lat: -33.45, lon: -70.65, telefono: null, web: null };
+  await directorio.reemplazar([
+    { ...f, id: 'node/1', nombre: 'Nueva', correo: 'ventas@nueva.cl' },
+    { ...f, id: 'node/2', nombre: 'Lejana', correo: 'a@lejana.cl', lat: -41.4 },
+  ]);
+  const destino = { comuna: 'Santiago', despacho: true };
+  assert.deepEqual((await cotizaciones.armar(destino)).nuevos.map((n) => [n.id, n.elegido]), [['node/1', false]]);
+  const envio = {
+    id: randomUUID(),
+    nombre: 'Ampliación',
+    items: [{ nombre: 'OSB', unidad: 'plancha', cantidad: 4, nota: '' }],
+    proveedores: [],
+    nuevos: [{ id: 'node/1', correo: 'ventas@nueva.cl' }],
+    direccion: null,
+    fecha: null,
+    horas: 24 as const,
+    notas: null,
+  };
+  const antes = recibidas.length;
+  await assert.rejects(cotizaciones.pedirDirecta(ana, envio), /práctica/);
+  assert.equal(recibidas.length, antes);
+  soloPractica = false;
+  assert.equal((await cotizaciones.armar(destino)).nuevos[0]!.elegido, true);
+  const c = await cotizaciones.pedirDirecta(ana, envio);
+  assert.deepEqual([c.estado, c.proveedores[0]!.id, c.proveedores[0]!.enlace], ['enviada', PROPIO, 'https://aswo.test/p/1']);
+  assert.deepEqual(recibidas.at(-1)!.recipients, [{ storeId: PROPIO }]);
+  assert.equal((await cotizaciones.directas(ana))[0]!.id, c.id);
+  assert.equal((await cotizaciones.directas(await persona())).length, 0);
+  assert.equal((await cotizaciones.comparar(ana, c.id)).recomendacion!.oferta, 'of1');
+  assert.equal((await cotizaciones.comprar(ana, c.id, { oferta: 'of1', total: 4760 })).oferta.total, 4760);
+});
+
+test('la orden llega a ASWO una vez, se puede reenviar si hubo dudas y se anula en los dos lados', async () => {
+  const [c] = await cotizaciones.directas(ana);
+  const { id } = c!;
+  const compra = async () => (await cotizaciones.directas(ana))[0]!.compra;
+  const eleccion = { oferta: 'of1', total: 4760 };
+  const { ruta, datos } = ordenes.at(-1)!;
+  assert.match(ruta, /recipients\/of1\/purchase-order$/);
+  assert.equal(datos.get('poNumber'), (await compra())!.id.slice(0, 8).toUpperCase());
+  assert.equal(datos.get('expectedTotal'), '4760');
+  const pdf = new Uint8Array(await (datos.get('file') as File).arrayBuffer());
+  const texto = (await textoDePdf(pdf)).map((p) => JSON.stringify(p)).join(' ');
+  for (const dato of ['Capo', 'Práctica', 'OSB', '4.760']) assert.ok(texto.includes(dato), dato);
+
+  assert.equal((await cotizaciones.estadoOrden(ana, id)).estado, 'enviada');
+  oc = { status: 'rejected', reject_reason: 'Sin stock' };
+  assert.deepEqual(await cotizaciones.estadoOrden(ana, id), { estado: 'rechazada', motivo: 'Sin stock', factura: null });
+  await assert.rejects(cotizaciones.estadoOrden(await persona(), id), /no existe/);
+
+  // Si ASWO no deja anular, la compra sigue vigente aquí.
+  alAnular = 409;
+  await assert.rejects(cotizaciones.anularCompra(ana, id), /factura/);
+  assert.ok(await compra());
+  alAnular = 200;
+  const antes = anuladas;
+  await cotizaciones.anularCompra(ana, id);
+  assert.deepEqual([anuladas, await compra()], [antes + 1, null]);
+
+  // Un rechazo claro no deja compra.
+  alOrdenar = 409;
+  await assert.rejects(cotizaciones.comprar(ana, id, eleccion), /cambió/);
+  assert.equal(await compra(), null);
+
+  // Sin respuesta clara queda aprobada y por confirmar.
+  alOrdenar = 500;
+  const dudosa = await cotizaciones.comprar(ana, id, eleccion);
+  assert.equal(dudosa.enviada, null);
+  await assert.rejects(cotizaciones.reenviarOrden(ana, id), /no está respondiendo/);
+  alOrdenar = 200;
+  assert.ok((await cotizaciones.reenviarOrden(ana, id)).enviada);
+  assert.equal(ordenes.at(-1)!.datos.get('poNumber'), dudosa.id.slice(0, 8).toUpperCase());
+  const total = ordenes.length;
+  await cotizaciones.reenviarOrden(ana, id);
+  assert.equal(ordenes.length, total);
 });

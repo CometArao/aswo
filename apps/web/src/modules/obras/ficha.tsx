@@ -13,10 +13,10 @@ import {
   type Partida,
   type VistaObra,
 } from '@aswo/contracts';
+import { leerNumero } from '../../ui/formato';
 import { api } from '../../lib/api';
 import { Aviso, Boton, CAJA, Campo, Ventana } from '../../ui/piezas';
 import { PanelCubicacion } from './cubicacion';
-import { leerNumero } from './numeros';
 import { useCambiarObra } from './usar-obra';
 
 type Clave = DatoPersona['campo'];
