@@ -65,6 +65,8 @@ test('una empresa no ve ni cambia las obras de otra', async () => {
     ['POST', '/partidas', { codigo: '1', nombre: 'Pintura' }],
     ['POST', '/disenos', { partida: '1' }],
     ['POST', '/lectura', {}],
+    ['PUT', '/materiales', { partida: '1', materiales: [] }],
+    ['POST', '/cubicaciones/aprobacion', { partida: '1', huella: 'x' }],
     ['POST', '/mensajes', { mensaje: 'hola' }],
     ['POST', `/propuestas/${uuid}/respuesta`, { decision: 'aceptar' }],
   ] as const) {
@@ -86,6 +88,37 @@ test('una obra se completa a mano hasta quedar lista para cubicar', async () => 
   }
   assert.equal(vista.avance.listaPara, 'cubicar');
   assert.equal((await (await pedir('GET', '/obras', undefined, A)).json())[0].listaPara, 'cubicar');
+});
+
+test('la cubicación se aprueba a la vista y se anula si algo cambia', async () => {
+  const ruta = `/obras/${obra.id}`;
+  const material = {
+    nombre: 'Látex',
+    unidad: 'L',
+    rendimiento: 0.1,
+    capas: 2,
+    perdidas: 0.1,
+    envase: 'tineta',
+    contenidoEnvase: 1,
+  };
+  const put = async (materiales: object[]) => pedir('PUT', `${ruta}/materiales`, { partida: '1', materiales }, A);
+  const aprobar = (huella: string) =>
+    pedir('POST', `${ruta}/cubicaciones/aprobacion`, { partida: '1', huella }, A);
+  const cub = async (r: Response) => (await r.json()).cubicaciones[0];
+
+  // La cantidad está sin unidad: todavía no se puede calcular.
+  assert.match((await cub(await put([material]))).impedimento, /unidad/);
+  const dato = { partida: '1', campo: 'cantidad', valor: 12.5, unidad: 'm²' };
+  const lista = await cub(await pedir('PUT', `${ruta}/datos`, dato, A));
+  assert.equal(lista.impedimento, null);
+  assert.equal(lista.resultado[0].envases, 3); // 12,5 × 0,1 × 2 + 10 % = 2,75
+  assert.equal((await put([{ ...material, rendimiento: -1 }])).status, 422);
+
+  assert.equal((await aprobar('otra')).status, 409);
+  assert.equal((await cub(await aprobar(lista.huella))).aprobada.por, 'Persona');
+  const cambiada = await cub(await pedir('PUT', `${ruta}/datos`, { ...dato, valor: 20 }, A));
+  assert.equal(cambiada.aprobada, null);
+  assert.equal(cambiada.resultado[0].envases, 5);
 });
 
 test('los errores son claros', async () => {

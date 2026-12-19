@@ -1,11 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import type {
+  AprobarCubicacion,
   DatoPersona,
   Decision,
   EstadoObra,
   Ficha,
+  MaterialesPartida,
   Mensaje,
   NuevaPartida,
+  Partida,
   Propuesta,
   RespuestaIA,
   ResumenObra,
@@ -15,6 +18,7 @@ import type {
 import { ErrorNegocio } from '../../../shared/error-negocio.ts';
 import type { Agente } from '../../agente/application/agente.ts';
 import { ErrorIA, type Turno } from '../../agente/application/modelo-ia.ts';
+import { cubicacionVacia, verCubicacion, type CubicacionGuardada } from '../../cubicacion/domain/cubicacion.ts';
 import {
   aprobarDiseno,
   armarFicha,
@@ -45,6 +49,8 @@ export interface Obra {
   descartes: string[];
   turnos: TurnoGuardado[];
   propuestas: Propuesta[];
+  /** Por código de partida. */
+  cubicaciones: Record<string, CubicacionGuardada>;
 }
 
 /** Puerto. Toda lectura pide la empresa: una obra ajena es igual a una que no existe. */
@@ -97,6 +103,7 @@ export class Obras {
       descartes: [],
       turnos: [],
       propuestas: [],
+      cubicaciones: {},
     };
     await this.#repo.crear(obra);
     if (archivo) void this.#leer(obra);
@@ -183,6 +190,31 @@ export class Obras {
     return this.#editarFicha(quien, id, (f) => aprobarDiseno(f, partida));
   }
 
+  async guardarMateriales(quien: Usuario, id: string, { partida, materiales }: MaterialesPartida): Promise<VistaObra> {
+    return vista(
+      await this.#cambiar(quien, id, (o) => {
+        exigirPartida(o, partida);
+        return { ...o, cubicaciones: { ...o.cubicaciones, [partida]: { materiales, aprobacion: null } } };
+      }),
+    );
+  }
+
+  /** Solo se llega aquí por una acción de la persona: el agente no conoce este método. */
+  async aprobarCubicacion(quien: Usuario, id: string, { partida, huella }: AprobarCubicacion): Promise<VistaObra> {
+    return vista(
+      await this.#cambiar(quien, id, (o) => {
+        const guardada = cubicacionDe(o, partida) ?? cubicacionVacia;
+        const actual = verCubicacion(exigirPartida(o, partida), evaluar(o.ficha), guardada);
+        if (actual.impedimento) throw new ErrorNegocio('invalido', actual.impedimento);
+        if (actual.huella !== huella) {
+          throw new ErrorNegocio('ocupado', 'La cubicación cambió mientras la revisabas. Revísala de nuevo.');
+        }
+        const aprobacion = { por: quien.nombre, fecha: new Date().toISOString(), huella };
+        return { ...o, cubicaciones: { ...o.cubicaciones, [partida]: { ...guardada, aprobacion } } };
+      }),
+    );
+  }
+
   async #editarFicha(quien: Usuario, id: string, cambio: (f: Ficha) => Ficha): Promise<VistaObra> {
     return vista(
       await this.#cambiar(quien, id, (o) => {
@@ -249,6 +281,16 @@ function exigirLibre(obra: Obra): void {
   if (obra.estado === 'leyendo') throw new ErrorNegocio('ocupado', 'Todavía se está leyendo el documento.');
 }
 
+function exigirPartida(obra: Obra, codigo: string): Partida {
+  const partida = obra.ficha.partidas.find((p) => p.codigo === codigo);
+  if (!partida) throw new ErrorNegocio('no_existe', `No existe la partida ${codigo}.`);
+  return partida;
+}
+
+/** El código lo escribe una persona: no debe confundirse con algo propio del objeto. */
+const cubicacionDe = (o: Obra, codigo: string): CubicacionGuardada | undefined =>
+  Object.hasOwn(o.cubicaciones, codigo) ? o.cubicaciones[codigo] : undefined;
+
 function aMensaje(t: TurnoGuardado): Mensaje {
   if (t.rol === 'persona') return { rol: t.aviso ? 'aviso' : 'persona', texto: t.texto, citas: [], propuestaId: null };
   // El turno del agente se guarda como lo respondió, para que la IA vea su propio formato.
@@ -256,16 +298,20 @@ function aMensaje(t: TurnoGuardado): Mensaje {
   return { rol: 'agente', texto: r.mensaje, citas: r.citas, propuestaId: t.propuestaId ?? null };
 }
 
-const vista = (o: Obra): VistaObra => ({
-  id: o.id,
-  nombre: o.nombre,
-  estado: o.estado,
-  error: o.error,
-  creada: o.creada,
-  paginas: o.paginas.length,
-  ficha: o.ficha,
-  avance: evaluar(o.ficha),
-  propuestas: o.propuestas,
-  mensajes: o.turnos.map(aMensaje),
-  descartes: o.descartes,
-});
+const vista = (o: Obra): VistaObra => {
+  const avance = evaluar(o.ficha);
+  return {
+    id: o.id,
+    nombre: o.nombre,
+    estado: o.estado,
+    error: o.error,
+    creada: o.creada,
+    paginas: o.paginas.length,
+    ficha: o.ficha,
+    avance,
+    cubicaciones: o.ficha.partidas.map((p) => verCubicacion(p, avance, cubicacionDe(o, p.codigo))),
+    propuestas: o.propuestas,
+    mensajes: o.turnos.map(aMensaje),
+    descartes: o.descartes,
+  };
+};

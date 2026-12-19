@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Propuesta } from './agente.ts';
+import type { Cubicacion } from './cubicacion.ts';
 import { CLAVES_OBRA, CLAVES_PARTIDA, type Avance, type Ficha, type Nivel } from './ficha.ts';
 
 export const NuevaObra = z.object({
@@ -52,6 +53,8 @@ export interface VistaObra {
   paginas: number;
   ficha: Ficha;
   avance: Avance;
+  /** Una por partida, en el mismo orden. */
+  cubicaciones: Cubicacion[];
   propuestas: Propuesta[];
   mensajes: Mensaje[];
   /** Datos que la IA informó y no se pudieron comprobar. */

@@ -12,9 +12,11 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import {
+  AprobarCubicacion,
   DatoPersona,
   Decision,
   DisenoAprobado,
+  MaterialesPartida,
   MensajePersona,
   NuevaObra,
   NuevaPartida,
@@ -74,6 +76,16 @@ export class ObrasController {
   @Post(':id/disenos')
   aprobarDiseno(@Quien() quien: Usuario, @Param('id', ParseUUIDPipe) id: string, @Body() cuerpo: unknown) {
     return this.obras.aprobarDiseno(quien, id, validar(DisenoAprobado, cuerpo).partida);
+  }
+
+  @Put(':id/materiales')
+  guardarMateriales(@Quien() quien: Usuario, @Param('id', ParseUUIDPipe) id: string, @Body() cuerpo: unknown) {
+    return this.obras.guardarMateriales(quien, id, validar(MaterialesPartida, cuerpo));
+  }
+
+  @Post(':id/cubicaciones/aprobacion')
+  aprobarCubicacion(@Quien() quien: Usuario, @Param('id', ParseUUIDPipe) id: string, @Body() cuerpo: unknown) {
+    return this.obras.aprobarCubicacion(quien, id, validar(AprobarCubicacion, cuerpo));
   }
 
   @Post(':id/mensajes')
