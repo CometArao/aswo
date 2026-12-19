@@ -1,0 +1,96 @@
+import type {
+  AceptarInvitacion,
+  AprobarCubicacion,
+  Comparacion,
+  Compra,
+  Cotizacion,
+  DatoPersona,
+  Decision,
+  ElegirOferta,
+  Equipo,
+  Ingreso,
+  MaterialesPartida,
+  NuevaPartida,
+  PedirCotizacion,
+  Proveedor,
+  Registro,
+  ResultadoCatalogo,
+  ResumenObra,
+  Usuario,
+  VistaCotizaciones,
+  VistaObra,
+} from '@aswo/contracts';
+
+export class ErrorApi extends Error {
+  readonly estado: number;
+
+  constructor(estado: number, mensaje: string) {
+    super(mensaje);
+    this.estado = estado;
+  }
+}
+
+async function pedir<T>(metodo: string, ruta: string, cuerpo?: object): Promise<T> {
+  const esFormulario = cuerpo instanceof FormData;
+  let r: Response;
+  try {
+    r = await fetch(`/api${ruta}`, {
+      method: metodo,
+      ...(cuerpo && !esFormulario ? { headers: { 'content-type': 'application/json' } } : {}),
+      ...(cuerpo ? { body: esFormulario ? cuerpo : JSON.stringify(cuerpo) } : {}),
+    });
+  } catch {
+    throw new ErrorApi(0, 'Sin conexión. Revisa tu internet e intenta de nuevo.');
+  }
+  if (r.status === 204) return undefined as T;
+  const datos = await r.json().catch(() => null);
+  if (r.ok) return datos as T;
+  if (r.status === 413) throw new ErrorApi(413, 'El archivo pesa más de 20 MB.');
+  // Los 500 traen un texto técnico en inglés que no ayuda a la persona.
+  const mensaje = r.status !== 500 && typeof datos?.message === 'string' ? datos.message : null;
+  throw new ErrorApi(r.status, mensaje ?? 'Algo falló. Intenta de nuevo.');
+}
+
+const obra = (id: string, resto = '') => `/obras/${id}${resto}`;
+
+export const api = {
+  sesion: () => pedir<Usuario>('GET', '/sesion'),
+  registrar: (d: Registro) => pedir<Usuario>('POST', '/cuentas', d),
+  ingresar: (d: Ingreso) => pedir<Usuario>('POST', '/sesion', d),
+  salir: () => pedir<void>('DELETE', '/sesion'),
+  equipo: () => pedir<Equipo>('GET', '/equipo'),
+  invitar: (correo: string) => pedir<{ token: string }>('POST', '/equipo/invitaciones', { correo }),
+  invitacion: (token: string) => pedir<{ empresa: string; correo: string }>('POST', '/invitacion/ver', { token }),
+  aceptar: (d: AceptarInvitacion) => pedir<Usuario>('POST', '/invitacion/aceptar', d),
+
+  obras: () => pedir<ResumenObra[]>('GET', '/obras'),
+  obra: (id: string) => pedir<VistaObra>('GET', obra(id)),
+  crearObra(nombre: string, archivo: File | null) {
+    const f = new FormData();
+    f.set('nombre', nombre);
+    if (archivo) f.set('archivo', archivo);
+    return pedir<VistaObra>('POST', '/obras', f);
+  },
+  leerDeNuevo: (id: string) => pedir<VistaObra>('POST', obra(id, '/lectura')),
+  guardarDato: (id: string, d: DatoPersona) => pedir<VistaObra>('PUT', obra(id, '/datos'), d),
+  sumarPartida: (id: string, d: NuevaPartida) => pedir<VistaObra>('POST', obra(id, '/partidas'), d),
+  aprobarDiseno: (id: string, partida: string) => pedir<VistaObra>('POST', obra(id, '/disenos'), { partida }),
+  guardarMateriales: (id: string, d: MaterialesPartida) => pedir<VistaObra>('PUT', obra(id, '/materiales'), d),
+  aprobarCubicacion: (id: string, d: AprobarCubicacion) =>
+    pedir<VistaObra>('POST', obra(id, '/cubicaciones/aprobacion'), d),
+  conversar: (id: string, mensaje: string) => pedir<VistaObra>('POST', obra(id, '/mensajes'), { mensaje }),
+  responder: (id: string, propuesta: string, d: Decision) =>
+    pedir<VistaObra>('POST', obra(id, `/propuestas/${propuesta}/respuesta`), d),
+
+  catalogo: (q: string, tienda: string, pagina: number) =>
+    pedir<ResultadoCatalogo>(
+      'GET',
+      `/catalogo?${new URLSearchParams({ q, pagina: String(pagina), ...(tienda ? { tienda } : {}) })}`,
+    ),
+  proveedores: () => pedir<Proveedor[]>('GET', '/proveedores'),
+  cotizaciones: (id: string) => pedir<VistaCotizaciones>('GET', obra(id, '/cotizaciones')),
+  pedirCotizacion: (id: string, d: PedirCotizacion) => pedir<Cotizacion>('POST', obra(id, '/cotizaciones'), d),
+  comparar: (id: string) => pedir<Comparacion>('GET', `/cotizaciones/${id}/comparacion`),
+  comprar: (id: string, d: ElegirOferta) => pedir<Compra>('POST', `/cotizaciones/${id}/compra`, d),
+  anularCompra: (id: string) => pedir<void>('DELETE', `/cotizaciones/${id}/compra`),
+};

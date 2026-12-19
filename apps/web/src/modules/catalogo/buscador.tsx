@@ -1,0 +1,142 @@
+import { useInfiniteQuery } from '@tanstack/react-query';
+import { ExternalLink, Package } from 'lucide-react';
+import { useState } from 'react';
+import { TIENDAS, type Producto } from '@aswo/contracts';
+import { api } from '../../lib/api';
+import { pesos, useDemora } from '../../ui/formato';
+import { Aviso, Boton, CAJA, Campo, Cargando } from '../../ui/piezas';
+
+export const NOMBRE_TIENDA: Record<(typeof TIENDAS)[number], string> = {
+  imperial: 'Imperial',
+  construmart: 'Construmart',
+  sodimac: 'Sodimac',
+  easy: 'Easy',
+};
+
+/** "2026-11-23" → "nov 2026". Con hora de mediodía, la zona horaria no cambia el mes. */
+export const mes = (fecha: string) =>
+  new Date(`${fecha}T12:00:00`).toLocaleDateString('es-CL', { month: 'short', year: 'numeric' });
+
+function Foto({ url }: { url: string | null }) {
+  const [falla, setFalla] = useState(false);
+  return (
+    <span className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-borde bg-white text-tenue">
+      {url && !falla ? (
+        <img
+          src={url}
+          alt=""
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          onError={() => setFalla(true)}
+          className="h-full w-full object-contain"
+        />
+      ) : (
+        <Package size={22} aria-hidden />
+      )}
+    </span>
+  );
+}
+
+/** Con `elegir` sirve para escoger un producto; sin él, solo para consultar. */
+export function Buscador({ inicial = '', elegir }: { inicial?: string; elegir?: (p: Producto) => void }) {
+  const [texto, setTexto] = useState(inicial);
+  const [tienda, setTienda] = useState('');
+  const q = useDemora(texto.trim(), 300);
+  const listo = q.length >= 2;
+  const { data, error, isFetching, hasNextPage, fetchNextPage, isFetchingNextPage } = useInfiniteQuery({
+    queryKey: ['catalogo', q, tienda],
+    queryFn: ({ pageParam }) => api.catalogo(q, tienda, pageParam),
+    initialPageParam: 1,
+    getNextPageParam: (ultima, todas) => (ultima.hayMas ? todas.length + 1 : undefined),
+    enabled: listo,
+    staleTime: 5 * 60_000,
+  });
+  const productos = data?.pages.flatMap((p) => p.productos) ?? [];
+
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-3 sm:grid-cols-[1fr_12rem]">
+        <Campo
+          etiqueta="Buscar producto"
+          type="search"
+          maxLength={100}
+          placeholder="Plancha OSB 11,1"
+          value={texto}
+          onChange={(e) => setTexto(e.target.value)}
+        />
+        <label className="block text-sm font-semibold text-texto">
+          <span className="mb-1.5 block">Tienda</span>
+          <select value={tienda} onChange={(e) => setTienda(e.target.value)} className={`${CAJA} h-12 font-normal`}>
+            <option value="">Todas</option>
+            {TIENDAS.map((t) => (
+              <option key={t} value={t}>
+                {NOMBRE_TIENDA[t]}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <Aviso error={error} />
+      {isFetching && !data ? <Cargando texto="Buscando…" /> : null}
+      {listo && data && !productos.length ? (
+        <p className="p-6 text-center text-sm text-tenue">No encontramos productos con esas palabras.</p>
+      ) : null}
+      {productos.length && data?.pages[0]?.parecidos ? (
+        <p className="text-sm text-tenue">Nada coincide con todas las palabras. Estos son parecidos.</p>
+      ) : null}
+      {productos.length ? (
+        <ul className="divide-y divide-borde rounded-xl border border-borde bg-white">
+          {productos.map((p) => (
+            <li key={p.id} className="flex items-center gap-3 p-3 text-sm">
+              <Foto url={p.imagen} />
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold break-words">{p.nombre}</p>
+                <p className="text-xs text-tenue">{[NOMBRE_TIENDA[p.tienda], p.marca].filter(Boolean).join(' · ')}</p>
+                {p.precio ? (
+                  <p>
+                    <strong>{pesos(p.precio)}</strong>{' '}
+                    <span className="text-xs text-tenue">con IVA, {mes(p.precioAl)}</span>
+                  </p>
+                ) : (
+                  <p className="text-tenue">Sin precio</p>
+                )}
+              </div>
+              {elegir ? (
+                <Boton estilo="borde" onClick={() => elegir(p)} aria-label={`Elegir ${p.nombre}`}>
+                  Elegir
+                </Boton>
+              ) : p.url ? (
+                <a
+                  href={p.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label={`Ver ${p.nombre} en ${NOMBRE_TIENDA[p.tienda]}`}
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-tenue hover:bg-suave hover:text-marca"
+                >
+                  <ExternalLink size={18} />
+                </a>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {hasNextPage ? (
+        <Boton estilo="borde" className="w-full" cargando={isFetchingNextPage} onClick={() => void fetchNextPage()}>
+          Ver más
+        </Boton>
+      ) : null}
+    </div>
+  );
+}
+
+export function PaginaCatalogo() {
+  return (
+    <main className="mx-auto w-full max-w-3xl space-y-4 p-4">
+      <div>
+        <h1 className="text-xl font-bold">Catálogo</h1>
+        <p className="text-sm text-tenue">Precios publicados por las tiendas, como referencia. No son cotizaciones.</p>
+      </div>
+      <Buscador />
+    </main>
+  );
+}

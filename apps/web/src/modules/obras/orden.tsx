@@ -1,0 +1,115 @@
+import { useQuery } from '@tanstack/react-query';
+import { ArrowLeft, Printer } from 'lucide-react';
+import { Link, useParams } from 'react-router';
+import { api } from '../../lib/api';
+import { dia, pesos } from '../../ui/formato';
+import { Aviso, Boton, Cargando } from '../../ui/piezas';
+import { useUsuario } from '../cuentas/sesion';
+import { numero } from './numeros';
+import { useObra } from './usar-obra';
+
+function Dato({ nombre, children }: { nombre: string; children: string }) {
+  return (
+    <div>
+      <dt className="text-xs font-semibold text-tenue">{nombre}</dt>
+      <dd className="break-words">{children}</dd>
+    </div>
+  );
+}
+
+export function PaginaOrden() {
+  const { id = '', cotizacion = '' } = useParams();
+  const usuario = useUsuario();
+  const { data: obra } = useObra(id);
+  const { data, error } = useQuery({ queryKey: ['cotizaciones', id], queryFn: () => api.cotizaciones(id) });
+  const c = data?.cotizaciones.find((x) => x.id === cotizacion);
+  const compra = c?.compra;
+
+  return (
+    <main className="mx-auto w-full max-w-3xl space-y-4 p-4 print:p-0">
+      <div className="flex items-center gap-2 print:hidden">
+        <Link
+          to={`/obras/${id}/cotizar`}
+          aria-label="Volver a las cotizaciones"
+          className="-ml-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg hover:bg-white"
+        >
+          <ArrowLeft size={20} />
+        </Link>
+        <p className="flex-1 font-semibold">Orden de compra</p>
+        {compra ? (
+          <Boton estilo="borde" onClick={() => window.print()}>
+            <Printer size={16} aria-hidden />
+            Imprimir o guardar PDF
+          </Boton>
+        ) : null}
+      </div>
+
+      <Aviso error={error ?? (data && !compra ? 'Esta cotización no tiene una compra aprobada.' : null)} />
+      {!data && !error ? <Cargando /> : null}
+
+      {c && compra ? (
+        <article className="space-y-5 rounded-xl border border-borde bg-white p-4 text-sm sm:p-6 print:border-0 print:p-0">
+          <header>
+            <h1 className="text-xl font-bold">Orden de compra</h1>
+            <p className="text-tenue">N.º {compra.id.slice(0, 8).toUpperCase()}</p>
+          </header>
+          <dl className="grid gap-3 sm:grid-cols-2 print:grid-cols-2">
+            <Dato nombre="Compra">{usuario.empresa.nombre}</Dato>
+            <Dato nombre="Proveedor">
+              {compra.oferta.practica ? `${compra.oferta.proveedor} (de práctica)` : compra.oferta.proveedor}
+            </Dato>
+            <Dato nombre="Obra">{obra?.nombre ?? ''}</Dato>
+            <Dato nombre="Entrega">{c.direccion ?? 'Retiro en tienda'}</Dato>
+            <Dato nombre="Fecha requerida">{c.fecha ? dia(c.fecha) : 'Sin fecha'}</Dato>
+            <Dato nombre="Aprobada">{`${compra.aprobadaPor}, ${new Date(compra.fecha).toLocaleDateString('es-CL')}`}</Dato>
+            {compra.oferta.condiciones ? <Dato nombre="Condiciones">{compra.oferta.condiciones}</Dato> : null}
+            {compra.oferta.anticipo ? <Dato nombre="Anticipo">{`${numero(compra.oferta.anticipo)} %`}</Dato> : null}
+          </dl>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left">
+              <thead className="border-b border-borde text-xs text-tenue">
+                <tr>
+                  <th className="py-2 pr-3">Material</th>
+                  <th className="py-2 pr-3 text-right">Cantidad</th>
+                  <th className="py-2 pr-3 text-right">Neto c/u</th>
+                  <th className="py-2 text-right">Neto</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-borde">
+                {compra.items.map((i, n) => (
+                  <tr key={n} className="align-top">
+                    <td className="py-2 pr-3 break-words">
+                      {i.nombre}
+                      {i.alternativa ? <span className="block text-tenue">Alternativa: {i.alternativa}</span> : null}
+                    </td>
+                    <td className="py-2 pr-3 text-right">
+                      {numero(i.cantidad)} {i.unidad}
+                    </td>
+                    <td className="py-2 pr-3 text-right">{pesos(i.precio)}</td>
+                    <td className="py-2 text-right">{pesos(i.precio * i.cantidad)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {/* El neto de la oferta puede traer el despacho, además de los materiales. */}
+          <dl className="ml-auto w-full max-w-64 space-y-1">
+            {[
+              ['Neto de la oferta', compra.oferta.neto] as const,
+              ['IVA', compra.oferta.iva] as const,
+              ['Total', compra.oferta.total] as const,
+            ].map(([nombre, valor]) => (
+              <div key={nombre} className={`flex justify-between gap-3 ${nombre === 'Total' ? 'text-base font-bold' : ''}`}>
+                <dt>{nombre}</dt>
+                <dd>{pesos(valor)}</dd>
+              </div>
+            ))}
+          </dl>
+          {compra.oferta.faltan.length ? (
+            <p className="text-acento-texto">No incluye: {compra.oferta.faltan.join(', ')}</p>
+          ) : null}
+        </article>
+      ) : null}
+    </main>
+  );
+}

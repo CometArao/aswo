@@ -1,0 +1,14 @@
+{
+  "name": "aswo-hack-cchc-2026",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.17.0",
+  "engines": { "node": ">=22.14" },
+  "scripts": {
+    "build": "pnpm -r build",
+    "test": "pnpm build && pnpm -r test",
+    "dev": "pnpm --filter @aswo/web dev",
+    "start": "pnpm --filter @aswo/api start",
+    "demo:core": "pnpm --filter @aswo/core demo"
+  }
+}

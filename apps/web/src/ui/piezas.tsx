@@ -1,0 +1,132 @@
+import { Eye, EyeOff, LoaderCircle, X } from 'lucide-react';
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ButtonHTMLAttributes,
+  type InputHTMLAttributes,
+  type ReactNode,
+} from 'react';
+
+const ESTILOS = {
+  principal: 'bg-acento text-marca hover:bg-acento-claro',
+  marca: 'bg-marca text-white hover:bg-marca-claro',
+  borde: 'border border-borde bg-white text-texto hover:bg-suave',
+} as const;
+
+interface BotonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  estilo?: keyof typeof ESTILOS;
+  cargando?: boolean;
+}
+
+export function Boton({ estilo = 'principal', cargando, disabled, className = '', children, ...resto }: BotonProps) {
+  return (
+    <button
+      type="button"
+      disabled={disabled || cargando}
+      className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${ESTILOS[estilo]} ${className}`}
+      {...resto}
+    >
+      {cargando ? <LoaderCircle size={18} className="animate-spin" aria-hidden /> : null}
+      {children}
+    </button>
+  );
+}
+
+export const CAJA =
+  'w-full rounded-lg border border-borde bg-suave px-3 text-base text-marca outline-none placeholder:text-tenue focus:border-marca sm:text-sm';
+
+interface CampoProps extends InputHTMLAttributes<HTMLInputElement> {
+  etiqueta: string;
+  ayuda?: string;
+}
+
+export function Campo({ etiqueta, ayuda, type = 'text', className = '', ...resto }: CampoProps) {
+  const id = useId();
+  const [visible, setVisible] = useState(false);
+  const esClave = type === 'password';
+  return (
+    <div className={className}>
+      <label htmlFor={id} className="mb-1.5 block text-sm font-semibold text-texto">
+        {etiqueta}
+      </label>
+      <div className="relative">
+        <input
+          id={id}
+          type={esClave && visible ? 'text' : type}
+          aria-describedby={ayuda ? `${id}-ayuda` : undefined}
+          className={`${CAJA} h-12 ${esClave ? 'pr-12' : ''}`}
+          {...resto}
+        />
+        {esClave ? (
+          <button
+            type="button"
+            onClick={() => setVisible(!visible)}
+            aria-label={visible ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+            className="absolute inset-y-0 right-0 flex w-12 items-center justify-center text-tenue"
+          >
+            {visible ? <EyeOff size={20} /> : <Eye size={20} />}
+          </button>
+        ) : null}
+      </div>
+      {ayuda ? (
+        <p id={`${id}-ayuda`} className="mt-1 text-xs text-tenue">
+          {ayuda}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+export function Aviso({ error }: { error: Error | string | null | undefined }) {
+  if (!error) return null;
+  return (
+    <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-sm font-medium text-red-700">
+      {typeof error === 'string' ? error : error.message}
+    </p>
+  );
+}
+
+export function Cargando({ texto = 'Cargando…' }: { texto?: string }) {
+  return (
+    <p role="status" className="flex items-center justify-center gap-2 p-10 text-sm text-tenue">
+      <LoaderCircle size={18} className="animate-spin" aria-hidden />
+      {texto}
+    </p>
+  );
+}
+
+/** Ventana del navegador: trae el foco, Escape y el fondo bloqueado. */
+export function Ventana({ titulo, cerrar, children }: { titulo: string; cerrar: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const id = useId();
+  useEffect(() => {
+    const dialogo = ref.current;
+    dialogo?.showModal();
+    // Sin esto el foco parte en el botón de cerrar.
+    dialogo?.querySelector<HTMLElement>('input, textarea')?.focus();
+    return () => dialogo?.close();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby={id}
+      onCancel={(e) => {
+        e.preventDefault();
+        cerrar();
+      }}
+      className="m-auto w-[calc(100%-2rem)] max-w-lg rounded-2xl bg-white p-5 text-marca shadow-xl backdrop:bg-marca/60 sm:p-6"
+    >
+      <div className="mb-4 flex items-start justify-between gap-3">
+        <h2 id={id} className="text-lg font-bold">
+          {titulo}
+        </h2>
+        <button type="button" onClick={cerrar} aria-label="Cerrar" className="-m-2 p-2 text-tenue hover:text-marca">
+          <X size={20} />
+        </button>
+      </div>
+      {children}
+    </dialog>
+  );
+}

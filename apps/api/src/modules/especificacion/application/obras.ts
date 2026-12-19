@@ -1,0 +1,317 @@
+import { randomUUID } from 'node:crypto';
+import type {
+  AprobarCubicacion,
+  DatoPersona,
+  Decision,
+  EstadoObra,
+  Ficha,
+  MaterialesPartida,
+  Mensaje,
+  NuevaPartida,
+  Partida,
+  Propuesta,
+  RespuestaIA,
+  ResumenObra,
+  Usuario,
+  VistaObra,
+} from '@aswo/contracts';
+import { ErrorNegocio } from '../../../shared/error-negocio.ts';
+import type { Agente } from '../../agente/application/agente.ts';
+import { ErrorIA, type Turno } from '../../agente/application/modelo-ia.ts';
+import { cubicacionVacia, verCubicacion, type CubicacionGuardada } from '../../cubicacion/domain/cubicacion.ts';
+import {
+  aprobarDiseno,
+  armarFicha,
+  confirmar,
+  conservarConfirmados,
+  evaluar,
+  fichaVacia,
+  sumarPartida,
+} from '../domain/ficha.ts';
+
+/** Turno de la conversación, con lo necesario para mostrarlo. */
+export interface TurnoGuardado extends Turno {
+  /** Registro de una decisión, no algo que la persona escribió. */
+  aviso?: boolean;
+  propuestaId?: string | null;
+}
+
+export interface Obra {
+  id: string;
+  empresaId: string;
+  creadaPor: string;
+  nombre: string;
+  estado: EstadoObra;
+  error: string | null;
+  creada: string;
+  paginas: string[];
+  ficha: Ficha;
+  descartes: string[];
+  turnos: TurnoGuardado[];
+  propuestas: Propuesta[];
+  /** Por código de partida. */
+  cubicaciones: Record<string, CubicacionGuardada>;
+}
+
+/** Puerto. Toda lectura pide la empresa: una obra ajena es igual a una que no existe. */
+export interface RepositorioObras {
+  crear(obra: Obra): Promise<void>;
+  listar(empresaId: string): Promise<Array<Pick<Obra, 'id' | 'nombre' | 'estado' | 'creada' | 'ficha'>>>;
+  buscar(empresaId: string, id: string): Promise<Obra | null>;
+  /** Bloquea la obra mientras la cambia, para que dos cambios a la vez no se pisen. */
+  actualizar(empresaId: string, id: string, cambio: (obra: Obra) => Obra): Promise<Obra | null>;
+  /** Marca con error las lecturas que quedaron a medias al apagar el servidor. */
+  cortarLecturas(motivo: string): Promise<void>;
+}
+
+type LeerPdf = (archivo: Uint8Array) => Promise<string[]>;
+
+const ESTADO_DE = { aceptar: 'aceptada', rechazar: 'rechazada', pedir_cambios: 'con_cambios' } as const;
+
+export class Obras {
+  readonly #repo: RepositorioObras;
+  readonly #agente: Agente;
+  readonly #leerPdf: LeerPdf;
+
+  constructor(repo: RepositorioObras, agente: Agente, leerPdf: LeerPdf) {
+    this.#repo = repo;
+    this.#agente = agente;
+    this.#leerPdf = leerPdf;
+  }
+
+  async listar(quien: Usuario): Promise<ResumenObra[]> {
+    return (await this.#repo.listar(quien.empresa.id)).map(({ ficha, ...o }) => {
+      const { listaPara, pendientes } = evaluar(ficha);
+      return { ...o, partidas: ficha.partidas.length, listaPara, pendientes: pendientes.length };
+    });
+  }
+
+  /** Guarda la obra de inmediato. Si trae documento, la IA lo lee después sin hacer esperar. */
+  async crear(quien: Usuario, nombre: string, archivo?: Uint8Array): Promise<VistaObra> {
+    const paginas = archivo ? await this.#paginasDe(archivo) : [];
+    const ahora = new Date().toISOString();
+    const obra: Obra = {
+      id: randomUUID(),
+      empresaId: quien.empresa.id,
+      creadaPor: quien.id,
+      nombre,
+      estado: archivo ? 'leyendo' : 'lista',
+      error: null,
+      creada: ahora,
+      paginas,
+      ficha: confirmar(fichaVacia(), null, 'obra', { valor: nombre, unidad: null }, ahora),
+      descartes: [],
+      turnos: [],
+      propuestas: [],
+      cubicaciones: {},
+    };
+    await this.#repo.crear(obra);
+    if (archivo) void this.#leer(obra);
+    return vista(obra);
+  }
+
+  async ver(quien: Usuario, id: string): Promise<VistaObra> {
+    return vista(await this.#obtener(quien, id));
+  }
+
+  async leerDeNuevo(quien: Usuario, id: string): Promise<VistaObra> {
+    const obra = await this.#cambiar(quien, id, (o) => {
+      if (!o.paginas.length) throw new ErrorNegocio('invalido', 'Esta obra no tiene documento.');
+      return { ...o, estado: 'leyendo', error: null };
+    });
+    void this.#leer(obra);
+    return vista(obra);
+  }
+
+  async conversar(quien: Usuario, id: string, mensaje: string): Promise<VistaObra> {
+    const obra = await this.#obtener(quien, id);
+    exigirLibre(obra);
+    const pregunta: TurnoGuardado = { rol: 'persona', texto: mensaje };
+    const r = await this.#agente.conversar(id, {
+      paginas: obra.paginas,
+      ficha: obra.ficha,
+      avance: evaluar(obra.ficha),
+      turnos: [...obra.turnos, pregunta],
+    });
+    const propuesta: Propuesta | null = r.propuesta
+      ? { id: randomUUID(), ...r.propuesta, estado: 'pendiente', comentario: null }
+      : null;
+    return vista(
+      await this.#cambiar(quien, id, (o) => ({
+        ...o,
+        turnos: [
+          ...o.turnos,
+          pregunta,
+          { rol: 'agente', texto: JSON.stringify(r), propuestaId: propuesta?.id ?? null },
+        ],
+        propuestas: propuesta ? [...o.propuestas, propuesta] : o.propuestas,
+      })),
+    );
+  }
+
+  /** Solo se llega aquí por una acción de la persona: el agente no conoce este método. */
+  async responder(quien: Usuario, id: string, propuestaId: string, d: Decision): Promise<VistaObra> {
+    return vista(
+      await this.#cambiar(quien, id, (o) => {
+        const p = o.propuestas.find((x) => x.id === propuestaId);
+        if (!p) throw new ErrorNegocio('no_existe', 'La propuesta no existe.');
+        if (p.estado !== 'pendiente') throw new ErrorNegocio('ocupado', 'Esta propuesta ya fue respondida.');
+        const estado = ESTADO_DE[d.decision];
+        const comentario = d.decision === 'pedir_cambios' ? d.comentario : null;
+        const texto = {
+          aceptada: 'Propuesta aceptada.',
+          rechazada: 'Propuesta rechazada.',
+          con_cambios: `Cambios pedidos: ${comentario}`,
+        }[estado];
+        return {
+          ...o,
+          ficha:
+            d.decision === 'aceptar'
+              ? confirmar(o.ficha, p.partida, p.campo, { valor: p.valor, unidad: p.unidad }, new Date().toISOString())
+              : o.ficha,
+          propuestas: o.propuestas.map((x) => (x.id === p.id ? { ...x, estado, comentario } : x)),
+          turnos: [...o.turnos, { rol: 'persona', texto, aviso: true }],
+        };
+      }),
+    );
+  }
+
+  guardarDato(quien: Usuario, id: string, d: DatoPersona): Promise<VistaObra> {
+    return this.#editarFicha(quien, id, (f) =>
+      confirmar(f, d.partida, d.campo, { valor: d.valor, unidad: d.unidad || null }, new Date().toISOString()),
+    );
+  }
+
+  sumarPartida(quien: Usuario, id: string, p: NuevaPartida): Promise<VistaObra> {
+    return this.#editarFicha(quien, id, (f) => sumarPartida(f, p.codigo, p.nombre));
+  }
+
+  aprobarDiseno(quien: Usuario, id: string, partida: string): Promise<VistaObra> {
+    return this.#editarFicha(quien, id, (f) => aprobarDiseno(f, partida));
+  }
+
+  async guardarMateriales(quien: Usuario, id: string, { partida, materiales }: MaterialesPartida): Promise<VistaObra> {
+    return vista(
+      await this.#cambiar(quien, id, (o) => {
+        exigirPartida(o, partida);
+        return { ...o, cubicaciones: { ...o.cubicaciones, [partida]: { materiales, aprobacion: null } } };
+      }),
+    );
+  }
+
+  /** Solo se llega aquí por una acción de la persona: el agente no conoce este método. */
+  async aprobarCubicacion(quien: Usuario, id: string, { partida, huella }: AprobarCubicacion): Promise<VistaObra> {
+    return vista(
+      await this.#cambiar(quien, id, (o) => {
+        const guardada = cubicacionDe(o, partida) ?? cubicacionVacia;
+        const actual = verCubicacion(exigirPartida(o, partida), evaluar(o.ficha), guardada);
+        if (actual.impedimento) throw new ErrorNegocio('invalido', actual.impedimento);
+        if (actual.huella !== huella) {
+          throw new ErrorNegocio('ocupado', 'La cubicación cambió mientras la revisabas. Revísala de nuevo.');
+        }
+        const aprobacion = { por: quien.nombre, fecha: new Date().toISOString(), huella };
+        return { ...o, cubicaciones: { ...o.cubicaciones, [partida]: { ...guardada, aprobacion } } };
+      }),
+    );
+  }
+
+  async #editarFicha(quien: Usuario, id: string, cambio: (f: Ficha) => Ficha): Promise<VistaObra> {
+    return vista(
+      await this.#cambiar(quien, id, (o) => {
+        try {
+          return { ...o, ficha: cambio(o.ficha) };
+        } catch (e) {
+          if (e instanceof RangeError) throw new ErrorNegocio('invalido', e.message);
+          throw e;
+        }
+      }),
+    );
+  }
+
+  async #paginasDe(archivo: Uint8Array): Promise<string[]> {
+    const paginas = await this.#leerPdf(archivo).catch(() => {
+      throw new ErrorNegocio('invalido', 'No se pudo abrir el PDF.');
+    });
+    if (!paginas.some((p) => p.trim())) {
+      throw new ErrorNegocio('invalido', 'El PDF no tiene texto; puede ser un documento escaneado.');
+    }
+    // Postgres no acepta el carácter nulo que traen algunos PDF.
+    return paginas.map((p) => p.replaceAll('\0', ''));
+  }
+
+  /** Nunca lanza: corre sin que nadie la espere y deja el resultado en la obra. */
+  async #leer({ id, empresaId, paginas }: Obra): Promise<void> {
+    try {
+      const { ficha, descartes } = armarFicha(paginas, await this.#agente.leer(id, paginas));
+      await this.#repo.actualizar(empresaId, id, (o) => ({
+        ...o,
+        estado: 'lista',
+        ficha: conservarConfirmados(o.ficha, ficha),
+        descartes,
+      }));
+    } catch (e) {
+      if (!(e instanceof ErrorIA)) console.error('Falló la lectura de la obra', id, e);
+      const error = e instanceof ErrorIA ? e.message : 'No se pudo leer el documento. Intenta de nuevo.';
+      await this.#repo
+        .actualizar(empresaId, id, (o) => ({ ...o, estado: 'error', error }))
+        .catch((e2) => console.error('No se pudo guardar el error de la obra', id, e2));
+    }
+  }
+
+  async #obtener(quien: Usuario, id: string): Promise<Obra> {
+    return existente(await this.#repo.buscar(quien.empresa.id, id));
+  }
+
+  async #cambiar(quien: Usuario, id: string, cambio: (o: Obra) => Obra): Promise<Obra> {
+    return existente(
+      await this.#repo.actualizar(quien.empresa.id, id, (o) => {
+        exigirLibre(o);
+        return cambio(o);
+      }),
+    );
+  }
+}
+
+function existente(obra: Obra | null): Obra {
+  if (!obra) throw new ErrorNegocio('no_existe', 'La obra no existe.');
+  return obra;
+}
+
+function exigirLibre(obra: Obra): void {
+  if (obra.estado === 'leyendo') throw new ErrorNegocio('ocupado', 'Todavía se está leyendo el documento.');
+}
+
+function exigirPartida(obra: Obra, codigo: string): Partida {
+  const partida = obra.ficha.partidas.find((p) => p.codigo === codigo);
+  if (!partida) throw new ErrorNegocio('no_existe', `No existe la partida ${codigo}.`);
+  return partida;
+}
+
+/** El código lo escribe una persona: no debe confundirse con algo propio del objeto. */
+const cubicacionDe = (o: Obra, codigo: string): CubicacionGuardada | undefined =>
+  Object.hasOwn(o.cubicaciones, codigo) ? o.cubicaciones[codigo] : undefined;
+
+function aMensaje(t: TurnoGuardado): Mensaje {
+  if (t.rol === 'persona') return { rol: t.aviso ? 'aviso' : 'persona', texto: t.texto, citas: [], propuestaId: null };
+  // El turno del agente se guarda como lo respondió, para que la IA vea su propio formato.
+  const r = JSON.parse(t.texto) as RespuestaIA;
+  return { rol: 'agente', texto: r.mensaje, citas: r.citas, propuestaId: t.propuestaId ?? null };
+}
+
+const vista = (o: Obra): VistaObra => {
+  const avance = evaluar(o.ficha);
+  return {
+    id: o.id,
+    nombre: o.nombre,
+    estado: o.estado,
+    error: o.error,
+    creada: o.creada,
+    paginas: o.paginas.length,
+    ficha: o.ficha,
+    avance,
+    cubicaciones: o.ficha.partidas.map((p) => verCubicacion(p, avance, cubicacionDe(o, p.codigo))),
+    propuestas: o.propuestas,
+    mensajes: o.turnos.map(aMensaje),
+    descartes: o.descartes,
+  };
+};

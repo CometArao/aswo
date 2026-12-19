@@ -1,0 +1,32 @@
+{
+  "name": "@aswo/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node --env-file-if-exists=.env dist/main.js",
+    "test": "node --experimental-strip-types --test \"test/*.test.ts\"",
+    "catalogo:cargar": "node --env-file-if-exists=.env --experimental-strip-types scripts/cargar-catalogo.ts",
+    "probar:ia": "node --env-file-if-exists=.env --experimental-strip-types scripts/probar-ia.ts"
+  },
+  "dependencies": {
+    "@aswo/contracts": "workspace:*",
+    "@aswo/core": "workspace:*",
+    "@electric-sql/pglite": "^0.6.3",
+    "@nestjs/common": "^11.0.1",
+    "@nestjs/core": "^11.0.1",
+    "@nestjs/platform-express": "^11.0.1",
+    "helmet": "^9.0.0",
+    "pg": "^8.23.1",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.1",
+    "unpdf": "^3.1.0",
+    "zod": "^4.6.6"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/pg": "^8.23.1",
+    "typescript": "^5.9.2"
+  }
+}
