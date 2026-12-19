@@ -3,7 +3,7 @@ import { cotizables } from './cotizables.ts';
 
 /** Se compra solo si la obra tiene todos sus datos y sigue pidiendo lo mismo que se cotizó. */
 export function impedimentoCompra({ items }: Pick<Cotizacion, 'items'>, obra: VistaObra): string | null {
-  const codigos = [...new Set(items.map((i) => i.partida))];
+  const codigos = [...new Set(items.flatMap((i) => i.partida ?? []))];
   const faltan = obra.avance.pendientes.filter((p) => p.partida === null || codigos.includes(p.partida));
   if (faltan.length) return faltan.map((f) => f.mensaje).join(' ');
   const partidas = cotizables(obra).filter((p) => codigos.includes(p.partida));

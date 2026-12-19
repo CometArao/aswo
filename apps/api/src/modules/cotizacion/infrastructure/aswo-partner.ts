@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { Comparacion, Proveedor } from '@aswo/contracts';
 import { ErrorNegocio } from '../../../shared/error-negocio.ts';
-import { EnvioIncierto, type Aswo, type Solicitud } from '../application/cotizaciones.ts';
+import { EnvioIncierto, type Aswo, type Enviada, type Solicitud } from '../application/cotizaciones.ts';
 
 const ESPERA_MS = 30_000;
 const URL_ASWO = 'https://api.aswo.cl/api/partner/v1';
@@ -18,7 +18,13 @@ const Proveedores = z.array(
   }),
 );
 
-const Creada = z.object({ budget_id: z.uuid() });
+const Creada = z.object({
+  budget_id: z.uuid(),
+  requests: z.array(z.object({ store_id: z.string(), share_url: z.string().nullish() })),
+});
+const Propio = z.object({ id: z.uuid(), email: z.string().nullable() });
+/** Lo que ASWO acepta como teléfono. */
+const TELEFONO = /^\+?[\d\s()-]{8,20}$/;
 
 const Cuadro = z.object({
   offers: z.array(
@@ -90,7 +96,20 @@ export class AswoPartner implements Aswo {
       }));
   }
 
-  async pedir(s: Solicitud): Promise<string> {
+  async soloPractica(): Promise<boolean> {
+    return (await this.#pedir('GET', '/me', z.object({ sandbox_only: z.boolean() }))).sandbox_only;
+  }
+
+  /** Lo deja como proveedor propio de la cuenta de ASWO; si ya estaba con ese correo, usa ese. */
+  async registrar(p: { nombre: string; correo: string; telefono: string | null }): Promise<string> {
+    const propios = await this.#pedir('GET', '/my-suppliers', z.array(Propio));
+    const ya = propios.find((x) => x.email?.toLowerCase() === p.correo);
+    if (ya) return ya.id;
+    const telefono = p.telefono && TELEFONO.test(p.telefono) ? { phone: p.telefono } : {};
+    return (await this.#pedir('POST', '/my-suppliers', Propio, { name: p.nombre, email: p.correo, ...telefono })).id;
+  }
+
+  async pedir(s: Solicitud): Promise<Enviada> {
     const r = await this.#pedir('POST', '/requests', Creada, {
       projectName: s.obra,
       items: s.items.map((i) => ({ name: i.nombre, unit: i.unidad, quantity: i.cantidad, specNote: i.nota })),
@@ -101,10 +120,10 @@ export class AswoPartner implements Aswo {
       ...(s.notas ? { notes: s.notas } : {}),
       responseHours: s.horas,
     });
-    return r.budget_id;
+    return { id: r.budget_id, enlaces: new Map(r.requests.map((x) => [x.store_id, x.share_url ?? null])) };
   }
 
-  async comparar(aswoId: string): Promise<Comparacion> {
+  async comparar(aswoId: string): Promise<Omit<Comparacion, 'recomendacion'>> {
     const c = await this.#pedir('GET', `/requests/${aswoId}/comparison`, Cuadro);
     return {
       ofertas: c.offers.map((o) => ({

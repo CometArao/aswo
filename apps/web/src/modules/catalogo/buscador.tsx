@@ -38,7 +38,15 @@ function Foto({ url }: { url: string | null }) {
 }
 
 /** Con `elegir` sirve para escoger un producto; sin él, solo para consultar. */
-export function Buscador({ inicial = '', elegir }: { inicial?: string; elegir?: (p: Producto) => void }) {
+export function Buscador({
+  inicial = '',
+  accion = 'Elegir',
+  elegir,
+}: {
+  inicial?: string;
+  accion?: string;
+  elegir?: (p: Producto) => void;
+}) {
   const [texto, setTexto] = useState(inicial);
   const [tienda, setTienda] = useState('');
   const q = useDemora(texto.trim(), 300);
@@ -102,8 +110,8 @@ export function Buscador({ inicial = '', elegir }: { inicial?: string; elegir?: 
                 )}
               </div>
               {elegir ? (
-                <Boton estilo="borde" onClick={() => elegir(p)} aria-label={`Elegir ${p.nombre}`}>
-                  Elegir
+                <Boton estilo="borde" onClick={() => elegir(p)} aria-label={`${accion} ${p.nombre}`}>
+                  {accion}
                 </Boton>
               ) : p.url ? (
                 <a

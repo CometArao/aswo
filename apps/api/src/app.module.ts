@@ -10,6 +10,7 @@ import { CatalogoController } from './modules/catalogo/presentation/catalogo.con
 import { Cotizaciones, INCIERTO } from './modules/cotizacion/application/cotizaciones.ts';
 import { AswoPartner } from './modules/cotizacion/infrastructure/aswo-partner.ts';
 import { CotizacionesSql } from './modules/cotizacion/infrastructure/cotizaciones-sql.ts';
+import { FerreteriasSql } from './modules/cotizacion/infrastructure/ferreterias-sql.ts';
 import { CotizacionesController } from './modules/cotizacion/presentation/cotizaciones.controller.ts';
 import { Cuentas } from './modules/cuentas/application/cuentas.ts';
 import { CuentasSql } from './modules/cuentas/infrastructure/cuentas-sql.ts';
@@ -67,7 +68,7 @@ export class SaludController {
         const repo = new CotizacionesSql(db);
         await repo.cortarEnvios(INCIERTO);
         const aswo = new AswoPartner({ clave: process.env.ASWO_API_KEY, url: process.env.ASWO_API_URL });
-        return new Cotizaciones(repo, aswo, obras);
+        return new Cotizaciones(repo, aswo, obras, new FerreteriasSql(db));
       },
     },
     { provide: APP_GUARD, useClass: SesionGuard },

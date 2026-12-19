@@ -9,6 +9,7 @@ import { Agente } from '../src/modules/agente/application/agente.ts';
 import { Cotizaciones } from '../src/modules/cotizacion/application/cotizaciones.ts';
 import { AswoPartner } from '../src/modules/cotizacion/infrastructure/aswo-partner.ts';
 import { CotizacionesSql } from '../src/modules/cotizacion/infrastructure/cotizaciones-sql.ts';
+import { FerreteriasSql } from '../src/modules/cotizacion/infrastructure/ferreterias-sql.ts';
 import { CuentasSql } from '../src/modules/cuentas/infrastructure/cuentas-sql.ts';
 import { Obras } from '../src/modules/especificacion/application/obras.ts';
 import { ObrasSql } from '../src/modules/especificacion/infrastructure/obras-sql.ts';
@@ -25,6 +26,8 @@ const proveedor = (id: string, name: string, can_send: boolean) => ({
   is_sandbox: can_send,
   can_send,
 });
+const PROPIO = randomUUID();
+let soloPractica = true;
 let vigente = true;
 const recibidas: Array<Record<string, unknown>> = [];
 /** Cómo responde ASWO al crear: un estado HTTP o cortar la conexión. */
@@ -33,6 +36,11 @@ const aswo = createServer((q, r) => {
   const responder = (estado: number, cuerpo: unknown) =>
     r.writeHead(estado, { 'content-type': 'application/json' }).end(JSON.stringify(cuerpo));
   if (q.headers['x-api-key'] !== 'aswo_test_x') return responder(401, { message: 'no' });
+  if (q.url === '/me') return responder(200, { data: { sandbox_only: soloPractica } });
+  if (q.url === '/my-suppliers') {
+    if (q.method === 'GET') return responder(200, { data: [] });
+    return responder(201, { data: { id: PROPIO, email: 'ventas@nueva.cl' } });
+  }
   if (q.url!.startsWith('/suppliers')) {
     if (!q.url!.includes('includeOwn=false')) return responder(400, { message: 'pidió proveedores propios' });
     return responder(200, { data: [proveedor(PRACTICA, 'Práctica', true), proveedor(REAL, 'Real', false)] });
@@ -74,7 +82,7 @@ const aswo = createServer((q, r) => {
   q.on('data', (d) => (texto += d)).on('end', () => {
     recibidas.push(JSON.parse(texto));
     if (alCrear === 'corta') return q.socket.destroy();
-    responder(alCrear, alCrear === 201 ? { data: { budget_id: randomUUID() } } : { message: 'Fecha inválida' });
+    responder(alCrear, alCrear === 201 ? { data: { budget_id: randomUUID(), requests: [{ store_id: PROPIO, share_url: 'https://aswo.test/p/1' }] } } : { message: 'Fecha inválida' });
   });
 }).listen(0, '127.0.0.1');
 await new Promise((ok) => aswo.once('listening', ok));
@@ -86,7 +94,8 @@ after(async () => {
 
 const obras = new Obras(new ObrasSql(db), new Agente({ completar: () => Promise.reject(new Error()) }), async () => []);
 const url = `http://127.0.0.1:${(aswo.address() as AddressInfo).port}`;
-const con = (clave?: string) => new Cotizaciones(new CotizacionesSql(db), new AswoPartner({ clave, url }), obras);
+const directorio = new FerreteriasSql(db);
+const con = (clave?: string) => new Cotizaciones(new CotizacionesSql(db), new AswoPartner({ clave, url }), obras, directorio);
 const cotizaciones = con('aswo_test_x');
 
 async function persona(): Promise<Usuario> {
@@ -137,6 +146,7 @@ const pedido = async (cambios: Partial<PedirCotizacion> = {}): Promise<PedirCoti
   id: randomUUID(),
   partidas: [{ partida: 'C1', huella: (await partida()).huella }],
   proveedores: [PRACTICA],
+  nuevos: [],
   direccion: null,
   fecha: null,
   horas: 24,
@@ -212,14 +222,14 @@ test('la compra exige los datos completos, la oferta vista y que nada haya cambi
 test('no envía a quien la clave no permite ni con datos que cambiaron', async () => {
   const antes = recibidas.length;
   assert.deepEqual(
-    (await cotizaciones.proveedores()).map((p) => p.id),
+    (await cotizaciones.armar({ comuna: 'Santiago', despacho: true })).registrados.map((p) => p.id),
     [PRACTICA],
   );
   await assert.rejects(cotizaciones.pedir(ana, obra, await pedido({ proveedores: [REAL] })), /no está disponible/);
   const vieja = await pedido({ partidas: [{ partida: 'C1', huella: 'otra' }] });
   await assert.rejects(cotizaciones.pedir(ana, obra, vieja), /cambió/);
   await assert.rejects(con().pedir(ana, obra, await pedido()), /ASWO_API_KEY/);
-  await assert.rejects(con('mala').proveedores(), /no es válida/);
+  await assert.rejects(con('mala').armar({ comuna: 'Santiago', despacho: true }), /no es válida/);
   assert.equal(recibidas.length, antes);
 });
 
@@ -230,4 +240,38 @@ test('distingue un rechazo de un envío que no se sabe si llegó', async () => {
     alCrear = caso;
     assert.match((await cotizaciones.pedir(ana, obra, await pedido())).error!, /No sabemos si/);
   }
+});
+
+test('cotización directa: propone ferreterías nuevas, las registra al enviar y recomienda', async () => {
+  alCrear = 201;
+  const f = { comuna: 'Santiago', direccion: null, lat: -33.45, lon: -70.65, telefono: null, web: null };
+  await directorio.reemplazar([
+    { ...f, id: 'node/1', nombre: 'Nueva', correo: 'ventas@nueva.cl' },
+    { ...f, id: 'node/2', nombre: 'Lejana', correo: 'a@lejana.cl', lat: -41.4 },
+  ]);
+  const destino = { comuna: 'Santiago', despacho: true };
+  assert.deepEqual((await cotizaciones.armar(destino)).nuevos.map((n) => [n.id, n.elegido]), [['node/1', false]]);
+  const envio = {
+    id: randomUUID(),
+    nombre: 'Ampliación',
+    items: [{ nombre: 'OSB', unidad: 'plancha', cantidad: 4, nota: '' }],
+    proveedores: [],
+    nuevos: [{ id: 'node/1', correo: 'ventas@nueva.cl' }],
+    direccion: null,
+    fecha: null,
+    horas: 24 as const,
+    notas: null,
+  };
+  const antes = recibidas.length;
+  await assert.rejects(cotizaciones.pedirDirecta(ana, envio), /práctica/);
+  assert.equal(recibidas.length, antes);
+  soloPractica = false;
+  assert.equal((await cotizaciones.armar(destino)).nuevos[0]!.elegido, true);
+  const c = await cotizaciones.pedirDirecta(ana, envio);
+  assert.deepEqual([c.estado, c.proveedores[0]!.id, c.proveedores[0]!.enlace], ['enviada', PROPIO, 'https://aswo.test/p/1']);
+  assert.deepEqual(recibidas.at(-1)!.recipients, [{ storeId: PROPIO }]);
+  assert.equal((await cotizaciones.directas(ana))[0]!.id, c.id);
+  assert.equal((await cotizaciones.directas(await persona())).length, 0);
+  assert.equal((await cotizaciones.comparar(ana, c.id)).recomendacion!.oferta, 'of1');
+  assert.equal((await cotizaciones.comprar(ana, c.id, { oferta: 'of1', total: 4760 })).oferta.total, 4760);
 });

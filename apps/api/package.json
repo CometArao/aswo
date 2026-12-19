@@ -8,6 +8,8 @@
     "start": "node --env-file-if-exists=.env dist/main.js",
     "test": "node --experimental-strip-types --test \"test/*.test.ts\"",
     "catalogo:cargar": "node --env-file-if-exists=.env --experimental-strip-types scripts/cargar-catalogo.ts",
+    "ferreterias:buscar": "node --experimental-strip-types scripts/buscar-ferreterias.ts",
+    "ferreterias:cargar": "node --env-file-if-exists=.env --experimental-strip-types scripts/cargar-ferreterias.ts",
     "probar:ia": "node --env-file-if-exists=.env --experimental-strip-types scripts/probar-ia.ts"
   },
   "dependencies": {

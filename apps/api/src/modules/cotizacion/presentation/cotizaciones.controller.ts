@@ -1,5 +1,5 @@
-import { Body, Controller, Delete, Get, HttpCode, Inject, Param, ParseUUIDPipe, Post } from '@nestjs/common';
-import { ElegirOferta, PedirCotizacion, type Usuario } from '@aswo/contracts';
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import { ArmarEnvio, ElegirOferta, PedirCotizacion, PedirDirecta, type Usuario } from '@aswo/contracts';
 import { validar } from '../../../shared/validar.ts';
 import { Quien } from '../../cuentas/presentation/sesion.guard.ts';
 import { Cotizaciones } from '../application/cotizaciones.ts';
@@ -12,9 +12,19 @@ export class CotizacionesController {
     this.cotizaciones = cotizaciones;
   }
 
-  @Get('proveedores')
-  proveedores() {
-    return this.cotizaciones.proveedores();
+  @Get('envio')
+  armar(@Query() consulta: unknown) {
+    return this.cotizaciones.armar(validar(ArmarEnvio, consulta));
+  }
+
+  @Get('cotizaciones')
+  directas(@Quien() quien: Usuario) {
+    return this.cotizaciones.directas(quien);
+  }
+
+  @Post('cotizaciones')
+  pedirDirecta(@Quien() quien: Usuario, @Body() cuerpo: unknown) {
+    return this.cotizaciones.pedirDirecta(quien, validar(PedirDirecta, cuerpo));
   }
 
   @Get('obras/:id/cotizaciones')

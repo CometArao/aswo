@@ -2,11 +2,9 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Printer } from 'lucide-react';
 import { Link, useParams } from 'react-router';
 import { api } from '../../lib/api';
-import { dia, pesos } from '../../ui/formato';
+import { dia, numero, pesos } from '../../ui/formato';
 import { Aviso, Boton, Cargando } from '../../ui/piezas';
 import { useUsuario } from '../cuentas/sesion';
-import { numero } from './numeros';
-import { useObra } from './usar-obra';
 
 function Dato({ nombre, children }: { nombre: string; children: string }) {
   return (
@@ -18,18 +16,20 @@ function Dato({ nombre, children }: { nombre: string; children: string }) {
 }
 
 export function PaginaOrden() {
-  const { id = '', cotizacion = '' } = useParams();
+  const { id, cotizacion = '' } = useParams();
   const usuario = useUsuario();
-  const { data: obra } = useObra(id);
-  const { data, error } = useQuery({ queryKey: ['cotizaciones', id], queryFn: () => api.cotizaciones(id) });
-  const c = data?.cotizaciones.find((x) => x.id === cotizacion);
+  const { data, error } = useQuery({
+    queryKey: ['orden', cotizacion],
+    queryFn: () => (id ? api.cotizaciones(id).then((v) => v.cotizaciones) : api.directas()),
+  });
+  const c = data?.find((x) => x.id === cotizacion);
   const compra = c?.compra;
 
   return (
     <main className="mx-auto w-full max-w-3xl space-y-4 p-4 print:p-0">
       <div className="flex items-center gap-2 print:hidden">
         <Link
-          to={`/obras/${id}/cotizar`}
+          to={id ? `/obras/${id}/cotizar` : '/cotizaciones'}
           aria-label="Volver a las cotizaciones"
           className="-ml-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg hover:bg-white"
         >
@@ -58,7 +58,7 @@ export function PaginaOrden() {
             <Dato nombre="Proveedor">
               {compra.oferta.practica ? `${compra.oferta.proveedor} (de práctica)` : compra.oferta.proveedor}
             </Dato>
-            <Dato nombre="Obra">{obra?.nombre ?? ''}</Dato>
+            <Dato nombre={id ? 'Obra' : 'Cotización'}>{c.nombre}</Dato>
             <Dato nombre="Entrega">{c.direccion ?? 'Retiro en tienda'}</Dato>
             <Dato nombre="Fecha requerida">{c.fecha ? dia(c.fecha) : 'Sin fecha'}</Dato>
             <Dato nombre="Aprobada">{`${compra.aprobadaPor}, ${new Date(compra.fecha).toLocaleDateString('es-CL')}`}</Dato>
