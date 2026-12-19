@@ -1,0 +1,220 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { CLAVES_OBRA, CLAVES_PARTIDA, type LecturaIA, type RespuestaIA } from '@aswo/contracts';
+import { Agente } from '../src/modules/agente/application/agente.ts';
+import type { ModeloIA, Solicitud } from '../src/modules/agente/application/modelo-ia.ts';
+import { OpenCode } from '../src/modules/agente/infrastructure/opencode.ts';
+import { Obras } from '../src/modules/especificacion/application/obras.ts';
+import { numerosDe } from '../src/modules/especificacion/domain/citas.ts';
+import { armarFicha, evaluar } from '../src/modules/especificacion/domain/ficha.ts';
+import { ObrasEnMemoria } from '../src/modules/especificacion/infrastructure/obras-en-memoria.ts';
+
+const PAGINAS = [
+  'Obra: Escuela de prueba. Comuna: Natales.',
+  'C.5.1 Aislante de techo en 3 capas de 50 mm. Superficie 1.250,5 m2.',
+];
+const dato = (valor: string | number, cita: string, pagina = 2, unidad: string | null = null) => ({
+  valor,
+  unidad,
+  pagina,
+  cita,
+});
+const LECTURA: LecturaIA = {
+  obra: [{ campo: 'comuna', ...dato('Natales', 'Comuna: Natales', 1) }],
+  partidas: [
+    {
+      codigo: 'C.5.1',
+      nombre: 'Aislante de techo',
+      tipo: 'definida',
+      datos: [{ campo: 'materiales', ...dato('Aislante, 3 capas de 50 mm', '3 capas de 50 mm') }],
+    },
+  ],
+};
+const RESPUESTA: RespuestaIA = { tipo: 'pregunta', mensaje: '¿Quién suministra?', citas: [], propuesta: null };
+const PROPUESTA: RespuestaIA = {
+  tipo: 'propuesta',
+  mensaje: 'Propongo usar la superficie del documento.',
+  citas: [{ pagina: 2, cita: 'Superficie 1.250,5 m2' }],
+  propuesta: {
+    partida: 'C.5.1',
+    campo: 'cantidad',
+    valor: 1250.5,
+    unidad: 'm²',
+    motivo: 'Está en la página 2.',
+    efecto: 'Permite cubicar.',
+  },
+};
+
+/** IA de prueba: entrega respuestas fijas y guarda lo que se le pidió. */
+function iaFija(...respuestas: unknown[]) {
+  const pedidos: Solicitud<unknown>[] = [];
+  const ia: ModeloIA = {
+    async completar(s) {
+      pedidos.push(s as Solicitud<unknown>);
+      const r = respuestas.shift();
+      return typeof r === 'string' ? r : JSON.stringify(r);
+    },
+  };
+  return { ia, pedidos };
+}
+const obrasCon = (ia: ModeloIA) => new Obras(new ObrasEnMemoria(), new Agente(ia), async () => PAGINAS);
+const PDF = new Uint8Array();
+
+test('lee los números como se escriben en Chile', () => {
+  assert.deepEqual(numerosDe('3.836,8 m² y 0.85 mm'), [3836.8, 0.85]);
+  // Ambiguo: 1.250 puede ser mil doscientos cincuenta o uno coma veinticinco.
+  assert.deepEqual(numerosDe('1.250'), [1250, 1.25]);
+  assert.deepEqual(numerosDe('partida 4.1.2'), [4, 1, 2]);
+});
+
+test('descarta citas inexistentes y números que la cita no contiene', () => {
+  const { ficha, descartes } = armarFicha(PAGINAS, {
+    obra: [{ campo: 'obra', ...dato('Otra', 'Hospital regional', 1) }],
+    partidas: [{ ...LECTURA.partidas[0]!, datos: [{ campo: 'cantidad', ...dato(900, 'Superficie 1.250,5 m2') }] }],
+  });
+  assert.equal(descartes.length, 2);
+  assert.equal(ficha.obra.obra.estado, 'falta');
+  assert.equal(ficha.partidas[0]!.datos.cantidad.estado, 'falta');
+});
+
+test('dos valores distintos quedan en conflicto y no permiten cubicar', () => {
+  const { ficha } = armarFicha(PAGINAS, {
+    obra: [],
+    partidas: [
+      {
+        ...LECTURA.partidas[0]!,
+        datos: [
+          { campo: 'cantidad', ...dato(1250.5, 'Superficie 1.250,5 m2') },
+          { campo: 'cantidad', ...dato(50, '3 capas de 50 mm') },
+        ],
+      },
+    ],
+  });
+  assert.equal(ficha.partidas[0]!.datos.cantidad.estado, 'conflicto');
+  assert.equal(evaluar(ficha).listaPara, null);
+});
+
+test('avanza por niveles y una partida por diseñar detiene la cubicación', () => {
+  const cita = 'Superficie 1.250,5 m2';
+  const completa: LecturaIA = {
+    obra: CLAVES_OBRA.map((campo) => ({ campo, ...dato('x', cita) })),
+    partidas: [
+      {
+        ...LECTURA.partidas[0]!,
+        datos: CLAVES_PARTIDA.map((campo) => ({ campo, ...dato('x', cita) })),
+      },
+    ],
+  };
+  assert.equal(evaluar(armarFicha(PAGINAS, completa).ficha).listaPara, 'comprar');
+  const sinRespaldo = structuredClone(completa);
+  sinRespaldo.partidas[0]!.datos = sinRespaldo.partidas[0]!.datos.filter((d) => d.campo !== 'respaldo');
+  assert.equal(evaluar(armarFicha(PAGINAS, sinRespaldo).ficha).listaPara, 'cotizar');
+  completa.partidas[0]!.tipo = 'por_disenar';
+  assert.equal(evaluar(armarFicha(PAGINAS, completa).ficha).listaPara, null);
+});
+
+test('una propuesta queda pendiente y solo la persona la confirma', async () => {
+  const { ia } = iaFija(LECTURA, PROPUESTA);
+  const obras = obrasCon(ia);
+  const { id } = await obras.crear(PDF);
+  const { propuesta } = await obras.conversar(id, '¿Cuál es la superficie?');
+  assert.equal((await obras.ver(id)).ficha.partidas[0]!.datos.cantidad.estado, 'falta');
+  const vista = await obras.responder(id, propuesta!.id, { decision: 'aceptar' });
+  const cantidad = vista.ficha.partidas[0]!.datos.cantidad;
+  assert.ok(cantidad.estado === 'confirmado' && cantidad.valor === 1250.5);
+  await assert.rejects(obras.responder(id, propuesta!.id, { decision: 'rechazar' }), /ya fue respondida/);
+});
+
+test('rechazar o pedir cambios no modifica la ficha', async () => {
+  for (const d of [{ decision: 'rechazar' }, { decision: 'pedir_cambios', comentario: 'Usa otra' }] as const) {
+    const obras = obrasCon(iaFija(LECTURA, PROPUESTA).ia);
+    const { id } = await obras.crear(PDF);
+    const { propuesta } = await obras.conversar(id, 'Propón');
+    const vista = await obras.responder(id, propuesta!.id, d);
+    assert.equal(vista.ficha.partidas[0]!.datos.cantidad.estado, 'falta');
+    assert.notEqual(vista.propuestas[0]!.estado, 'pendiente');
+  }
+});
+
+const MALAS: Array<[string, unknown, RegExp]> = [
+  ['número inventado', { ...RESPUESTA, mensaje: 'Necesitas 777 sacos.' }, /sin|respaldo/],
+  ['acción que no hizo', { ...RESPUESTA, mensaje: 'Ya he enviado la cotización.' }, /No puedes decir/],
+  ['cita falsa', { ...RESPUESTA, citas: [{ pagina: 1, cita: 'texto que no existe' }] }, /no está en el documento/],
+  ['formato incorrecto', { mensaje: 'hola' }, /tipo/],
+  ['texto suelto', 'Claro, te ayudo.', /JSON/],
+  [
+    'cambio de material especificado',
+    { ...PROPUESTA, propuesta: { ...PROPUESTA.propuesta!, campo: 'materiales', valor: 'Otro aislante' } },
+    /arquitectura/,
+  ],
+  [
+    'partida inexistente',
+    { ...PROPUESTA, propuesta: { ...PROPUESTA.propuesta!, partida: 'Z.9' } },
+    /no existe en esa partida/,
+  ],
+];
+for (const [nombre, mala, motivo] of MALAS) {
+  test(`no muestra una respuesta con ${nombre}: pide corregir una vez`, async () => {
+    const { ia, pedidos } = iaFija(LECTURA, mala, RESPUESTA);
+    const obras = obrasCon(ia);
+    const { id } = await obras.crear(PDF);
+    assert.equal((await obras.conversar(id, 'Ayúdame')).mensaje, RESPUESTA.mensaje);
+    assert.match(pedidos[2]!.turnos.at(-1)!.texto, motivo);
+  });
+}
+
+test('si insiste en el error, se avisa y no se guarda nada', async () => {
+  const mala = { ...RESPUESTA, mensaje: 'Necesitas 777 sacos.' };
+  const obras = obrasCon(iaFija(LECTURA, mala, mala).ia);
+  const { id } = await obras.crear(PDF);
+  await assert.rejects(obras.conversar(id, 'Ayúdame'), /confiable/);
+  assert.deepEqual((await obras.ver(id)).propuestas, []);
+});
+
+test('acepta números que dio la persona y referencias a páginas', async () => {
+  const buena = { ...RESPUESTA, mensaje: 'Anoto 48 metros. Revisa la página 99.' };
+  const obras = obrasCon(iaFija(LECTURA, buena).ia);
+  const { id } = await obras.crear(PDF);
+  assert.equal((await obras.conversar(id, 'Son 48 metros')).mensaje, buena.mensaje);
+});
+
+const solicitud = (async () => {
+  const { ia, pedidos } = iaFija(LECTURA);
+  await new Agente(ia).leer('obra-1', PAGINAS);
+  return pedidos[0]!;
+})();
+
+test('OpenCode: se identifica, mantiene la sesión y pide un formato estricto', async () => {
+  let url = '';
+  let init: RequestInit = {};
+  const buscar = (async (u: string, i: RequestInit) => {
+    url = u;
+    init = i;
+    return Response.json({ choices: [{ finish_reason: 'stop', message: { content: '{}' } }] });
+  }) as unknown as typeof fetch;
+  assert.equal(await new OpenCode({ clave: 'k', buscar }).completar(await solicitud), '{}');
+  assert.equal(url, 'https://opencode.ai/inference/go/openai/v1/chat/completions');
+  const h = new Headers(init.headers);
+  assert.match(h.get('user-agent')!, /^aswo-/);
+  assert.equal(h.get('x-opencode-session'), 'obra-1');
+  const cuerpo = JSON.parse(String(init.body));
+  assert.equal(cuerpo.response_format.json_schema.strict, true);
+  assert.equal(cuerpo.response_format.json_schema.schema.additionalProperties, false);
+});
+
+test('OpenCode: los errores son claros y no muestran la clave', async () => {
+  const con = (r: () => Response, clave: string | undefined = 'secreta') =>
+    new OpenCode({ clave, buscar: (async () => r()) as unknown as typeof fetch });
+  const s = await solicitud;
+  await assert.rejects(new OpenCode({ clave: undefined }).completar(s), /OPENCODE_API_KEY/);
+  await assert.rejects(con(() => new Response('secreta', { status: 429 })).completar(s), (e: Error) => {
+    assert.match(e.message, /límite/);
+    assert.doesNotMatch(e.message, /secreta/);
+    return true;
+  });
+  await assert.rejects(
+    con(() => Response.json({ choices: [{ finish_reason: 'length', message: { content: '{' } }] })).completar(s),
+    /cortada/,
+  );
+  await assert.rejects(con(() => new Response('no es json')).completar(s), /contenido/);
+});
