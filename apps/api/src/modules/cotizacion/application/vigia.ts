@@ -16,6 +16,8 @@ export class Vigia {
   readonly #repo: Pick<RepositorioCotizaciones, 'abiertas' | 'anotarAvisos' | 'olvidarAvisos'>;
   readonly #aswo: Pick<Aswo, 'comparar' | 'estadoOrden'>;
   readonly #avisar: Avisar;
+  /** Confirma un pago en línea aunque la persona haya cerrado la página. */
+  readonly #conciliar: (c: CotizacionVigilada) => Promise<void>;
   #reloj: NodeJS.Timeout | undefined;
   #detenido = true;
 
@@ -23,7 +25,9 @@ export class Vigia {
     repo: Pick<RepositorioCotizaciones, 'abiertas' | 'anotarAvisos' | 'olvidarAvisos'>,
     aswo: Pick<Aswo, 'comparar' | 'estadoOrden'>,
     avisar: Avisar,
+    conciliar: (c: CotizacionVigilada) => Promise<void> = async () => {},
   ) {
+    this.#conciliar = conciliar;
     this.#repo = repo;
     this.#aswo = aswo;
     this.#avisar = avisar;
@@ -61,6 +65,9 @@ export class Vigia {
     const hechos: Hecho[] = [];
     const comprada = envio.find((c) => c.compra);
     if (comprada?.compra?.enviada) {
+      await this.#conciliar(comprada).catch((e: unknown) =>
+        console.warn('Vigía: no se pudo confirmar el pago', comprada.id, e instanceof Error ? e.message : e),
+      );
       const { compra } = comprada;
       const orden = sinPagosInformados(await this.#aswo.estadoOrden(comprada.aswoId!), compra);
       hechos.push(...hechosDeCompra({ ...comprada, compra }, orden, hoy));

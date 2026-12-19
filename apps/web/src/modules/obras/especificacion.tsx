@@ -214,6 +214,7 @@ function VistaPartidas({ analisis }: { analisis: AnalisisEett }) {
                       <p className="font-semibold text-marca">
                         <span className="mr-1.5 rounded bg-suave px-1.5 py-0.5 font-mono text-[11px]">{p.codigo}</span>
                         {p.titulo}
+                        {p.grupo ? <span className="block font-normal text-tenue">{p.grupo}</span> : null}
                       </p>
                       <div className="flex shrink-0 flex-wrap items-center gap-1">
                         {p.requiereIto ? (
@@ -254,6 +255,20 @@ function VistaPartidas({ analisis }: { analisis: AnalisisEett }) {
           ))}
         </div>
       )}
+      {analisis.secciones?.length && !q && !soloIto ? (
+        <details className="rounded-xl border border-dashed border-borde bg-white px-4 py-3 text-xs">
+          <summary className="font-semibold text-tenue">
+            {analisis.secciones.length} títulos y secciones administrativas que no son partidas
+          </summary>
+          <ul className="mt-2 space-y-1 text-tenue">
+            {analisis.secciones.map((s, i) => (
+              <li key={i} className="break-words">
+                {s.codigo} {s.titulo}, pág. {s.pagina}
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
     </div>
   );
 }

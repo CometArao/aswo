@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Check, FileText, Upload } from 'lucide-react';
+import { Check, ExternalLink, FileText, Upload } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { faltaParaRecibir, numeroOrden, type EstadoOrden } from '@aswo/contracts';
@@ -34,6 +34,11 @@ function Pagar({ c, orden, listo }: { c: SolicitudVista; orden: EstadoOrden; lis
   const [archivo, setArchivo] = useState<File | null>(null);
   const { tipo, monto } = orden.porPagar!;
   const pagar = useMutation({ mutationFn: () => api.pagar(c.id, monto, archivo), onSettled: listo });
+  const enLinea = useMutation({
+    mutationFn: () => api.pagarEnLinea(c.id, monto),
+    onSuccess: ({ url }) => window.location.assign(url),
+    onError: listo,
+  });
   const credito = c.pago === 'credito';
   return (
     <form
@@ -50,6 +55,27 @@ function Pagar({ c, orden, listo }: { c: SolicitudVista; orden: EstadoOrden; lis
         <p>Es una compra a crédito: confírmala ahora y paga en el plazo que acordaste con el proveedor.</p>
       ) : (
         <>
+          {orden.enLinea ? (
+            <div className="space-y-2 rounded-lg border border-borde bg-white p-3">
+              <p>
+                {orden.enLinea === 'abierto'
+                  ? 'Tienes un pago abierto en Fintoc. Al terminarlo, queda registrado aquí solo.'
+                  : 'Paga con Fintoc y el comprobante le llega solo al proveedor.'}{' '}
+                <strong>Modo de prueba: no se mueve dinero.</strong>
+              </p>
+              <Aviso error={enLinea.error} />
+              <Boton
+                type="button"
+                cargando={enLinea.isPending || enLinea.isSuccess}
+                onClick={() => enLinea.mutate()}
+                className="w-full sm:w-auto"
+              >
+                <ExternalLink size={16} aria-hidden />
+                {orden.enLinea === 'abierto' ? 'Seguir en Fintoc' : 'Pagar con Fintoc (prueba)'}
+              </Boton>
+            </div>
+          ) : null}
+          {orden.enLinea ? <p className="font-semibold">O paga por transferencia:</p> : null}
           {orden.banco.length ? (
             <dl className="grid grid-cols-1 gap-x-4 gap-y-1.5 min-[400px]:grid-cols-[auto_1fr]">
               {orden.banco.map((b) => (
@@ -125,7 +151,9 @@ export function TarjetaCompra({ obra, c }: { obra: string | null; c: SolicitudVi
   const anular = useMutation({ mutationFn: () => api.anularCompra(c.id), onSuccess: actualizar });
   if (!compra) return null;
 
-  const { oferta, pagos, recibida } = compra;
+  const { oferta, recibida } = compra;
+  // El pago en línea se confirma al consultar la orden: ahí viene antes que en la lista.
+  const pagos = orden?.pagos ?? compra.pagos;
   const pagada = !orden?.porPagar && (pagos.some((p) => p.tipo !== 'anticipo') || (orden?.pagado ?? 0) >= oferta.total);
   const aceptada = orden?.estado === 'aceptada' || Boolean(orden?.factura);
   const porRecibir = orden ? faltaParaRecibir(c.pago, orden, pagos) : null;
@@ -186,7 +214,8 @@ export function TarjetaCompra({ obra, c }: { obra: string | null; c: SolicitudVi
         <Etapa titulo="Pago" hecha={pagada}>
           {pagos.map((p) => (
             <p key={p.tipo} className="text-tenue">
-              {NOMBRE_PAGO[p.tipo]} de {pesos(p.monto)}, registrado por {p.por} el {cuando(p.fecha)}.
+              {NOMBRE_PAGO[p.tipo]} de {pesos(p.monto)}
+              {p.medio === 'fintoc_prueba' ? ' con Fintoc, en modo de prueba' : ''}, registrado por {p.por} el {cuando(p.fecha)}.
               {p.avisado ? ' El proveedor recibió el aviso.' : ' Envíale el comprobante al proveedor.'}
             </p>
           ))}

@@ -40,6 +40,21 @@ export interface PartidaPlano {
   materiales: MaterialPlano[];
 }
 
+/** La misma obra vista en la especificación y en el plano. */
+export interface CrucePlano {
+  /** Código de la partida en la especificación. */
+  partida: string;
+  nombre: string;
+  /** Partida medida en el plano. */
+  plano: string;
+  cantidad: number;
+  unidad: string;
+  /** Lo que ya dice la ficha; null = no dice cuánto. */
+  enFicha: string | null;
+  /** falta: el plano la completa. calza y difiere: hay una cantidad en la misma unidad. revisar: no se pueden comparar. */
+  estado: 'falta' | 'calza' | 'difiere' | 'revisar';
+}
+
 export interface VistaPlanos {
   laminas: Array<{ nombre: string; tipo: TipoLamina }>;
   parametros: ParametroPlano[];
@@ -48,6 +63,8 @@ export interface VistaPlanos {
   /** Materiales de todas las partidas, juntos y con el margen. */
   materiales: MaterialPlano[];
   margen: number;
+  /** Partidas de la especificación que este plano también mide. */
+  cruces: CrucePlano[];
   /** Cuántos de esos materiales ya están en la lista con la cantidad de hoy. */
   enLista: number;
 }

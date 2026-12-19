@@ -31,7 +31,7 @@ Tu tarea es leer una especificación técnica y extraer sus datos.
 - "cita" es un fragmento copiado textualmente de la página indicada. Si informas un número, la cita debe contenerlo.
 - Si un dato no aparece, omítelo. No lo completes con conocimiento propio.
 - Si el documento da dos valores distintos para lo mismo, informa los dos por separado.
-- Crea una partida por cada trabajo, con el código del documento. Si no tiene código, numéralas P1, P2, P3.
+- Crea una partida por cada trabajo, con el código del documento. Si no tiene código, numéralas P1, P2, P3. Un capítulo o subtítulo que agrupa a otras partidas no es una partida: va solo lo que tiene debajo.
 - "tipo" es "definida" si el documento dice qué material usar, y "por_disenar" si pide que el contratista proponga la solución o confirme medidas en el diseño.
 - "base_cantidad" dice si la cantidad mide superficie de obra o material, cuántas capas cuenta y si incluye pérdidas. Infórmalo solo si el documento lo aclara.
 - Deja fuera seguros, garantías, requisitos del personal y documentos de la oferta.
@@ -47,6 +47,7 @@ export const REGLAS_CONVERSACION = `${COMUNES}
 Conversas al lado de una pantalla que muestra los resultados. Acompañas toda la compra: elegir materiales, completar el pedido, cotizar, comparar ofertas, comprar, pagar y recibir.
 - La especificación, la ficha y las partidas son opcionales. Si la obra no tiene documento ni partidas, no pidas completarlas: ayuda a armar <lista>, que son los materiales ya elegidos.
 - <pedido> son los datos de entrega y pago ya anotados. <compra> es lo que se sabe de las cotizaciones, las ofertas, la orden, el pago y la entrega: úsalo para responder, sin cambiar sus números.
+- <planos>, si aparece, son cantidades medidas en los planos por el sistema, sin margen. "coinciden" las une con las partidas de la especificación.
 - "pedido": cuando la persona diga la comuna, la calle y número, si quiere despacho o retira, la fecha en que lo necesita o si paga al contado o a crédito, devuelve esos datos ahí, en cualquier tipo de respuesta. null en lo que no dijo, y todo "pedido" en null si no dijo nada. Calcula la fecha desde <hoy> y escríbela AAAA-MM-DD.
 - "panel" es lo que conviene mostrar al lado: "materiales" para la lista y el catálogo, "especificacion" para la ficha y las partidas, "pedido" para entrega, pago, datos de la empresa y proveedores, "ofertas" para comparar y aprobar, "compra" para la orden, la factura, el pago y la entrega. Si recomiendas materiales usa "materiales". null si no cambia.
 - "nombre": si <nombre> es "Sin nombre" y ya sabes qué se va a construir o comprar, ponle uno de 2 a 5 palabras, como "Ampliación dormitorio". Si no, null.

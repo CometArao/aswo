@@ -10,8 +10,10 @@ import { CatalogoController } from './modules/catalogo/presentation/catalogo.con
 import { Cotizaciones, INCIERTO } from './modules/cotizacion/application/cotizaciones.ts';
 import { Vigia } from './modules/cotizacion/application/vigia.ts';
 import { AswoPartner } from './modules/cotizacion/infrastructure/aswo-partner.ts';
+import { comprobantePdf } from './modules/cotizacion/infrastructure/comprobante-pdf.ts';
 import { CotizacionesSql } from './modules/cotizacion/infrastructure/cotizaciones-sql.ts';
 import { FerreteriasSql } from './modules/cotizacion/infrastructure/ferreterias-sql.ts';
+import { Fintoc } from './modules/cotizacion/infrastructure/fintoc.ts';
 import { ordenPdf } from './modules/cotizacion/infrastructure/orden-pdf.ts';
 import { CotizacionesController } from './modules/cotizacion/presentation/cotizaciones.controller.ts';
 import { Cuentas } from './modules/cuentas/application/cuentas.ts';
@@ -86,17 +88,21 @@ export class SaludController {
         const repo = new CotizacionesSql(db);
         await repo.cortarEnvios(INCIERTO);
         const aswo = new AswoPartner({ clave: process.env.ASWO_API_KEY, url: process.env.ASWO_API_URL });
-        return new Cotizaciones(repo, aswo, obras, new FerreteriasSql(db), ordenPdf);
+        return new Cotizaciones(repo, aswo, obras, new FerreteriasSql(db), ordenPdf, {
+          pasarela: Fintoc.desde({ clave: process.env.FINTOC_SECRET_KEY, url: process.env.FINTOC_API_BASE_URL }),
+          comprobante: comprobantePdf,
+        });
       },
     },
     {
       provide: Vigia,
-      inject: [DB, Obras],
-      useFactory: (db: Db, obras: Obras) =>
+      inject: [DB, Obras, Cotizaciones],
+      useFactory: (db: Db, obras: Obras, cotizaciones: Cotizaciones) =>
         new Vigia(
           new CotizacionesSql(db),
           new AswoPartner({ clave: process.env.ASWO_API_KEY, url: process.env.ASWO_API_URL }),
           (empresa, obra, aviso) => obras.avisar(empresa, obra, aviso),
+          (c) => cotizaciones.conciliar(c),
         ),
     },
     { provide: APP_GUARD, useClass: SesionGuard },

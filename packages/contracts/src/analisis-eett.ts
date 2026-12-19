@@ -25,6 +25,8 @@ export interface PartidaEett {
   capituloTitulo: string | null;
   codigo: string;
   titulo: string;
+  /** Subtítulo del documento que la agrupa. */
+  grupo?: string | null;
   paginaInicio: number;
   paginaFin: number;
   usoVision: boolean;
@@ -56,6 +58,8 @@ export interface AnalisisEett {
   resumen: ResumenEjecutivoEett;
   partidas: PartidaEett[];
   alertas: AlertaAuditoriaEett[];
+  /** Títulos y secciones administrativas: se ven, pero no son partidas. */
+  secciones?: Array<{ codigo: string; titulo: string; pagina: number }>;
   /** Partidas que la IA no alcanzó a leer: solo se conoce su título. */
   sinLeer?: string[];
 }

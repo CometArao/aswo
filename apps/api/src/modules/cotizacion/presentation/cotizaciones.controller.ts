@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Headers,
   HttpCode,
   Inject,
   Param,
@@ -21,6 +22,7 @@ import {
   RegistrarRecepcion,
   type Usuario,
 } from '@aswo/contracts';
+import { ErrorNegocio } from '../../../shared/error-negocio.ts';
 import { validar } from '../../../shared/validar.ts';
 import { Quien } from '../../cuentas/presentation/sesion.guard.ts';
 import { Cotizaciones } from '../application/cotizaciones.ts';
@@ -88,6 +90,18 @@ export class CotizacionesController {
       ? { datos: archivo.buffer, nombre: archivo.originalname, tipo: archivo.mimetype }
       : null;
     return this.cotizaciones.registrarPago(quien, id, validar(RegistrarPago, cuerpo).monto, comprobante);
+  }
+
+  /** Abre la página de Fintoc. Al terminar, vuelve al mismo sitio desde donde se pidió. */
+  @Post('cotizaciones/:id/pago-en-linea')
+  pagarEnLinea(
+    @Quien() quien: Usuario,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() cuerpo: unknown,
+    @Headers('origin') sitio = '',
+  ) {
+    if (!/^https?:\/\/[\w.-]+(:\d+)?$/.test(sitio)) throw new ErrorNegocio('invalido', 'Abre el pago desde la aplicación.');
+    return this.cotizaciones.pagarEnLinea(quien, id, validar(RegistrarPago, cuerpo).monto, sitio);
   }
 
   @Post('cotizaciones/:id/recepcion')

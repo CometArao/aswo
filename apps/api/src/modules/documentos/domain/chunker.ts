@@ -5,6 +5,8 @@ export interface PartidaChunk {
   capituloTitulo: string | null;
   codigo: string;
   titulo: string;
+  /** Subtítulo que la agrupa dentro del capítulo: «5.1 Muro de mampostería» para la 5.1.1. */
+  grupo: string | null;
   paginaInicio: number;
   paginaFin: number;
   texto: string;
@@ -26,6 +28,9 @@ export interface BloqueCapitulo {
 export interface DocumentoSegmentado {
   paginasIndice: number[];
   bloqueGeneral: string;
+  /** Todo lo numerado, también capítulos, subtítulos y secciones administrativas. */
+  encabezados: PartidaChunk[];
+  /** Solo los trabajos. */
   partidas: PartidaChunk[];
   bloques: BloqueCapitulo[];
 }
@@ -34,11 +39,30 @@ export interface DocumentoSegmentado {
 const MAX_CHARS_BLOQUE = 6_000;
 /** Menos que esto bajo un título no es contenido. */
 const MIN_CUERPO = 80;
-/** Capítulos que no describen trabajos: no se gasta IA buscándoles materiales. */
-const ADMINISTRATIVO =
-  /\b(aspectos|disposiciones|antecedentes|condiciones|requisitos)\s+(generales|administrativ[ao]s|previ[ao]s)|^(generalidades|introducci[oó]n|definiciones|documentaci[oó]n|garant[ií]as?|bases administrativas)\b/i;
+/** Un subtítulo con más texto que esto describe un trabajo, aunque tenga puntos debajo. */
+const MAX_INTRO = 400;
+/** Secciones que no describen trabajos: no son partidas ni se gasta IA buscándoles materiales. */
+const ADMINISTRATIVO = new RegExp(
+  '\\b(aspectos|disposiciones|condiciones|requisitos|normas)\\s+(generales|administrativ[ao]s|previ[ao]s|ambientales)(?![\\p{L}])|' +
+    '^(?:del?\\s+(?:l[ao]s?\\s+)?)?(?:generalidades|introducci[oó]n|objetivos?|definiciones|glosario|antecedentes|' +
+    'documentaci[oó]n|documentaciones|documentos|normativas?|garant[ií]as?|bases administrativas|competencias|personal|' +
+    'plazos?|consideraci[oó]n|consideraciones|an[aá]lisis|presentaci[oó]n de (?:la )?ofertas?|adjudicaci[oó]n|licitaci[oó]n|' +
+    'requerimientos de (?:salud|seguridad|aseguramiento)|tipo de contrato|formas? de pago|condiciones y t[eé]rminos|' +
+    'boletas?|seguros?|responsabilidad|responsabilidades|administrador|libro de obras?|permisos?|multas|carpeta|' +
+    'inspecci[oó]n t[eé]cnica|recepci[oó]n|entrega y recepci[oó]n|visita a terreno)(?![\\p{L}])',
+  'iu',
+);
+/** Trabajos que suelen venir dentro de «Generalidades» y sí se compran. */
+const TRABAJO_PREVIO =
+  /instalaci[oó]n de faenas?|cierr[eo]s?\b|letrero|demolici|excavaci|trazado|replanteo|despeje|escarpe|se[nñ]alizaci/i;
 const LINEA_INDICE = /\.{3,}\s*\d+\s*$/;
-const ENCABEZADO_NUM = /^(\d+(?:\.\d+)*)\.?\s+([A-ZÁÉÍÓÚÑ0-9].{2,120})$/;
+/** "2 MUROS", "2. MUROS", "2.0 MUROS", "2.1.- Excavación", "2.1) Excavación". */
+const ENCABEZADO_NUM = /^(\d+(?:\.\d+)*)(?:\s*[.)–-]+\s*|\s+)([A-ZÁÉÍÓÚÑ0-9«“"].{2,})$/;
+/** "2.40 x 1.20 m" y "2.5 mm de espesor" son medidas. */
+const MEDIDA = /^[\d.,\s]*(x|mm|cm|mts?|m|ml|m2|m²|m3|m³|kg|lts?|metros?|pulgadas?|%|°)(?![\p{L}])/iu;
+/** "2.5 Además, se aplicarán las normas": una frase numerada, no un título. */
+const FRASE =
+  /^(se|adem[aá]s|tod[ao]s?|el|la|los|las|en|para|cuando|si|no)\s.*(?<![\p{L}])(se|deber\p{L}+|ser[aá]n?|podr[aá]n?|debe|deben)(?![\p{L}])|^se\s/iu;
 
 /** Detecta si una página es principalmente Tabla de Contenido / Índice (para no confundirla con partidas reales). */
 export function esPaginaIndice(texto: string, numPagina: number): boolean {
@@ -57,10 +81,17 @@ export function esPaginaIndice(texto: string, numPagina: number): boolean {
 const cuerpoDe = (p: PartidaChunk) =>
   p.texto.split('\n').slice(2).filter((l) => !l.startsWith('[Página') && !/^\s*\d{1,3}\s*$/.test(l)).join('\n').trim();
 
+/** "4.1 Excavaciones: Se ejecutarán…" → Excavaciones. El resto de la línea sigue siendo el texto de la partida. */
+const tituloDe = (crudo: string) => {
+  const corte = crudo.search(/(?<=\p{L}{3}[)”"]?)[:.]\s*[-–]?\s+(?=\p{Lu})/u);
+  return (corte > 0 ? crudo.slice(0, corte) : crudo).replace(/[:.\s]+$/, '').trim();
+};
+
 /** Evita falsos positivos tipo "10 Líneas paso de cebra" o fechas "15 de marzo" o "2025 ..." */
 function pareceEncabezadoPartida(codigo: string, titulo: string): boolean {
   if (/^\d{4}$/.test(codigo)) return false; // año
   const partes = codigo.split('.');
+  if (titulo.length > 120 || !/\p{L}{3}/u.test(titulo) || MEDIDA.test(titulo) || FRASE.test(titulo)) return false;
   if (partes.length === 1) {
     if (/^(de|del|en|a|y|o|con|por|para)\b/i.test(titulo)) return false;
     const n = Number(partes[0]);
@@ -73,6 +104,14 @@ function pareceEncabezadoPartida(codigo: string, titulo: string): boolean {
   return partes.length <= 4 && Number(partes[0]) <= 40;
 }
 
+/** Agrupa a otras partidas o no dice nada por sí mismo: "5.1 MURO DE MAMPOSTERÍA", "8 PAISAJISMO". */
+function esSoloTitulo(p: PartidaChunk, siguiente: PartidaChunk | undefined): boolean {
+  const capitulo = !p.codigo.includes('.');
+  const cuerpo = cuerpoDe(p).length;
+  if (siguiente?.codigo.startsWith(`${p.codigo}.`)) return capitulo || cuerpo < MAX_INTRO;
+  return capitulo && cuerpo < MIN_CUERPO;
+}
+
 /**
  * Corta una EETT en capítulos y partidas preservando página exacta y orden secuencial único.
  * Si el documento no usa numeración estándar, agrupa limpiamente por bloques de páginas.
@@ -82,7 +121,8 @@ export function segmentarDocumento(
   paginasVisuales: ReadonlySet<number> = new Set(),
 ): DocumentoSegmentado {
   const paginasIndice: number[] = [];
-  const partidas: PartidaChunk[] = [];
+  const encabezados: PartidaChunk[] = [];
+  const todas = paginas.flatMap((p) => p.split(/\r?\n/));
   let capCodigo: string | null = null;
   let capTitulo: string | null = null;
   let actual: PartidaChunk | null = null;
@@ -90,10 +130,14 @@ export function segmentarDocumento(
   let linea0 = 0;
   const cerrar = () => {
     if (!actual) return;
-    // Un capítulo sin texto propio es solo un título.
-    const esCapitulo = !actual.codigo.includes('.');
-    if (!esCapitulo || cuerpoDe(actual).length >= MIN_CUERPO) partidas.push({ ...actual, orden: partidas.length + 1 });
+    encabezados.push({ ...actual, orden: encabezados.length + 1 });
     actual = null;
+  };
+
+  /** "1. Obras previas" en minúsculas es un capítulo si lo siguiente numerado es 1.1. */
+  const abreCapitulo = (codigo: string, desde: number) => {
+    const n = todas.slice(desde + 1, desde + 60).map((l) => l.trim().match(ENCABEZADO_NUM)).find((m) => m?.[1]!.includes('.'));
+    return Boolean(n && /^0?1$/.test(n[1]!.split('.')[1]!) && Number(n[1]!.split('.')[0]) === Number(codigo));
   };
 
   for (let i = 0; i < paginas.length; i++) {
@@ -110,7 +154,7 @@ export function segmentarDocumento(
     const lineas = textoPag.split(/\r?\n/);
 
     // Las primeras páginas no-índice alimentan siempre la Pasada Global (aspectos generales, normas, permisos).
-    if (bloquesGenerales.join('\n').length < 11_000 && (numPag <= 14 || !partidas.length)) {
+    if (bloquesGenerales.join('\n').length < 11_000 && (numPag <= 14 || !encabezados.length)) {
       bloquesGenerales.push(`[Página ${numPag}]\n${textoPag}`);
     }
 
@@ -121,13 +165,16 @@ export function segmentarDocumento(
 
       const match = linea.match(ENCABEZADO_NUM);
       if (match) {
-        const codigo = match[1]!;
-        const titulo = match[2]!.replace(/:$/, '').trim();
-        if (pareceEncabezadoPartida(codigo, titulo)) {
+        // "2.0 MUROS" es el capítulo 2.
+        const codigo = match[1]!.replace(/^(\d+)\.0+$/, '$1');
+        const titulo = tituloDe(match[2]!);
+        const explicito = codigo !== match[1] || (!codigo.includes('.') && Number(codigo) <= 40 && abreCapitulo(codigo, indice));
+        if (pareceEncabezadoPartida(codigo, explicito ? titulo.toUpperCase() : titulo)) {
           const nivel = codigo.split('.').length;
           // "12 MESES" en medio de un texto no abre un capítulo: los capítulos avanzan de a poco.
-          const salto = nivel === 1 && capCodigo ? Number(codigo) - Number(capCodigo) : 1;
-          if (salto >= 1 && salto <= 3) {
+          const salto = capCodigo ? Number(codigo.split('.')[0]) - Number(capCodigo) : 1;
+          // Un punto de otro capítulo lejano es una medida o una referencia. Hacia atrás puede ser un anexo.
+          if (nivel === 1 ? salto >= 1 && salto <= 3 : salto <= 3) {
             if (nivel === 1) {
               capCodigo = codigo;
               capTitulo = titulo;
@@ -147,6 +194,7 @@ export function segmentarDocumento(
               capituloTitulo: capTitulo,
               codigo,
               titulo,
+              grupo: null,
               paginaInicio: numPag,
               paginaFin: numPag,
               texto: `[Página ${numPag}]\n${linea}\n`,
@@ -172,20 +220,24 @@ export function segmentarDocumento(
   }
   cerrar();
 
-  // Lo administrativo y los títulos que solo agrupan a otros no llevan materiales.
-  const deTrabajo = partidas.filter(
-    (p, i) =>
-      !ADMINISTRATIVO.test(p.capituloTitulo ?? '') &&
-      !(partidas[i + 1]?.codigo.startsWith(`${p.codigo}.`) && cuerpoDe(p).length < MIN_CUERPO),
-  );
-  const paraLeer = deTrabajo.length >= 2 ? deTrabajo : partidas;
+  for (const [i, p] of encabezados.entries()) {
+    const padre = encabezados.slice(0, i).findLast((x) => x.codigo.includes('.') && p.codigo.startsWith(`${x.codigo}.`));
+    if (padre) p.grupo = `${padre.codigo} ${padre.titulo}`;
+  }
+  // Los capítulos, los subtítulos y lo administrativo ordenan el documento: no son partidas.
+  const partidas = encabezados.filter((p, i) => {
+    if (esSoloTitulo(p, encabezados[i + 1])) return false;
+    if (ADMINISTRATIVO.test(p.titulo)) return false;
+    const heredado = [p.capituloTitulo ?? '', p.grupo?.replace(/^\S+ /, '') ?? ''].some((t) => ADMINISTRATIVO.test(t));
+    return !heredado || TRABAJO_PREVIO.test(p.titulo);
+  });
 
   // Agrupa partidas por capítulo (o divide si un capítulo es muy largo) para llamadas paralelas estables.
   const bloques: BloqueCapitulo[] = [];
-  if (partidas.length >= 2) {
+  if (partidas.length && encabezados.length >= 2) {
     let grupo: PartidaChunk[] = [];
     let chars = 0;
-    let capActual = paraLeer[0]!.capituloCodigo;
+    let capActual = partidas[0]!.capituloCodigo;
 
     const cerrarGrupo = () => {
       if (!grupo.length) return;
@@ -205,7 +257,7 @@ export function segmentarDocumento(
       chars = 0;
     };
 
-    for (const p of paraLeer) {
+    for (const p of partidas) {
       const cambioCap = p.capituloCodigo !== capActual && chars > 3500;
       const excedeTamano = chars + p.texto.length > MAX_CHARS_BLOQUE && grupo.length > 0;
       if (cambioCap || excedeTamano) {
@@ -253,6 +305,7 @@ export function segmentarDocumento(
   return {
     paginasIndice,
     bloqueGeneral: bloquesGenerales.join('\n\n').slice(0, 14_000),
+    encabezados,
     partidas,
     bloques,
   };

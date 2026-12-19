@@ -96,6 +96,26 @@ export interface Aswo {
   cancelar(aswoId: string): Promise<void>;
 }
 
+export type EstadoCobro = 'pagado' | 'pendiente' | 'fallido';
+
+/** Puerto hacia la página de pago. La persona paga allá: aquí solo se abre y se confirma. */
+export interface Pasarela {
+  crear(c: { monto: number; compra: string; vuelta: string }): Promise<{ id: string; url: string }>;
+  estado(id: string): Promise<EstadoCobro>;
+}
+
+/** Cobro abierto en la pasarela. */
+export type Cobro = Pick<Pago, 'tipo' | 'monto' | 'por'> & { id: string; url: string };
+
+/** Lo que recibe el proveedor por un pago en línea, que no trae un comprobante del banco. */
+export type Comprobante = Cobro & { compra: Compra; fecha: string };
+
+export interface PagoEnLinea {
+  /** undefined = no está configurado. */
+  pasarela: Pasarela | undefined;
+  comprobante: (c: Comprobante) => Promise<Uint8Array>;
+}
+
 /** Ferreterías encontradas en fuentes públicas. */
 export interface Directorio {
   cerca(punto: Punto, radioKm: number): Promise<FerreteriaNueva[]>;
@@ -107,6 +127,8 @@ export interface CotizacionGuardada extends Cotizacion {
   /** null = cotización directa, sin obra. */
   obraId: string | null;
   aswoId: string | null;
+  /** Cobro en línea sin confirmar. */
+  cobro?: Cobro | null;
 }
 
 /** Cotización en curso, con las claves de lo que ya se avisó. null = anterior a los avisos. */
@@ -127,6 +149,10 @@ export interface RepositorioCotizaciones {
   cancelar(id: string, quien: string): Promise<void>;
   /** false = ese pago ya estaba. */
   pagar(compra: string, pago: Pago): Promise<boolean>;
+  pagoAvisado(compra: string, tipo: Pago['tipo']): Promise<void>;
+  /** false = ya había un cobro abierto. */
+  abrirCobro(compra: string, cobro: Cobro): Promise<boolean>;
+  cerrarCobro(compra: string, id: string): Promise<void>;
   recibir(compra: string, r: Recepcion): Promise<void>;
   /** Cierra los envíos que quedaron a medias al apagar el servidor. */
   cortarEnvios(motivo: string): Promise<void>;
@@ -145,6 +171,7 @@ export class Cotizaciones {
   readonly #obras: Pick<Obras, 'ver'>;
   readonly #directorio: Directorio;
   readonly #imprimir: (o: Orden) => Promise<Uint8Array>;
+  readonly #enLinea: PagoEnLinea | undefined;
 
   constructor(
     repo: RepositorioCotizaciones,
@@ -152,7 +179,9 @@ export class Cotizaciones {
     obras: Pick<Obras, 'ver'>,
     directorio: Directorio,
     imprimir: (o: Orden) => Promise<Uint8Array>,
+    enLinea?: PagoEnLinea,
   ) {
+    this.#enLinea = enLinea;
     this.#imprimir = imprimir;
     this.#repo = repo;
     this.#aswo = aswo;
@@ -581,8 +610,62 @@ export class Cotizaciones {
   }
 
   async estadoOrden(quien: Usuario, id: string): Promise<EstadoOrden> {
+    // Si volvió de pagar en línea, primero se confirma ese pago.
+    await this.conciliar(await this.#obtener(quien, id)).catch((e: unknown) =>
+      console.warn('No se pudo confirmar el pago en línea', id, e instanceof Error ? e.message : e),
+    );
     const { c, compra } = await this.#conCompra(quien, id);
-    return sinPagosInformados(await this.#aswo.estadoOrden(c.aswoId!), compra);
+    const orden = sinPagosInformados(await this.#aswo.estadoOrden(c.aswoId!), compra);
+    if (!this.#enLinea?.pasarela || !orden.porPagar || c.pago === 'credito') return { ...orden, pagos: compra.pagos };
+    return { ...orden, pagos: compra.pagos, enLinea: c.cobro ? 'abierto' : 'disponible' };
+  }
+
+  /** Abre la página de pago, o devuelve la que ya estaba abierta. Solo por una acción de la persona. */
+  async pagarEnLinea(quien: Usuario, id: string, monto: number, sitio: string): Promise<{ url: string }> {
+    const { porPagar, enLinea } = await this.estadoOrden(quien, id);
+    const pasarela = this.#enLinea?.pasarela;
+    if (!porPagar) throw new ErrorNegocio('invalido', 'No hay pagos pendientes.');
+    if (!pasarela || !enLinea) throw new ErrorNegocio('invalido', 'Esta compra no se paga en línea.');
+    if (porPagar.monto !== monto) throw new ErrorNegocio('ocupado', 'El monto cambió. Revísalo de nuevo.');
+    const { c, compra } = await this.#conCompra(quien, id);
+    if (c.cobro && c.cobro.tipo === porPagar.tipo && c.cobro.monto === monto) return { url: c.cobro.url };
+    if (c.cobro) await this.#repo.cerrarCobro(compra.id, c.cobro.id);
+    const vuelta = c.obraId ? `${sitio}/obras/${c.obraId}?ver=compra` : `${sitio}/cotizaciones`;
+    const abierta = await pasarela.crear({ monto, compra: compra.id, vuelta });
+    if (await this.#repo.abrirCobro(compra.id, { ...porPagar, ...abierta, por: quien.nombre })) return { url: abierta.url };
+    // Dos toques seguidos: vale el primero, para no dejar dos páginas cobrando lo mismo.
+    const primera = (await this.#obtener(quien, id)).cobro;
+    if (!primera) throw new ErrorNegocio('ocupado', 'El pago cambió. Revísalo de nuevo.');
+    return { url: primera.url };
+  }
+
+  /** Pregunta por el cobro abierto y, si se pagó, lo registra y le avisa al proveedor. Se puede repetir. */
+  async conciliar(c: CotizacionGuardada): Promise<void> {
+    const { compra, cobro } = c;
+    if (!this.#enLinea?.pasarela || !compra || !cobro) return;
+    const estado = await this.#enLinea.pasarela.estado(cobro.id);
+    if (estado === 'pendiente') return;
+    if (estado === 'pagado') {
+      const { tipo, monto, por } = cobro;
+      const fecha = new Date().toISOString();
+      // Se registra antes de avisar: si dos revisan a la vez, avisa una sola.
+      if (await this.#repo.pagar(compra.id, { tipo, monto, por, fecha, avisado: false, medio: 'fintoc_prueba' })) {
+        if (await this.#avisarCobro(c.aswoId!, { ...cobro, compra, fecha })) await this.#repo.pagoAvisado(compra.id, tipo);
+      }
+    }
+    await this.#repo.cerrarCobro(compra.id, cobro.id);
+  }
+
+  /** El pago ya está hecho: si el aviso falla, queda registrado y la persona ve que falta avisar. */
+  async #avisarCobro(aswoId: string, c: Comprobante): Promise<boolean> {
+    try {
+      const datos = await this.#enLinea!.comprobante(c);
+      const nombre = `comprobante-${numeroOrden(c.compra.id)}-${c.tipo}.pdf`;
+      return await this.#aswo.informarPago(aswoId, c.monto, { datos, nombre, tipo: 'application/pdf' });
+    } catch (e) {
+      console.warn('El proveedor no recibió el comprobante', c.compra.id, e instanceof Error ? e.message : e);
+      return false;
+    }
   }
 
   /** La persona ya pagó por su banco: aquí queda el registro y el proveedor recibe el comprobante. */
@@ -683,4 +766,4 @@ function yaComprado(c: CotizacionGuardada, todas: CotizacionGuardada[]): string 
     : null;
 }
 
-const publica = ({ empresaId: _e, obraId: _o, aswoId: _a, ...c }: CotizacionGuardada): Cotizacion => c;
+const publica = ({ empresaId: _e, obraId: _o, aswoId: _a, cobro: _c, ...c }: CotizacionGuardada): Cotizacion => c;

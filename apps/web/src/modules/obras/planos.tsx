@@ -1,6 +1,6 @@
 import { ArrowRight, Check, Layers, ListChecks, Ruler, TriangleAlert, Undo2, Upload } from 'lucide-react';
 import { useState } from 'react';
-import { MAX_PLANOS, type ParametroPlano, type PartidaPlano, type TipoLamina, type VistaObra, type VistaPlanos } from '@aswo/contracts';
+import { MAX_PLANOS, type CrucePlano, type ParametroPlano, type PartidaPlano, type TipoLamina, type VistaObra, type VistaPlanos } from '@aswo/contracts';
 import { api } from '../../lib/api';
 import { numero } from '../../ui/formato';
 import { Aviso, Boton, Pestanas, TARJETA } from '../../ui/piezas';
@@ -197,6 +197,51 @@ function Materiales({ planos }: { planos: VistaPlanos }) {
   );
 }
 
+const CRUCE: Record<CrucePlano['estado'], { texto: string; clase: string }> = {
+  falta: { texto: 'La especificación no dice cuánto', clase: 'text-tenue' },
+  calza: { texto: 'Calza con la especificación', clase: 'text-emerald-700' },
+  difiere: { texto: 'No calza con la especificación', clase: 'text-red-700' },
+  revisar: { texto: 'Revisa cuál usar', clase: 'text-amber-800' },
+};
+
+/** La especificación dice qué y el plano cuánto: aquí se juntan. La persona decide si usa la medida. */
+function Cruces({ obra, cruces }: { obra: string; cruces: CrucePlano[] }) {
+  const usar = useCambiarObra(obra, (c: CrucePlano) =>
+    api.guardarDato(obra, { partida: c.partida, campo: 'cantidad', valor: c.cantidad, unidad: c.unidad }),
+  );
+  return (
+    <section className="space-y-2 rounded-xl border border-borde p-3">
+      <h4 className="text-sm font-bold text-marca">Coinciden con tu especificación</h4>
+      <ul className="divide-y divide-borde/60">
+        {cruces.map((c) => (
+          <li key={c.plano} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-2.5 text-sm">
+            <div className="min-w-0 flex-1">
+              <p className="font-semibold break-words">
+                <span className="mr-1.5 text-xs font-bold text-tenue">{c.partida}</span>
+                {c.nombre}
+              </p>
+              <p className={`text-xs ${CRUCE[c.estado].clase}`}>
+                {CRUCE[c.estado].texto}
+                {c.enFicha ? `: ${c.enFicha}` : ''}
+              </p>
+            </div>
+            {c.estado === 'calza' ? (
+              <strong className="whitespace-nowrap tabular-nums">
+                {n(c.cantidad)} {c.unidad}
+              </strong>
+            ) : (
+              <Boton estilo="borde" cargando={usar.isPending && usar.variables === c} onClick={() => usar.mutate(c)}>
+                Usar {n(c.cantidad)} {c.unidad} del plano
+              </Boton>
+            )}
+          </li>
+        ))}
+      </ul>
+      <Aviso error={usar.error} />
+    </section>
+  );
+}
+
 type Vista = 'partidas' | 'materiales' | 'datos';
 
 export function PanelPlanos({ obra, seguir }: { obra: VistaObra; seguir?: () => void }) {
@@ -281,6 +326,8 @@ export function PanelPlanos({ obra, seguir }: { obra: VistaObra; seguir?: () => 
           ) : null}
         </ul>
       ) : null}
+
+      {planos.cruces.length ? <Cruces obra={obra.id} cruces={planos.cruces} /> : null}
 
       <Pestanas<Vista>
         nombre="Ver"

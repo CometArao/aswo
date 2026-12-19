@@ -25,6 +25,8 @@ Estado al 19 de diciembre de 2026. Rama de trabajo `feat/agente-abastecimiento`;
 
 **API nueva:** `PUT /empresa`, `PUT /obras/:id/pedido`, `POST /cotizaciones/:id/pago` (monto + comprobante; sin comprobante solo si es a crédito), `POST /cotizaciones/:id/recepcion`. Se quitó la cotización directa suelta (`pedirDirecta`); ahora todo pasa por una obra con lista.
 
+**Migración `014_pago_en_linea.sql`** (también se aplica sola): `compras.cobro`, el pago de Fintoc sin confirmar.
+
 **Migración `009_flujo.sql`** (se aplica sola al partir, solo agrega columnas): datos de la empresa, `obras.pedido`, `cotizaciones.pago/tipo`, `compras.pagos/recibida`.
 
 **Después de esa base:**
@@ -34,17 +36,22 @@ Estado al 19 de diciembre de 2026. Rama de trabajo `feat/agente-abastecimiento`;
 - Catálogo con imágenes y detalle de cada producto; recomendaciones compactas en el chat.
 - **El agente avisa solo** (`cotizacion/application/vigia.ts`, reglas en `domain/novedades.ts`): cada 30 s el servidor revisa los pedidos en curso y escribe en la conversación cuando llega o cambia una oferta, vence, nadie cotiza, o avanza la orden, la factura, el pago o la entrega. Sin IA. Se ve también en Tus compras. `cotizaciones.avisos` evita repetirlos.
 - **El agente elige qué consultar** (`agente/domain/herramientas.ts`, ciclo en `Agente.conversar`): catálogo, presupuesto, proveedores, ofertas y especificación, hasta 5 por respuesta. Solo miran. Si falla, responde sin ellas. La pantalla muestra los pasos reales (`GET /obras/:id/pasos`).
+- **Solo los trabajos son partidas** (`documentos/domain/chunker.ts`): capítulos, subtítulos y secciones administrativas quedan en `analisis.secciones`. En documentos cortos también manda la numeración que reconoce el código, no la lista de la IA.
+- **Plano y especificación se cruzan** (`especificacion/domain/cruce.ts`), en cualquier orden de subida: por nombre, y solo si hay una única partida candidata. La persona decide si usa la cantidad del plano.
+- **Pago con Fintoc, solo en modo de prueba** (`cotizacion/infrastructure/fintoc.ts`): se activa con `FINTOC_SECRET_KEY` que parta con `sk_test_`; con otra clave queda apagado. Se confirma al volver o desde el vigía, y el proveedor recibe un comprobante que dice que es de prueba. La transferencia con comprobante sigue igual.
+- **Pruebas de principio a fin** (`apps/api/test/flujos.test.ts`): lista, especificación y especificación con plano, por HTTP, hasta recibir el pedido. Cubren pago total, anticipo con saldo, crédito y Fintoc. ASWO, Fintoc y la IA son simulados.
 - Distancias y modalidad de cada ferretería en `cotizacion/domain/ubicaciones-santiago.ts`. El mapa y la elección manual de proveedores se quitaron: ahora elige el agente.
 - Guardia de permisos del agente: lista cerrada de acciones, los pedidos peligrosos se rechazan sin llamar a la IA (`agente/domain/guardia.ts`).
 - Si la persona pide agregar materiales, quedan en su lista sin elegirlos uno por uno.
 - Backend de ASWO: avance de la entrega, aviso de pago y recepción en `partner/v1`, ya en `develop` (`c697f71`).
 
-**Pruebas:** al cerrar el flujo completo (`4bd7343`), core 12 y API 61 en verde. Correr `pnpm test` de nuevo sobre el último commit antes de seguir.
+**Pruebas:** `pnpm test` en verde, con core 20 y API 96.
 
 ## Lo pendiente
 
 - **Lectura de especificaciones:** grupos chicos de partidas, 8 a la vez, sin razonamiento del modelo. La IA indica la línea y el código copia la cita. Lo que falla se repite una vez y, si no, la partida queda con su título y una alerta. Falta medirla con la IA real en documentos largos (`probar:ia` muestra los tiempos).
 - **Pago y entrega con ASWO real:** solo se probaron contra un ASWO simulado.
+- **Fintoc real:** falta un pago con la clave de prueba, desde obras.aswo.cl.
 - **Herramientas con la IA real:** el ciclo se probó con una IA simulada, no con OpenCode. Probarlo en obras.aswo.cl.
 - **IA real:** las respuestas nuevas del agente (`panel`, `pedido`, `nombre`) no se probaron con OpenCode, porque el `.env` local no tiene clave. Probarlo en obras.aswo.cl.
 - **Revisión visual:** la interfaz nueva no se revisó en un navegador. Hacer un recorrido en obras.aswo.cl después del despliegue.

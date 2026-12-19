@@ -48,7 +48,7 @@ import {
 import { cambiarParametro, leerPlanos, lineasDesdePlanos, vistaPlanos, type PlanosGuardados } from '../domain/planos.ts';
 
 /** Al mejorar la lectura se sube la versión, para no reutilizar resultados de la anterior. */
-const claveCache = (sha256: string) => `v2:${sha256}`;
+const claveCache = (sha256: string) => `v3:${sha256}`;
 
 /** Turno de la conversación, con lo necesario para mostrarlo. */
 export interface TurnoGuardado extends Turno {
@@ -327,6 +327,7 @@ export class Obras {
       ficha: obra.ficha,
       avance: evaluar(obra.ficha),
       lista: obra.lista,
+      planos: planosBreve(obra),
       turnos: [...obra.turnos, pregunta],
     };
     const { respuesta: r, pasos } = await this.#agente
@@ -679,6 +680,18 @@ function pedidoDe(o: Obra): Pedido {
   return { ...p, comuna: p.comuna ?? (('valor' in leida && comunaEn(String(leida.valor))) || null) };
 }
 
+/** Para el agente: cuánto se midió y con qué partida de la especificación coincide. */
+function planosBreve(o: Obra): object | null {
+  const v = vistaPlanos(o.planos, o.lista, o.ficha);
+  return (
+    v && {
+      medidas: v.partidas.map(({ codigo, nombre, cantidad, unidad }) => ({ codigo, nombre, cantidad, unidad })),
+      coinciden: v.cruces.map(({ partida, plano, enFicha, estado }) => ({ partida, plano, enFicha, estado })),
+      materialesEnLista: v.enLista,
+    }
+  );
+}
+
 const conNombre = (o: Obra, nombre: string): Obra => ({
   ...o,
   nombre,
@@ -726,6 +739,6 @@ const vista = (o: Obra): VistaObra => {
     pedido: pedidoDe(o),
     lecturaProgreso: o.lecturaProgreso ?? null,
     analisis: o.analisis ?? null,
-    planos: vistaPlanos(o.planos, o.lista),
+    planos: vistaPlanos(o.planos, o.lista, o.ficha),
   };
 };

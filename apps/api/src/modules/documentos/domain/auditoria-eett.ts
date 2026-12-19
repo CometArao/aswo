@@ -69,6 +69,7 @@ export function partidaDesdeChunk(c: PartidaChunk): PartidaEett {
     capituloTitulo: c.capituloTitulo,
     codigo: c.codigo,
     titulo: c.titulo,
+    grupo: c.grupo,
     paginaInicio: c.paginaInicio,
     paginaFin: c.paginaFin,
     usoVision: c.usoVision,

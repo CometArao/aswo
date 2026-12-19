@@ -8,8 +8,9 @@ import {
   type LecturaPlanos,
   type Valores,
 } from '@aswo/core';
-import type { LineaLista, MaterialPlano, ParametroPlano, VistaPlanos } from '@aswo/contracts';
+import type { Ficha, LineaLista, MaterialPlano, ParametroPlano, VistaPlanos } from '@aswo/contracts';
 import { ErrorNegocio } from '../../../shared/error-negocio.ts';
+import { cruzar } from './cruce.ts';
 
 /** Lo que se guarda de los planos de una obra. Los archivos no se guardan: solo lo medido. */
 export interface PlanosGuardados extends LecturaPlanos {
@@ -65,7 +66,7 @@ export function lineasDesdePlanos(p: PlanosGuardados): LineaLista[] {
   }));
 }
 
-export function vistaPlanos(p: PlanosGuardados | null | undefined, lista: LineaLista[]): VistaPlanos | null {
+export function vistaPlanos(p: PlanosGuardados | null | undefined, lista: LineaLista[], ficha: Ficha): VistaPlanos | null {
   if (!p) return null;
   const v = valores(p);
   const completos = completarValores(v);
@@ -94,6 +95,7 @@ export function vistaPlanos(p: PlanosGuardados | null | undefined, lista: LineaL
     partidas,
     materiales: totalMateriales(partidas),
     margen: MARGEN_PLANOS,
+    cruces: cruzar(ficha, partidas),
     enLista,
   };
 }

@@ -1,6 +1,6 @@
 import type { Compra, Destinatario, Pago, Recepcion } from '@aswo/contracts';
 import type { Db } from '../../../shared/db.ts';
-import type { CotizacionGuardada, CotizacionVigilada, RepositorioCotizaciones } from '../application/cotizaciones.ts';
+import type { Cobro, CotizacionGuardada, CotizacionVigilada, RepositorioCotizaciones } from '../application/cotizaciones.ts';
 
 type Fila = Omit<CotizacionGuardada, 'creada'> & { creada: Date };
 
@@ -9,7 +9,7 @@ const COLUMNAS = `c.id, empresa_id as "empresaId", obra_id as "obraId", c.nombre
   case when k.id is not null then
     jsonb_build_object('id', k.id, 'oferta', k.oferta, 'items', k.items, 'aprobadaPor', k.aprobada_por, 'fecha', k.fecha,
       'enviada', k.enviada, 'pagos', k.pagos, 'recibida', k.recibida)
-  end as compra`;
+  end as compra, k.cobro`;
 const DESDE = 'from cotizaciones c left join compras k on k.cotizacion_id = c.id and k.anulada is null';
 const aCotizacion = (f: Fila): CotizacionGuardada => ({ ...f, creada: f.creada.toISOString() });
 
@@ -106,6 +106,27 @@ export class CotizacionesSql implements RepositorioCotizaciones {
       [JSON.stringify([pago]), compra, JSON.stringify([{ tipo: pago.tipo }])],
     );
     return filas.length > 0;
+  }
+
+  async pagoAvisado(compra: string, tipo: Pago['tipo']): Promise<void> {
+    await this.#db.sql(
+      `update compras set pagos = (
+         select jsonb_agg(case when p->>'tipo' = $2 then p || '{"avisado":true}' else p end) from jsonb_array_elements(pagos) p
+       ) where id = $1 and pagos <> '[]'`,
+      [compra, tipo],
+    );
+  }
+
+  async abrirCobro(compra: string, cobro: Cobro): Promise<boolean> {
+    const filas = await this.#db.sql(
+      'update compras set cobro = $1 where id = $2 and anulada is null and cobro is null returning id',
+      [JSON.stringify(cobro), compra],
+    );
+    return filas.length > 0;
+  }
+
+  async cerrarCobro(compra: string, id: string): Promise<void> {
+    await this.#db.sql("update compras set cobro = null where id = $1 and cobro->>'id' = $2", [compra, id]);
   }
 
   async recibir(compra: string, r: Recepcion): Promise<void> {

@@ -123,6 +123,37 @@ function codigosUnicos(partidas: PartidaChunk[]): Map<number, string> {
   );
 }
 
+/**
+ * En un documento corto la IA lee todo de una vez y nombra las partidas ella misma: puede repetir el
+ * índice, tomar un capítulo por partida o saltarse una. Manda la lista que reconoció el código, en el
+ * orden del documento; de la IA salen los datos y lo que no trae número.
+ */
+function conPartidasDelDocumento(lectura: LecturaIA, seg: DocumentoSegmentado): LecturaIA {
+  type Partida = LecturaIA['partidas'][number];
+  const limpio = (c: string) => c.trim().replace(/(\.0+)?[.)–\s-]*$/, '');
+  const deLaIA = new Map<string, Partida[]>();
+  for (const p of lectura.partidas) deLaIA.set(limpio(p.codigo), [...(deLaIA.get(limpio(p.codigo)) ?? []), p]);
+
+  const titulos = new Set(seg.encabezados.map((p) => p.codigo));
+  const codigos = codigosUnicos(seg.partidas);
+  const propias = seg.partidas.map(({ orden, codigo, titulo }): Partida => {
+    const leidas = deLaIA.get(codigo) ?? [];
+    const repetidas = seg.partidas.filter((p) => p.codigo === codigo);
+    // Un código repetido en el documento son partidas distintas; repetido solo por la IA, es la misma.
+    const suyas = repetidas.length > 1 ? leidas.slice(repetidas.findIndex((p) => p.orden === orden)).slice(0, 1) : leidas;
+    const datos = new Map(suyas.flatMap((p) => p.datos).map((d) => [`${d.campo}|${d.valor}|${d.unidad}`, d]));
+    return {
+      codigo: codigos.get(orden)!,
+      nombre: suyas.at(-1)?.nombre ?? titulo,
+      tipo: suyas.at(-1)?.tipo ?? 'definida',
+      datos: [...datos.values()],
+    };
+  });
+  const agrupa = (codigo: string) => codigo && [...deLaIA.keys()].some((c) => c.startsWith(`${codigo}.`));
+  const otras = [...deLaIA].flatMap(([codigo, ps]) => (titulos.has(codigo) || agrupa(codigo) ? [] : ps));
+  return { ...lectura, partidas: [...propias, ...otras] };
+}
+
 /** Cambia el número de línea por la página y la cita copiada. Sin respaldo, el dato no entra. */
 const conCita = <D extends DatoCorto>(lineas: Linea[], datos: D[]) =>
   datos.flatMap(({ linea, ...d }) => {
@@ -186,7 +217,7 @@ export class Agente {
         bloquesTotales: 1,
         bloquesProcesados: 0,
       });
-      lectura = await this.leer(sesion, paginas);
+      lectura = conPartidasDelDocumento(await this.leer(sesion, paginas), seg);
     } else {
       ({ lectura, sinLeer } = await this.#leerPorPartidas(sesion, paginas, visualesSet.size, seg, opciones.alAvanzar));
     }
@@ -214,7 +245,7 @@ export class Agente {
         descripcion: `De «${p.titulo}» solo se tomó el título. Lee el documento de nuevo o revisa la página.`,
         cita: null,
       })),
-      ...auditarChunks(seg.partidas),
+      ...auditarChunks(seg.encabezados),
     ];
 
     // Enriquecemos las partidas segmentadas con los materiales/normas extraídos por la IA cuando coinciden.
@@ -256,10 +287,13 @@ export class Agente {
       paginasTotales: paginas.length,
       paginasEscaneadas: (opciones.paginasEscaneadas ?? []).length,
       paginasVisuales: visualesSet.size,
-      capitulos: Math.max(1, seg.bloques.length),
+      capitulos: Math.max(1, new Set(seg.partidas.map((p) => p.capituloCodigo)).size),
       resumen,
       partidas: partidasEett,
       alertas,
+      secciones: seg.encabezados
+        .filter((p) => !seg.partidas.includes(p))
+        .map(({ codigo, titulo, paginaInicio }) => ({ codigo, titulo, pagina: paginaInicio })),
       sinLeer: sinLeer.map((p) => p.codigo),
     };
 
@@ -432,6 +466,8 @@ export class Agente {
       avance: Avance;
       lista: LineaLista[];
       pedido: Pedido;
+      /** Lo medido en los planos, si los hay. */
+      planos?: object | null;
       compra: object | null;
       turnos: Turno[];
     },
@@ -452,6 +488,7 @@ export class Agente {
       `<pendientes>\n${JSON.stringify(avanceBreve(obra.avance))}\n</pendientes>`,
       `<lista>\n${JSON.stringify(obra.lista.map(({ nombre, cantidad, unidad }) => ({ nombre, cantidad, unidad })))}\n</lista>`,
       `<pedido>\n${JSON.stringify(obra.pedido)}\n</pedido>`,
+      ...(obra.planos ? [`<planos>\n${JSON.stringify(obra.planos)}\n</planos>`] : []),
       `<compra>\n${obra.compra ? JSON.stringify(obra.compra) : 'Todavía no se ha cotizado.'}\n</compra>`,
       `<nombre>${obra.nombre ?? 'Sin nombre'}</nombre>`,
       `<hoy>${hoy}</hoy>`,
@@ -460,7 +497,7 @@ export class Agente {
     const iniciales: Turno[] = [{ rol: 'persona', texto: contexto }, ...obra.turnos.slice(-MEMORIA)];
     const resultados: string[] = [];
     const pasos: PasoAgente[] = [];
-    const revisar = (r: RespuestaIA) => revisarRespuesta(r, { ...obra, hoy, mensajesPersona, resultados });
+    const revisar = (r: RespuestaIA) => revisarRespuesta(r, { ...obra, hoy, mensajesPersona, resultados: [JSON.stringify(obra.planos ?? ''), ...resultados] });
     const responder = async (turnos: Turno[]) => ({
       respuesta: await pedirJson(
         this.#ia,

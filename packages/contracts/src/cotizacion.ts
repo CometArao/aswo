@@ -289,6 +289,8 @@ export interface Pago {
   fecha: string;
   /** El proveedor ya recibió el comprobante por ASWO. */
   avisado: boolean;
+  /** Sin medio = transferencia o crédito. Con Fintoc solo se paga en modo de prueba. */
+  medio?: 'fintoc_prueba';
 }
 
 export interface Recepcion {
@@ -320,6 +322,10 @@ export interface EstadoOrden {
   banco: Array<{ nombre: string; valor: string }>;
   /** Avances que informa el proveedor. null = ASWO no los entrega. */
   entrega: Array<{ nombre: string; fecha: string; nota: string | null }> | null;
+  /** Pago con Fintoc: se puede, o hay uno abierto sin terminar. Ausente = no está configurado. */
+  enLinea?: 'disponible' | 'abierto';
+  /** Los pagos ya registrados, con el que se acaba de confirmar en línea. */
+  pagos?: Pago[];
 }
 
 /**

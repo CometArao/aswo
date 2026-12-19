@@ -46,6 +46,30 @@ test('lo administrativo no se lee y un capítulo sin título no hereda el anteri
   );
 });
 
+test('los capítulos, las frases numeradas y las medidas no son partidas', () => {
+  const cuerpo = 'Se ejecutará según planos, con materiales nuevos y mano de obra calificada, incluyendo aseo final.';
+  const { encabezados, partidas } = segmentarDocumento([
+    [
+      '1.0 Obras previas',
+      '1.1.- Excavaciones: Se ejecutarán a mano.',
+      cuerpo,
+      '1.2 Se deberá mantener limpio el terreno',
+      '2.40 x 1.20 m es el formato de la plancha',
+      '2.0 TECHUMBRE',
+      '2.1) Cubierta de zinc',
+      cuerpo,
+      '3. PLAZOS',
+      '3.1 Multas por atraso',
+      cuerpo,
+    ].join('\n'),
+  ]);
+  assert.deepEqual(partidas.map((p) => [p.codigo, p.titulo, p.capituloTitulo]), [
+    ['1.1', 'Excavaciones', 'Obras previas'],
+    ['2.1', 'Cubierta de zinc', 'TECHUMBRE'],
+  ]);
+  assert.deepEqual(encabezados.map((p) => p.codigo), ['1', '1.1', '2', '2.1', '3', '3.1']);
+});
+
 test('selecciona solo las páginas más relevantes para el chat en documentos de 80+ páginas', () => {
   const paginas = Array.from({ length: 83 }, (_, i) =>
     i === 32

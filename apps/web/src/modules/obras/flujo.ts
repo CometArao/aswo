@@ -38,7 +38,7 @@ export const useOrden = (c: SolicitudVista | undefined, activa = true) =>
     queryKey: ['estado-orden', c?.compra?.id],
     queryFn: () => api.estadoOrden(c!.id),
     enabled: activa && Boolean(c?.compra?.enviada),
-    refetchInterval: 60_000,
+    refetchInterval: (q) => (q.state.data?.enLinea === 'abierto' ? 5_000 : 60_000),
   });
 
 /** La compra partió (o siguió) con un documento: la especificación pasa a ser la primera etapa. */
@@ -65,7 +65,7 @@ function pasoCompra(c: SolicitudVista, o: EstadoOrden | undefined): Omit<Paso, '
   if (compra!.recibida) return { texto: `Compra terminada: recibiste el pedido de ${quien}.`, boton: 'Ver el resumen' };
   const ultimo = o.entrega?.at(-1);
   if (ultimo && o.factura) return { texto: `${quien} informó: ${ultimo.nombre.toLowerCase()}. Confirma cuando te llegue.`, boton: 'Seguir la entrega' };
-  if (compra!.pagos.length || o.pagado) return { texto: 'El pago está registrado. Ahora sigo la entrega.', boton: 'Seguir la entrega' };
+  if ((o.pagos ?? compra!.pagos).length || o.pagado) return { texto: 'El pago está registrado. Ahora sigo la entrega.', boton: 'Seguir la entrega' };
   if (o.estado === 'aceptada') return { texto: `${quien} aceptó la orden. Falta su factura para pagar.`, boton: 'Ver la compra' };
   return { texto: `La orden de compra está con ${quien}. Falta que la acepte.`, boton: 'Ver la compra' };
 }
@@ -156,7 +156,7 @@ export function useFlujo(obra: VistaObra) {
       especificacion: obra.avance.listaPara !== null,
       pedido: envio.length > 0,
       ofertas: Boolean(compra),
-      compra: Boolean(compra?.recibida && (compra.pagos.length || orden?.pagado)),
+      compra: Boolean(compra?.recibida && ((orden?.pagos ?? compra.pagos).length || orden?.pagado)),
     } satisfies Record<Panel, boolean>,
   };
 }
