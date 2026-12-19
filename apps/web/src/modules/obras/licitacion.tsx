@@ -424,7 +424,7 @@ export function DesdeLicitacion({
   return (
     <Marco
       titulo="¿Qué licitación vas a ofertar?"
-      texto="Pega el código o el enlace de Mercado Público. Traigo la ficha y sus ítems directo del portal, sin IA."
+      texto="Pega el código o el enlace de la licitación en Mercado Público."
       volver={volver}
       lado={
         <ol className="space-y-3 text-sm">
