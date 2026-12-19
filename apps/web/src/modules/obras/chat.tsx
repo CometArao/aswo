@@ -1,11 +1,10 @@
-import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useIsMutating, useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   BellRing,
   Calculator,
   Check,
   ChevronDown,
   ChevronRight,
-  Circle,
   Eye,
   FileText,
   LoaderCircle,
@@ -25,6 +24,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   CAMPOS_OBRA,
   CAMPOS_PARTIDA,
+  faltaEnPedido,
   FORMAS_PAGO,
   type AgenteEnCurso,
   type CambioHecho,
@@ -49,6 +49,7 @@ import { deProducto } from '../cotizaciones/lista';
 import { cuando } from '../cotizaciones/solicitud';
 import { listaPegada } from './carga';
 import { conEspecificacion, type Lugar, type Paso } from './flujo';
+import { clavePedir } from './pedido';
 import { pasosEjecutados, pasosEnCurso, type IconoPaso } from './pensamiento';
 import { Descartados, useSugeridos } from './sugeridos';
 import { useCambiarObra, useLista, usePedido } from './usar-obra';
@@ -70,6 +71,7 @@ const DE_PERSONA: Mensaje = {
   anotado: null,
   panel: null,
   hito: null,
+  accion: null,
   avisado: null,
   pasos: [],
 };
@@ -91,14 +93,8 @@ const ICONOS_PASO: Record<IconoPaso, typeof Sparkles> = {
   validar: ShieldCheck,
 };
 
-const PUNTO = {
-  hecho: 'bg-emerald-600 text-white',
-  ahora: 'bg-marca text-white',
-  despues: 'border border-borde bg-white text-tenue',
-};
-
 /** La línea de pensamiento: lo que el agente va haciendo de verdad mientras prepara la respuesta. */
-function LineaPensamiento({ obra }: { obra: VistaObra }) {
+function LineaPensamiento({ obra, mensaje }: { obra: VistaObra; mensaje: string }) {
   const { data } = useQuery({
     queryKey: ['pasos', obra.id],
     queryFn: () => api.pasos(obra.id),
@@ -115,8 +111,8 @@ function LineaPensamiento({ obra }: { obra: VistaObra }) {
   const [ultimo, setUltimo] = useState<AgenteEnCurso | null>(null);
   const enCurso = data?.enCurso ?? null;
   if (enCurso && enCurso !== ultimo) setUltimo(enCurso);
-  const pasos = pasosEnCurso(obra, enCurso ?? ultimo);
-  const ahora = pasos.find((p) => p.estado === 'ahora');
+  const pasos = pasosEnCurso(obra, mensaje, enCurso ?? ultimo);
+  const ahora = pasos.at(-1);
   return (
     <li className="anim-burbuja mr-4 rounded-2xl rounded-bl-sm border border-borde bg-white p-3.5 text-sm shadow-xs sm:mr-6">
       <div className="mb-3 flex items-center gap-2.5">
@@ -135,22 +131,22 @@ function LineaPensamiento({ obra }: { obra: VistaObra }) {
             {i < pasos.length - 1 ? (
               <span
                 aria-hidden
-                className={`absolute top-6 bottom-0 left-[9px] w-px ${p.estado === 'hecho' ? 'bg-emerald-300' : 'bg-borde'}`}
+                className={`absolute top-6 bottom-0 left-[9px] w-px bg-emerald-300`}
               />
             ) : null}
             <span
-              className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full transition-colors ${PUNTO[p.estado]}`}
+              className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full transition-colors ${
+                p.hecho ? 'bg-emerald-600 text-white' : 'bg-marca text-white'
+              }`}
             >
-              {p.estado === 'hecho' ? (
+              {p.hecho ? (
                 <Check size={12} className="anim-escala" aria-label="Listo" />
-              ) : p.estado === 'ahora' ? (
-                <LoaderCircle size={12} className="animate-spin" aria-hidden />
               ) : (
-                <Circle size={6} aria-hidden />
+                <LoaderCircle size={12} className="animate-spin" aria-hidden />
               )}
             </span>
-            <div className={`min-w-0 flex-1 break-words ${p.estado === 'despues' ? 'opacity-60' : ''}`}>
-              <p className={p.estado === 'ahora' ? 'font-semibold text-marca' : 'text-texto'}>{p.titulo}</p>
+            <div className="min-w-0 flex-1 break-words">
+              <p className={p.hecho ? 'text-texto' : 'font-semibold text-marca'}>{p.titulo}</p>
               <p className="text-xs text-tenue">{p.detalle}</p>
             </div>
           </li>
@@ -812,15 +808,17 @@ function LoQueSigue({
   mostrar: (panel: Panel, recomendar?: boolean) => void;
 }) {
   const { cambiar, error } = usePedido(obra.id);
+  const pidiendo = useIsMutating({ mutationKey: clavePedir(obra.id) }) > 0;
   const recomendar = Boolean(paso.recomendar);
   // Al lado ya está lo que toca: un botón para ir allá no haría nada.
   const aqui = paso.panel === lugar.panel && recomendar === lugar.recomendar;
   const { pedido: p } = obra;
-  const texto =
-    aqui && recomendar
+  const texto = pidiendo
+    ? 'Estoy enviando tu pedido a los proveedores. No cierres esta página.'
+    : aqui && recomendar
       ? `Aquí está mi recomendación para ${p.comuna}, ${p.fecha ? `para el ${dia(p.fecha)}` : 'lo antes posible'} y ${
           p.pago === 'credito' ? 'a crédito' : 'al contado'
-        }. Revisa a quién se lo pido y, si te parece, aprieta «Sí, empezar».`
+        }. Revisa a quién se lo pido y, si te parece, dime «empieza».`
       : paso.texto;
   const habla = useHabla(texto);
   const otras = [
@@ -851,9 +849,14 @@ function LoQueSigue({
         </div>
       ) : null}
       <Aviso error={error} />
-      <div className="flex flex-wrap gap-2 empty:hidden">
+      <div className={pidiendo ? 'hidden' : 'flex flex-wrap gap-2 empty:hidden'}>
+        {aqui && recomendar ? <Boton onClick={() => preguntar('Sí, empieza')}>Sí, empezar</Boton> : null}
         {/* En celular el panel está en otra pestaña: ahí el botón siempre sirve. */}
-        <Boton className={aqui ? 'md:hidden' : ''} onClick={() => mostrar(paso.panel, recomendar)}>
+        <Boton
+          estilo={aqui && recomendar ? 'borde' : 'principal'}
+          className={aqui ? 'md:hidden' : ''}
+          onClick={() => mostrar(paso.panel, recomendar)}
+        >
           {paso.boton}
         </Boton>
         {obra.lista.length && (lugar.panel === 'materiales' || paso.panel === 'materiales') ? (
@@ -880,6 +883,7 @@ export function Chat({
   lugar,
   visible,
   mostrar,
+  empezar,
   cargar,
 }: {
   obra: VistaObra;
@@ -888,6 +892,8 @@ export function Chat({
   /** En celular se ve la conversación o los resultados. */
   visible: boolean;
   mostrar: (panel: Panel, recomendar?: boolean) => void;
+  /** Envía lo que muestra la recomendación: solo cuando la persona lo ordena. */
+  empezar: () => void;
   cargar: (carga: Carga | null) => void;
 }) {
   const cache = useQueryClient();
@@ -896,12 +902,15 @@ export function Chat({
   const mutationKey = claveConversar(obra.id);
   const conversar = useMutation({
     mutationKey,
-    mutationFn: (mensaje: string) => api.conversar(obra.id, mensaje),
+    mutationFn: (mensaje: string) => api.conversar(obra.id, mensaje, lugar.recomendar),
     onSuccess: (nueva) => {
       cache.setQueryData(['obra', obra.id], nueva);
       void cache.invalidateQueries({ queryKey: ['obras'] });
-      const { panel } = nueva.mensajes.at(-1)!;
-      if (panel) mostrar(panel);
+      const { panel, accion } = nueva.mensajes.at(-1)!;
+      if (accion === 'empezar') return empezar();
+      // Con el pedido completo se ve la recomendación: volver al formulario sería retroceder.
+      const completo = !faltaEnPedido(nueva.pedido).length && (nueva.lista.length > 0 || lugar.recomendar);
+      if (panel) mostrar(panel, panel === 'pedido' && completo);
     },
   });
   const subir = useCambiarObra(obra.id, (archivo: File) => api.subirDocumento(obra.id, archivo));
@@ -1011,7 +1020,7 @@ export function Chat({
         {enviando ? (
           <>
             <Burbuja m={{ ...DE_PERSONA, texto: enviando }} obra={obra} mostrar={mostrar} />
-            <LineaPensamiento obra={obra} />
+            <LineaPensamiento obra={obra} mensaje={enviando} />
           </>
         ) : paso ? (
           <LoQueSigue obra={obra} paso={paso} lugar={lugar} callada={diciendo} preguntar={(m) => conversar.mutate(m)} mostrar={mostrar} />

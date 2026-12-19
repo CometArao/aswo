@@ -123,7 +123,14 @@ export interface Propuesta {
   comentario: string | null;
 }
 
-export const MensajePersona = z.object({ mensaje: z.string().trim().min(1).max(2000) });
+export const MensajePersona = z.object({
+  mensaje: z.string().trim().min(1).max(2000),
+  /** Tiene a la vista a quién se le va a pedir: «empieza» es la aprobación. */
+  viendoRecomendacion: z.boolean().default(false),
+});
+
+/** Lo que hace la pantalla con un «empieza»: enviar lo que la persona ya vio, o mostrárselo antes. */
+export type AccionPedido = 'empezar' | 'recomendar';
 
 export const Decision = z.discriminatedUnion('decision', [
   z.object({ decision: z.literal('aceptar') }),

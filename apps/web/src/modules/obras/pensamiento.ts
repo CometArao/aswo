@@ -56,43 +56,51 @@ const CONSULTANDO: Record<NombreHerramienta, string> = {
 export interface PasoEnCurso {
   titulo: string;
   detalle: string;
-  estado: 'hecho' | 'ahora' | 'despues';
+  hecho: boolean;
 }
 
-/** La línea de pensamiento mientras responde. Un paso se marca solo cuando el servidor avisa que terminó. */
-export function pasosEnCurso(obra: VistaObra, e: AgenteEnCurso | null): PasoEnCurso[] {
+/** Qué está resolviendo, según lo que pidió la persona. */
+function resolviendo(mensaje: string): Pick<PasoEnCurso, 'titulo' | 'detalle'> {
+  const t = mensaje.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  if (/\b(quita|saca|elimina|cambia|reemplaza|agrega|anade|suma|resta|deja)\w*/.test(t)) {
+    return { titulo: 'Viendo qué cambiar en tu lista', detalle: 'Solo toco lo que pediste' };
+  }
+  if (/\b(recomienda|recomiendas|necesito|construir|hacer|falta|materiales)\b/.test(t)) {
+    return { titulo: 'Eligiendo los materiales', detalle: 'Reviso qué usa este trabajo y qué ya tienes' };
+  }
+  if (/\b(comuna|despacho|retiro|fecha|para el|contado|credito|direccion)\b/.test(t)) {
+    return { titulo: 'Anotando los datos de tu pedido', detalle: 'Y viendo si falta alguno' };
+  }
+  return { titulo: 'Preparando la respuesta', detalle: 'Reviso que tenga respaldo en tu compra' };
+}
+
+/**
+ * La línea de pensamiento mientras responde: lo que terminó y lo que hace ahora. No anuncia pasos
+ * futuros, porque el agente decide el siguiente recién cuando ve el resultado de este.
+ */
+export function pasosEnCurso(obra: VistaObra, mensaje: string, e: AgenteEnCurso | null): PasoEnCurso[] {
   const revisa = [
     obra.lista.length ? `${plural(obra.lista.length, 'material', 'materiales')} en tu lista` : '',
     obra.paginas ? 'tu especificación' : '',
-    'tu pedido',
+    obra.pedido.comuna ? `entrega en ${obra.pedido.comuna}` : '',
   ].filter(Boolean);
-  const leer = { titulo: 'Leer tu mensaje y tu compra', detalle: revisa.join(' · ') };
-  const redactar = { titulo: 'Preparar la respuesta', detalle: 'Reviso que todo lo que diga tenga respaldo' };
-  if (!e) return [{ ...leer, estado: 'ahora' }, { ...redactar, estado: 'despues' }];
-  const hechos: PasoEnCurso[] = [leer, ...e.pasos].map(({ titulo, detalle }) => ({ titulo, detalle, estado: 'hecho' }));
+  const leer = { titulo: 'Leí tu mensaje', detalle: revisa.length ? `Con ${revisa.join(' · ')}` : 'Compra nueva, sin materiales aún' };
+  if (!e) return [{ ...leer, titulo: 'Leyendo tu mensaje', hecho: false }];
+  const hechos = [leer, ...e.pasos].map(({ titulo, detalle }) => ({ titulo, detalle, hecho: true }));
   if (e.ahora === 'productos') {
     return [
       ...hechos,
-      { ...redactar, estado: 'hecho' },
-      { titulo: 'Buscando los productos para ti', detalle: 'Con precio y foto del catálogo', estado: 'ahora' },
+      { titulo: 'Preparé la respuesta', detalle: 'Falta ponerle productos', hecho: true },
+      { titulo: 'Buscando los productos para ti', detalle: 'Con precio y foto del catálogo', hecho: false },
     ];
   }
   if (e.ahora === 'piensa') {
-    return [
-      ...hechos,
-      {
-        titulo: e.pasos.length ? 'Decidiendo qué sigue' : 'Pensando qué necesitas',
-        detalle: e.pasos.length ? 'Veo si falta consultar algo más' : 'Elijo qué consultar para responderte',
-        estado: 'ahora',
-      },
-      { ...redactar, estado: 'despues' },
-    ];
+    const ahora = e.pasos.length
+      ? { titulo: 'Preparando la respuesta', detalle: 'Con lo que encontré' }
+      : resolviendo(mensaje);
+    return [...hechos, { ...ahora, hecho: false }];
   }
-  return [
-    ...hechos,
-    { titulo: CONSULTANDO[e.ahora], detalle: e.consulta ?? 'Con los datos de tu compra', estado: 'ahora' },
-    { ...redactar, estado: 'despues' },
-  ];
+  return [...hechos, { titulo: CONSULTANDO[e.ahora], detalle: e.consulta ?? 'Con los datos de tu compra', hecho: false }];
 }
 
 /** Construye los pasos realmente ejecutados a partir de lo que devolvió el agente en un turno. */

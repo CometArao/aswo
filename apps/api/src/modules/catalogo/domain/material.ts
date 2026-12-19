@@ -27,8 +27,8 @@ export function soloMaterial(busqueda: string, productos: Producto[]): Producto[
     const propio = corte > 0 ? nombre.slice(0, corte) : nombre;
     if (calza(propio[0], material)) grupos[0].push(p);
     else if (!pideAccesorio && ACCESORIO.test(propio[0] ?? '')) continue;
-    // "WC con sello" no es un sello.
-    else if (corte > 0 && nombre.slice(corte).some((x) => calza(x, material))) continue;
+    // Parte con otra cosa y lo nombra después: "WC con sello" no es un sello.
+    else if (resto.some((c) => calza(propio[0], c)) && nombre.some((x) => calza(x, material))) continue;
     else if (resto.some((c) => calza(propio[0], c))) grupos[1].push(p);
     else if (propio.some((x) => buscadas(material).includes(x))) grupos[2].push(p);
   }

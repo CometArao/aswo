@@ -49,6 +49,8 @@ export function consultas(texto: string): string[] {
   return todas.map((p, i) => {
     // Como primera palabra es el artefacto; después, algo para usarlo: "pastilla inodoro".
     if (i === 0 && /^(inodoro|excusado|escusado)s?$/.test(p)) return unaDe('wc', 'sanitario');
+    // La cinta para las uniones del yeso cartón se vende como cinta de fibra o de juntas.
+    if (i === 1 && /^cinta/.test(todas[0]!) && /^(malla|union|uniones)$/.test(p)) return unaDe('malla', 'junta', 'fibra');
     if (i > 0 && /^(inodoro|excusado|escusado)s?$/.test(p)) return unaDe('inodoro', 'wc', 'sanitario');
     // La grifería casi nunca se vende con ese nombre: es un monomando, una llave o un monoblock.
     if (i === 0 && todas.some((x) => ARTEFACTO.test(x)) && /^(griferia|llave)s?$/.test(p)) {

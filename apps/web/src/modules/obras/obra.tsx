@@ -1,6 +1,6 @@
 import { useIsMutating } from '@tanstack/react-query';
 import { ArrowLeft, Check, ChevronRight, FileText } from 'lucide-react';
-import { Fragment, useState } from 'react';
+import { Fragment, useCallback, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { PANELES, ultimoEnvio, type Carga, type Panel, type VistaObra } from '@aswo/contracts';
 import { Mascota } from '../../ui/mascota';
@@ -80,6 +80,9 @@ function Mesa({ obra }: { obra: VistaObra }) {
   const [vista, setVista] = useState<'chat' | 'resultados'>('chat');
   // undefined = ventana cerrada; null = abierta sin nada leído.
   const [carga, setCarga] = useState<Carga | null | undefined>(() => porRevisar.get(obra.id));
+  // La persona escribió «empieza»: el panel del pedido lo envía una vez.
+  const [empezarYa, setEmpezarYa] = useState(false);
+  const alEmpezar = useCallback(() => setEmpezarYa(false), []);
   const pensando = useIsMutating({ mutationKey: claveConversar(obra.id) }) > 0;
   const documento = conEspecificacion(obra);
   const pedido = PANELES.find((p) => p === consulta.get('ver'));
@@ -132,6 +135,10 @@ function Mesa({ obra }: { obra: VistaObra }) {
           visible={vista === 'chat'}
           // En tablet y PC cambia el panel del lado; en celular la persona decide cuándo dejar el chat.
           mostrar={(p, r) => (window.matchMedia('(min-width: 48rem)').matches ? ver(p, r) : abrir(p, r))}
+          empezar={() => {
+            abrir('pedido', true);
+            setEmpezarYa(true);
+          }}
           cargar={setCarga}
         />
       </section>
@@ -236,6 +243,8 @@ function Mesa({ obra }: { obra: VistaObra }) {
                 obra={obra}
                 recomendar={recomendar}
                 verRecomendacion={(r) => ver('pedido', r)}
+                empezarYa={empezarYa}
+                alEmpezar={alEmpezar}
                 verOfertas={() => ver('ofertas')}
               />
             ) : (

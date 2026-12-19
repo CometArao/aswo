@@ -16,7 +16,7 @@ import {
   Zap,
   type LucideIcon,
 } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   COMUNAS,
   comunaMasCercana,
@@ -446,18 +446,25 @@ function porPedir(obra: VistaObra, vista: VistaCotizaciones) {
   return { hay, ...(hay ? nuevos : { materiales: obra.lista, partidas: listas }) };
 }
 
+export const clavePedir = (obra: string) => ['pedir', obra];
+
 /** El agente recomienda las dos formas de pedir. "Empezar" es la aprobación: ahí salen ambas. */
 function Recomendado({
   obra,
   vista,
   volver,
   alEnviar,
+  empezarYa,
+  alEmpezar,
   verOfertas,
 }: {
   obra: VistaObra;
   vista: VistaCotizaciones;
   volver: () => void;
   alEnviar: () => void;
+  /** La persona escribió «empieza» con esto a la vista: es lo mismo que apretar el botón. */
+  empezarYa: boolean;
+  alEmpezar: () => void;
   verOfertas: () => void;
 }) {
   const cache = useQueryClient();
@@ -507,6 +514,7 @@ function Recomendado({
 
   const pendientes = (data?.planes ?? []).filter((x) => resultados[x.tipo]?.estado !== 'enviada');
   const empezar = useMutation({
+    mutationKey: clavePedir(obra.id),
     onMutate: alEnviar,
     // Van a la vez y por separado: si una falla, la otra sale igual.
     mutationFn: (planes: PlanEnvio[]) =>
@@ -526,6 +534,14 @@ function Recomendado({
       if (r.every((x) => x.estado === 'enviada')) verOfertas();
     },
   });
+
+  // Una orden vale una vez: se apaga antes de enviar, y también si no hay a quién pedirle.
+  useEffect(() => {
+    if (!empezarYa || !(data || error)) return;
+    alEmpezar();
+    if (data && pendientes.length && total && !empezar.isPending) empezar.mutate(pendientes);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [empezarYa, data, error]);
 
   const regresar = (
     <button
@@ -678,10 +694,14 @@ export function PanelPedido({
   obra,
   recomendar,
   verRecomendacion,
+  empezarYa,
+  alEmpezar,
   verOfertas,
 }: {
   obra: VistaObra;
   recomendar: boolean;
+  empezarYa: boolean;
+  alEmpezar: () => void;
   verRecomendacion: (ver: boolean) => void;
   verOfertas: () => void;
 }) {
@@ -690,6 +710,12 @@ export function PanelPedido({
   const [otra, setOtra] = useState(false);
   // Al enviar ya no queda nada por pedir, pero aquí se ve cómo salió cada solicitud.
   const [enviando, setEnviando] = useState(false);
+  const aLaVista =
+    recomendar && completa && !faltaEnPedido(obra.pedido).length && Boolean(vista && (otra || enviando || porPedir(obra, vista).hay));
+  // Si la recomendación no está a la vista, la orden se olvida: nunca sale sola más tarde.
+  useEffect(() => {
+    if (empezarYa && vista && !aLaVista) alEmpezar();
+  }, [empezarYa, vista, aLaVista, alEmpezar]);
   if (!vista) return error ? <Aviso error={error} /> : <Cargando />;
   if (!obra.lista.length && !vista.partidas.some((p) => !p.impedimento)) {
     return (
@@ -714,6 +740,8 @@ export function PanelPedido({
         vista={vista}
         volver={() => verRecomendacion(false)}
         alEnviar={() => setEnviando(true)}
+        empezarYa={empezarYa}
+        alEmpezar={alEmpezar}
         verOfertas={verOfertas}
       />
     );

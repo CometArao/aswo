@@ -15,9 +15,9 @@ after(() => db.cerrar());
 export const catalogo = new Catalogo(new CatalogoSql(db));
 
 /** Obras de una empresa nueva, esperando siempre a que termine la lectura. */
-export async function armar(ia: ModeloIA, leerPdf: (a: Uint8Array) => Promise<string[]>) {
+export async function armar(ia: ModeloIA, leerPdf: (a: Uint8Array) => Promise<string[]>, facturacion: Partial<Usuario['empresa']> = {}) {
   const id = randomUUID();
-  const empresa = { id: randomUUID(), nombre: 'Capo', rut: null, giro: null, direccion: null };
+  const empresa = { id: randomUUID(), nombre: 'Capo', rut: null, giro: null, direccion: null, ...facturacion };
   const quien: Usuario = { id, nombre: 'Ana', correo: `${id}@prueba.cl`, rol: 'dueno', empresa };
   await new CuentasSql(db).crearEmpresa(quien, 'sin-clave');
   const obras = new Obras(new ObrasSql(db), new Agente(ia), leerPdf, catalogo);
@@ -35,7 +35,8 @@ export async function armar(ia: ModeloIA, leerPdf: (a: Uint8Array) => Promise<st
       leida((await obras.subirDocumento(quien, obra, pdf)).id),
     leerDeNuevo: async (obra: string) => leida((await obras.leerDeNuevo(quien, obra)).id),
     ver: (obra: string) => obras.ver(quien, obra),
-    conversar: (obra: string, mensaje: string, compra?: object) => obras.conversar(quien, obra, mensaje, compra),
+    conversar: (obra: string, mensaje: string, compra?: object | null, viendo = false) =>
+      obras.conversar(quien, obra, mensaje, compra, {}, viendo),
     enCurso: (obra: string) => obras.pasosEnCurso(quien, obra),
     guardarPedido: (obra: string, p: CambioPedido) => obras.guardarPedido(quien, obra, p),
     responder: (obra: string, propuesta: string, d: Decision) => obras.responder(quien, obra, propuesta, d),

@@ -491,7 +491,8 @@ export class Agente {
       `<pendientes>\n${JSON.stringify(avanceBreve(obra.avance))}\n</pendientes>`,
       `<lista>\n${JSON.stringify(obra.lista.map(({ nombre, cantidad, unidad }, i) => ({ n: i + 1, nombre, cantidad, unidad })))}\n</lista>`,
       ...(obra.descartados?.length ? [`<no_considerar>\n${JSON.stringify(obra.descartados)}\n</no_considerar>`] : []),
-      `<pedido>\n${JSON.stringify(obra.pedido)}\n</pedido>`,
+      // La fecha es opcional: sin una, la pantalla ya dice «lo antes posible».
+      `<pedido>\n${JSON.stringify({ ...obra.pedido, fecha: obra.pedido.fecha ?? 'lo antes posible' })}\n</pedido>`,
       ...(obra.planos ? [`<planos>\n${JSON.stringify(obra.planos)}\n</planos>`] : []),
       `<compra>\n${obra.compra ? JSON.stringify(obra.compra) : 'Todavía no se ha cotizado.'}\n</compra>`,
       `<nombre>${obra.nombre ?? 'Sin nombre'}</nombre>`,

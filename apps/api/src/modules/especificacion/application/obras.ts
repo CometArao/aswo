@@ -1,10 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import {
   comunaEn,
+  empresaCompleta,
+  faltaEnPedido,
   mismoMaterial,
   lineaDeProducto,
   MAX_MATERIALES,
   PEDIDO_VACIO,
+  type AccionPedido,
   type AnalisisEett,
   type AprobarCubicacion,
   type CambioHecho,
@@ -50,6 +53,7 @@ import {
   fichaVacia,
   sumarPartida,
 } from '../domain/ficha.ts';
+import { pideEmpezar } from '../domain/empezar.ts';
 import { cambiarLista, claveDe, type CambioPedidoLista } from '../domain/cambios-lista.ts';
 import { cambiarParametro, leerPlanos, lineasDesdePlanos, vistaPlanos, type PlanosGuardados } from '../domain/planos.ts';
 
@@ -65,6 +69,7 @@ export interface TurnoGuardado extends Turno {
   panel?: Panel;
   /** Material que la persona descartó, o que quiso de vuelta. */
   descarte?: Descarte;
+  accion?: AccionPedido;
   propuestaId?: string | null;
   recomendados?: Recomendado[];
   /** Materiales que se sumaron a la lista porque la persona lo pidió. */
@@ -328,10 +333,15 @@ export class Obras {
     mensaje: string,
     compra: object | null = null,
     consultas: Herramientas = {},
+    viendoRecomendacion = false,
   ): Promise<VistaObra> {
     const obra = await this.#obtener(quien, id);
     exigirLibre(obra);
     const pregunta: TurnoGuardado = { rol: 'persona', texto: mensaje };
+    const inicio = respuestaAEmpezar(quien, obra, mensaje, viendoRecomendacion, compra !== null);
+    if (inicio) {
+      return vista(await this.#cambiar(quien, id, (o) => ({ ...o, turnos: [...o.turnos, pregunta, inicio] })));
+    }
     const clave = `${quien.empresa.id}:${id}`;
     const contexto = {
       nombre: SIN_NOMBRE.test(obra.nombre) ? null : obra.nombre,
@@ -362,7 +372,11 @@ export class Obras {
       return { r: respuesta, pasos, recomendados, pedidos };
     };
     const { r, pasos, recomendados, pedidos } = await responder().finally(() => this.#enCurso.delete(clave));
-    const propuesta: Propuesta | null = r.propuesta
+    // Comuna y fecha ya quedan anotadas en el pedido: no se pregunta dos veces lo mismo.
+    const repetida =
+      (r.propuesta?.campo === 'fecha_requerida' && Boolean(r.pedido?.fecha)) ||
+      (r.propuesta?.campo === 'comuna' && Boolean(r.pedido?.comuna));
+    const propuesta: Propuesta | null = r.propuesta && !repetida
       ? { id: randomUUID(), ...r.propuesta, estado: 'pendiente', comentario: null }
       : null;
     return vista(
@@ -403,20 +417,7 @@ export class Obras {
 
   /** El agente escribe en la conversación sin que nadie le pregunte. El texto sale de reglas fijas, sin IA. */
   async avisar(empresaId: string, id: string, { texto, panel }: { texto: string; panel: Panel }): Promise<void> {
-    const r: RespuestaIA = {
-      tipo: 'respuesta',
-      mensaje: texto,
-      citas: [],
-      propuesta: null,
-      materiales: [],
-      agregar: false,
-      cambios: [],
-      noConsiderar: [],
-      pedido: null,
-      nombre: null,
-      panel,
-    };
-    const turno: TurnoGuardado = { rol: 'agente', texto: JSON.stringify(r), avisado: new Date().toISOString() };
+    const turno: TurnoGuardado = { ...dichoPorCodigo(texto, panel), avisado: new Date().toISOString() };
     await this.#repo.actualizar(empresaId, id, (o) => ({ ...o, turnos: [...o.turnos, turno] }));
   }
 
@@ -720,6 +721,50 @@ export class Obras {
   }
 }
 
+/** Un mensaje del agente escrito por reglas fijas, con el mismo formato que los de la IA. */
+function dichoPorCodigo(mensaje: string, panel: Panel): TurnoGuardado {
+  const r: RespuestaIA = {
+    tipo: 'respuesta',
+    mensaje,
+    citas: [],
+    propuesta: null,
+    materiales: [],
+    agregar: false,
+    cambios: [],
+    noConsiderar: [],
+    pedido: null,
+    nombre: null,
+    panel,
+  };
+  return { rol: 'agente', texto: JSON.stringify(r) };
+}
+
+/** «Empieza» no pasa por la IA: envía lo que la persona está viendo, o se lo muestra primero. null = no pidió eso. */
+function respuestaAEmpezar(
+  quien: Usuario,
+  o: Obra,
+  mensaje: string,
+  viendo: boolean,
+  yaSePidio: boolean,
+): TurnoGuardado | null {
+  const sePregunto = o.turnos.findLast((t) => t.rol === 'agente')?.accion === 'recomendar';
+  if (!pideEmpezar(mensaje, sePregunto)) return null;
+  // Sin materiales, o con el pedido ya en marcha, la IA explica en qué va.
+  const hay = o.lista.length > 0 || Object.values(o.cubicaciones).some((c) => c.aprobacion);
+  if (!hay || (yaSePidio && !viendo)) return null;
+  const faltan = [...faltaEnPedido(pedidoDe(o)), empresaCompleta(quien.empresa) ? '' : 'los datos de tu empresa'].filter(Boolean);
+  if (faltan.length) {
+    const lista = new Intl.ListFormat('es').format(faltan);
+    return dichoPorCodigo(`Para empezar me falta ${lista}. Dímelo aquí o complétalo en la pantalla.`, 'pedido');
+  }
+  return viendo
+    ? { ...dichoPorCodigo('Empiezo ahora. En la pantalla ves cómo sale cada solicitud.', 'pedido'), accion: 'empezar' }
+    : {
+        ...dichoPorCodigo('Esto es lo que voy a pedir y a quién. Revísalo en la pantalla: si está bien, ¿empiezo?', 'pedido'),
+        accion: 'recomendar',
+      };
+}
+
 const contar = (n: number, uno: string, varios: string) => `${n.toLocaleString('es-CL')} ${n === 1 ? uno : varios}`;
 
 /** Hitos que describen cómo quedó algo: varios cambios seguidos son uno solo. */
@@ -841,7 +886,7 @@ const conNombre = (o: Obra, nombre: string): Obra => ({
 function aMensaje(t: TurnoGuardado): Mensaje {
   if (t.rol === 'persona') {
     const rol = t.aviso ? 'aviso' : 'persona';
-    return { rol, texto: t.texto, citas: [], propuestaId: null, recomendados: [], agregados: [], cambios: [], sinCambiar: [], anotado: null, panel: t.panel ?? null, hito: t.hito ?? null, avisado: null, pasos: [] };
+    return { rol, texto: t.texto, citas: [], propuestaId: null, recomendados: [], agregados: [], cambios: [], sinCambiar: [], anotado: null, panel: t.panel ?? null, hito: t.hito ?? null, accion: null, avisado: null, pasos: [] };
   }
   // El turno del agente se guarda como lo respondió, para que la IA vea su propio formato.
   const r = JSON.parse(t.texto) as RespuestaIA;
@@ -858,6 +903,7 @@ function aMensaje(t: TurnoGuardado): Mensaje {
     // Los turnos antiguos no lo traen.
     panel: r.panel ?? null,
     hito: null,
+    accion: t.accion ?? null,
     avisado: t.avisado ?? null,
     pasos: t.pasos ?? [],
   };

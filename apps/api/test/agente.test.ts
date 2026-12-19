@@ -8,6 +8,7 @@ import { numerosDe } from '../src/modules/especificacion/domain/citas.ts';
 import { armarFicha, evaluar } from '../src/modules/especificacion/domain/ficha.ts';
 import { fueraDePermiso } from '../src/modules/agente/domain/guardia.ts';
 import { revisarRespuesta } from '../src/modules/agente/domain/revisar-respuesta.ts';
+import { pideEmpezar } from '../src/modules/especificacion/domain/empezar.ts';
 import { armar, catalogo } from './apoyo.ts';
 
 const PAGINAS = [
@@ -71,7 +72,7 @@ function iaFija(...respuestas: unknown[]) {
   };
   return { ia, pedidos };
 }
-const obrasCon = (ia: ModeloIA) => armar(ia, async () => PAGINAS);
+const obrasCon = (ia: ModeloIA, facturacion = {}) => armar(ia, async () => PAGINAS, facturacion);
 
 test('lee los números como se escriben en Chile', () => {
   assert.deepEqual(numerosDe('3.836,8 m² y 0.85 mm'), [3836.8, 0.85]);
@@ -581,6 +582,50 @@ test('lo que la persona no necesita no se le vuelve a recomendar', async () => {
 
   assert.deepEqual((await obras.descartar(id, 'Espejo', false)).descartados, ['Inodoro']);
   assert.deepEqual((await obras.conversar(id, 'agrega un inodoro')).descartados, []);
+});
+
+test('«empieza» lo resuelve el código: pide lo que falta, muestra la recomendación y recién ahí envía', async () => {
+  const { ia, pedidos } = iaFija();
+  const obras = await obrasCon(ia, { rut: '76.000.000-0', giro: 'Construcción', direccion: 'Calle 1' });
+  const { id } = await obras.crearSinDocumento();
+  await obras.guardarEnLista(id, { clave: 'c', nombre: 'Cemento', unidad: 'saco', cantidad: 2, nota: '', referencia: null });
+  const di = async (texto: string, viendo = false, compra: object | null = null) =>
+    (await obras.conversar(id, texto, compra, viendo)).mensajes.at(-1)!;
+
+  const falta = await di('empieza');
+  assert.equal(falta.accion, null);
+  assert.match(falta.texto, /falta la comuna.*y la forma de pago/);
+  await obras.guardarPedido(id, { comuna: 'Vitacura', despacho: false, pago: 'contado' });
+  // Sin haber visto a quién se le pide, primero se muestra. Ahí un «sí» basta.
+  assert.equal((await di('si empieza')).accion, 'recomendar');
+  assert.equal((await di('Sí, dale', true)).accion, 'empezar');
+  for (const t of ['empieza', 'Sí, empieza!', 'dale envíalo ya', 'cotiza']) assert.equal((await di(t, true)).accion, 'empezar', t);
+  // Nada de esto gastó IA.
+  assert.equal(pedidos.length, 0);
+});
+
+test('solo una orden clara empieza el pedido', () => {
+  for (const t of ['no empieces', 'empieza por cambiar el cemento', '¿cuándo empieza?', 'no envíes nada', 'empieza mañana']) {
+    assert.equal(pideEmpezar(t, true), false, t);
+  }
+  assert.equal(pideEmpezar('sí', false), false);
+  assert.equal(pideEmpezar('sí', true), true);
+});
+
+test('la fecha que dijo la persona queda en el pedido y no se propone otra vez', async () => {
+  const { ia, pedidos } = iaFija({
+    ...RESPUESTA,
+    tipo: 'propuesta',
+    mensaje: 'Anoté la fecha.',
+    herramienta: null,
+    pedido: { comuna: null, calle: null, despacho: null, fecha: '2099-12-23', pago: null },
+    propuesta: { partida: null, campo: 'fecha_requerida', valor: '2099-12-23', unidad: null, motivo: 'Lo dijiste.', efecto: 'Queda la fecha.' },
+  });
+  const obras = await obrasCon(ia);
+  const { id } = await obras.crearSinDocumento();
+  const v = await obras.conversar(id, 'para el 23-12-2099');
+  assert.match(pedidos[0]!.turnos[0]!.texto, /"fecha":"lo antes posible"/);
+  assert.deepEqual([v.pedido.fecha, v.propuestas.length], ['2099-12-23', 0]);
 });
 
 test('los cambios a la lista solo salen de lo que pidió la persona', () => {

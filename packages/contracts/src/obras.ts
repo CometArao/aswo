@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { CambioHecho, PasoAgente, Panel, Propuesta, Recomendado } from './agente.ts';
+import type { AccionPedido, CambioHecho, PasoAgente, Panel, Propuesta, Recomendado } from './agente.ts';
 import type { AnalisisEett, ProgresoLectura } from './analisis-eett.ts';
 import type { Cubicacion } from './cubicacion.ts';
 import { CLAVES_OBRA, CLAVES_PARTIDA, type Avance, type Ficha, type Nivel } from './ficha.ts';
@@ -66,6 +66,8 @@ export interface Mensaje {
   panel: Panel | null;
   /** Solo en los de rol «aviso». */
   hito: Hito | null;
+  /** La persona pidió empezar. La pantalla lo ejecuta al recibir la respuesta, nunca al volver a abrirla. */
+  accion: AccionPedido | null;
   /** Cuándo lo avisó el agente por su cuenta; null = es parte de la conversación. */
   avisado: string | null;
   /** Lo que consultó antes de responder. */
