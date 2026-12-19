@@ -222,7 +222,7 @@ function Mesa({ obra }: { obra: VistaObra }) {
                 </div>
               </>
             ) : panel === 'especificacion' ? (
-              <PanelEspecificacion obra={obra} />
+              <PanelEspecificacion obra={obra} seguir={() => ver('pedido')} />
             ) : panel === 'pedido' ? (
               <PanelPedido obra={obra} verOfertas={() => ver('ofertas')} />
             ) : (

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { after } from 'node:test';
-import type { CambioPedido, DatoPersona, Decision, LineaLista, NuevaPartida, Usuario } from '@aswo/contracts';
+import type { CambioParametroPlano, CambioPedido, DatoPersona, Decision, LineaLista, NuevaPartida, Usuario } from '@aswo/contracts';
 import { Agente } from '../src/modules/agente/application/agente.ts';
 import type { ModeloIA } from '../src/modules/agente/application/modelo-ia.ts';
 import { Catalogo } from '../src/modules/catalogo/application/catalogo.ts';
@@ -42,5 +42,9 @@ export async function armar(ia: ModeloIA, leerPdf: (a: Uint8Array) => Promise<st
     sumarPartida: (obra: string, p: NuevaPartida) => obras.sumarPartida(quien, obra, p),
     guardarEnLista: (obra: string, ...l: LineaLista[]) => obras.guardarEnLista(quien, obra, l),
     quitarDeLista: (obra: string, clave: string) => obras.quitarDeLista(quien, obra, clave),
+    subirPlanos: (obra: string, archivos: Array<{ nombre: string; texto: string }>) =>
+      obras.subirPlanos(quien, obra, archivos),
+    cambiarParametroPlano: (obra: string, c: CambioParametroPlano) => obras.cambiarParametroPlano(quien, obra, c),
+    pasarPlanosALista: (obra: string) => obras.pasarPlanosALista(quien, obra),
   };
 }

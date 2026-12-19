@@ -9,16 +9,19 @@ import {
   Post,
   Put,
   UploadedFile,
+  UploadedFiles,
   UseInterceptors,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
+import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import {
   AprobarCubicacion,
+  CambioParametroPlano,
   CambioPedido,
   DatoPersona,
   Decision,
   DisenoAprobado,
   LineasLista,
+  MAX_PLANOS,
   MaterialesPartida,
   MensajePersona,
   NuevaObra,
@@ -37,6 +40,23 @@ function exigirPdf(archivo: Uint8Array): void {
   if (Buffer.from(archivo.subarray(0, 5)).toString('latin1') !== '%PDF-') {
     throw new ErrorNegocio('invalido', 'El archivo debe ser un PDF.');
   }
+}
+
+const MAX_DXF = 20 * 1024 * 1024;
+
+/** DXF de texto. Si trae letras que no son UTF-8 (DXF antiguos), se lee como Windows-1252. */
+function textoDxf(archivo: { buffer: Uint8Array; originalname: string }): { nombre: string; texto: string } {
+  const nombre = Buffer.from(archivo.originalname, 'latin1').toString('utf8').slice(0, 120);
+  const inicio = Buffer.from(archivo.buffer.subarray(0, 400)).toString('latin1');
+  if (inicio.startsWith('AutoCAD Binary DXF')) {
+    throw new ErrorNegocio('invalido', `${nombre} es un DXF binario: guárdalo como DXF ASCII.`);
+  }
+  // Algunos DXF parten con un comentario (999) antes de la primera sección.
+  if (!/\.dxf$/i.test(nombre) || !/^\s*0\s*\r?\n\s*SECTION\s*$/m.test(inicio)) {
+    throw new ErrorNegocio('invalido', `${nombre} no es un plano DXF. Exporta los planos como DXF desde AutoCAD o Revit.`);
+  }
+  const utf8 = new TextDecoder('utf-8').decode(archivo.buffer);
+  return { nombre, texto: utf8.includes('\uFFFD') ? new TextDecoder('windows-1252').decode(archivo.buffer) : utf8 };
 }
 
 @Controller('obras')
@@ -74,6 +94,28 @@ export class ObrasController {
     if (!archivo) throw new ErrorNegocio('invalido', 'Falta el archivo.');
     exigirPdf(archivo.buffer);
     return this.obras.subirDocumento(quien, id, archivo.buffer);
+  }
+
+  /** Planos DXF: se miden con código y no se guardan los archivos. */
+  @Post(':id/planos')
+  @UseInterceptors(FilesInterceptor('archivos', MAX_PLANOS, { limits: { fileSize: MAX_DXF, files: MAX_PLANOS } }))
+  subirPlanos(
+    @Quien() quien: Usuario,
+    @Param('id', ParseUUIDPipe) id: string,
+    @UploadedFiles() archivos?: Array<{ buffer: Uint8Array; originalname: string }>,
+  ) {
+    if (!archivos?.length) throw new ErrorNegocio('invalido', 'Faltan los planos.');
+    return this.obras.subirPlanos(quien, id, archivos.map(textoDxf));
+  }
+
+  @Put(':id/planos/parametros')
+  cambiarParametroPlano(@Quien() quien: Usuario, @Param('id', ParseUUIDPipe) id: string, @Body() cuerpo: unknown) {
+    return this.obras.cambiarParametroPlano(quien, id, validar(CambioParametroPlano, cuerpo));
+  }
+
+  @Post(':id/planos/lista')
+  pasarPlanosALista(@Quien() quien: Usuario, @Param('id', ParseUUIDPipe) id: string) {
+    return this.obras.pasarPlanosALista(quien, id);
   }
 
   @Get(':id')

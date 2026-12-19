@@ -6,7 +6,7 @@
   "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "test": "node --experimental-strip-types --test test/agente.test.ts",
+    "test": "node --experimental-strip-types --test test/agente.test.ts test/planos.test.ts",
     "demo": "node --experimental-strip-types demo/caso-demo.ts"
   },
   "devDependencies": { "typescript": "^5.9.2" }

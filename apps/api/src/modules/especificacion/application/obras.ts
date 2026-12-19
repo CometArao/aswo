@@ -6,6 +6,7 @@ import {
   PEDIDO_VACIO,
   type AnalisisEett,
   type AprobarCubicacion,
+  type CambioParametroPlano,
   type CambioPedido,
   type DatoPersona,
   type Decision,
@@ -40,6 +41,7 @@ import {
   fichaVacia,
   sumarPartida,
 } from '../domain/ficha.ts';
+import { cambiarParametro, leerPlanos, lineasDesdePlanos, vistaPlanos, type PlanosGuardados } from '../domain/planos.ts';
 
 /** Al mejorar la lectura se sube la versión, para no reutilizar resultados de la anterior. */
 const claveCache = (sha256: string) => `v2:${sha256}`;
@@ -74,6 +76,7 @@ export interface Obra {
   documentoSha256?: string | null;
   lecturaProgreso?: ProgresoLectura | null;
   analisis?: AnalisisEett | null;
+  planos?: PlanosGuardados | null;
 }
 
 export interface CacheEett {
@@ -353,6 +356,32 @@ export class Obras {
         await this.#repo.actualizar(quien.empresa.id, id, (o) => ({ ...o, pedido: { ...o.pedido, ...cambio } })),
       ),
     );
+  }
+
+  /** Mide los planos con código: la IA no interviene en las cantidades. Reemplaza los planos anteriores. */
+  async subirPlanos(quien: Usuario, id: string, archivos: Array<{ nombre: string; texto: string }>): Promise<VistaObra> {
+    const planos = leerPlanos(archivos, new Date().toISOString());
+    return vista(existente(await this.#repo.actualizar(quien.empresa.id, id, (o) => ({ ...o, planos }))));
+  }
+
+  async cambiarParametroPlano(quien: Usuario, id: string, { clave, valor }: CambioParametroPlano): Promise<VistaObra> {
+    return vista(
+      existente(
+        await this.#repo.actualizar(quien.empresa.id, id, (o) => {
+          if (!o.planos) throw new ErrorNegocio('invalido', 'Primero sube los planos.');
+          return { ...o, planos: cambiarParametro(o.planos, clave, valor) };
+        }),
+      ),
+    );
+  }
+
+  /** La persona aprueba lo cubicado: los materiales pasan a la lista con el margen y por envase. */
+  async pasarPlanosALista(quien: Usuario, id: string): Promise<VistaObra> {
+    const obra = await this.#obtener(quien, id);
+    if (!obra.planos) throw new ErrorNegocio('invalido', 'Primero sube los planos.');
+    const lineas = lineasDesdePlanos(obra.planos);
+    if (!lineas.length) throw new ErrorNegocio('invalido', 'Faltan datos de los planos para cubicar.');
+    return this.guardarEnLista(quien, id, lineas);
   }
 
   quitarDeLista(quien: Usuario, id: string, clave: string): Promise<VistaObra> {
@@ -646,5 +675,6 @@ const vista = (o: Obra): VistaObra => {
     pedido: pedidoDe(o),
     lecturaProgreso: o.lecturaProgreso ?? null,
     analisis: o.analisis ?? null,
+    planos: vistaPlanos(o.planos, o.lista),
   };
 };

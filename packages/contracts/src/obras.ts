@@ -5,6 +5,7 @@ import type { Cubicacion } from './cubicacion.ts';
 import { CLAVES_OBRA, CLAVES_PARTIDA, type Avance, type Ficha, type Nivel } from './ficha.ts';
 import type { LineaLista } from './lista.ts';
 import type { CambioPedido, Pedido } from './pedido.ts';
+import type { VistaPlanos } from './planos.ts';
 
 export const NuevaObra = z.object({
   nombre: z.string().trim().min(3, 'Escribe el nombre de la obra.').max(120, 'Máximo 120 letras.'),
@@ -79,4 +80,6 @@ export interface VistaObra {
   lecturaProgreso?: ProgresoLectura | null;
   /** Resultado estructurado del análisis por capítulos y auditoría del PDF. */
   analisis?: AnalisisEett | null;
+  /** Cubicación medida en los planos DXF. null si no se subieron. */
+  planos?: VistaPlanos | null;
 }

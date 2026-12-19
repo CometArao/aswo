@@ -18,6 +18,7 @@ import type { AlertaAuditoriaEett, AnalisisEett, ProgresoLectura, VistaObra } fr
 import { api } from '../../lib/api';
 import { Aviso, Boton, CAJA, Pestanas, TARJETA } from '../../ui/piezas';
 import { Ficha } from './ficha';
+import { PanelPlanos } from './planos';
 import { useCambiarObra } from './usar-obra';
 
 const ETAPAS_LECTURA: Array<{ clave: ProgresoLectura['etapa']; nombre: string }> = [
@@ -294,13 +295,18 @@ function VistaAlertas({ alertas }: { alertas: AlertaAuditoriaEett[] }) {
 }
 
 /** Opcional: de aquí salen materiales con su cantidad calculada, resumen ejecutivo y auditoría del PDF. */
-export function PanelEspecificacion({ obra }: { obra: VistaObra }) {
+export function PanelEspecificacion({ obra, seguir }: { obra: VistaObra; seguir?: () => void }) {
   const leer = useCambiarObra(obra.id, () => api.leerDeNuevo(obra.id));
   const subir = useCambiarObra(obra.id, (archivo: File) => api.subirDocumento(obra.id, archivo));
   const [subvista, setSubvista] = useState<'ficha' | 'resumen' | 'partidas' | 'alertas'>('ficha');
 
   if (obra.estado === 'leyendo') {
-    return <TarjetaProgreso paginas={obra.paginas} progreso={obra.lecturaProgreso} />;
+    return (
+      <div className="space-y-4">
+        <TarjetaProgreso paginas={obra.paginas} progreso={obra.lecturaProgreso} />
+        <PanelPlanos obra={obra} seguir={seguir} />
+      </div>
+    );
   }
 
   const analisis = obra.analisis;
@@ -348,6 +354,8 @@ export function PanelEspecificacion({ obra }: { obra: VistaObra }) {
           <Aviso error={subir.error} />
         </div>
       ) : null}
+
+      <PanelPlanos obra={obra} seguir={seguir} />
 
       {analisis ? (
         <div className="space-y-3">

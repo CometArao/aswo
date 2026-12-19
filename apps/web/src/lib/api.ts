@@ -1,6 +1,7 @@
 import type {
   AceptarInvitacion,
   AprobarCubicacion,
+  CambioParametroPlano,
   BuscarProductos,
   CambioPedido,
   Comparacion,
@@ -86,6 +87,14 @@ export const api = {
     return pedir<VistaObra>('POST', obra(id, '/documento'), f);
   },
   leerDeNuevo: (id: string) => pedir<VistaObra>('POST', obra(id, '/lectura')),
+  subirPlanos(id: string, archivos: File[]) {
+    const f = new FormData();
+    for (const a of archivos) f.append('archivos', a);
+    return pedir<VistaObra>('POST', obra(id, '/planos'), f);
+  },
+  cambiarParametroPlano: (id: string, d: CambioParametroPlano) =>
+    pedir<VistaObra>('PUT', obra(id, '/planos/parametros'), d),
+  pasarPlanosALista: (id: string) => pedir<VistaObra>('POST', obra(id, '/planos/lista')),
   guardarDato: (id: string, d: DatoPersona) => pedir<VistaObra>('PUT', obra(id, '/datos'), d),
   sumarPartida: (id: string, d: NuevaPartida) => pedir<VistaObra>('POST', obra(id, '/partidas'), d),
   guardarEnLista: (id: string, lineas: LineaLista[]) => pedir<VistaObra>('PUT', obra(id, '/lista'), { lineas }),

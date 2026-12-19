@@ -11,11 +11,13 @@ import {
   LayoutGrid,
   ListChecks,
   PencilRuler,
+  Ruler,
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { COMUNAS, leerCarga, separarFilas } from '@aswo/contracts';
 import { TIPOS_PLANILLA } from '../../lib/planilla';
 import { Aviso, Boton, Campo, CAJA, TARJETA } from '../../ui/piezas';
+import { revisarPlanos } from './planos';
 
 /** Desde dónde parte una compra. La licitación se muestra, pero todavía no se puede elegir. */
 export type Camino = 'especificacion' | 'materiales';
@@ -31,7 +33,7 @@ const OPCIONES = [
   {
     clave: 'especificacion',
     titulo: 'Una especificación técnica',
-    texto: 'Sube el PDF. El agente saca las partidas y te dice qué falta para cotizar.',
+    texto: 'Sube el PDF y los planos. El agente saca las partidas y cubica con las medidas reales.',
     Icono: FileText,
   },
   {
@@ -128,7 +130,7 @@ function Marco({
 
 const PASOS_DOCUMENTO = [
   ['Leo el documento', 'Saco las partidas y los materiales, con la página de donde salen.'],
-  ['Revisas las cantidades', 'Si el PDF no las trae, te las pido.'],
+  ['Mido los planos', 'Con los DXF calculo muros, losas, tabiques y recintos, con 5 % de margen.'],
   ['Cotizo y tú apruebas', 'Comparas las ofertas y eliges a quién comprarle.'],
 ] as const;
 
@@ -137,7 +139,8 @@ const peso = (bytes: number) =>
   bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toLocaleString('es-CL', { maximumFractionDigits: 1 })} MB`;
 
 export interface DatosEspecificacion {
-  pdf: File;
+  pdf: File | null;
+  planos: File[];
   nombre: string;
   comuna: string | null;
 }
@@ -154,7 +157,15 @@ export function DesdeEspecificacion({
   aMateriales: () => void;
 }) {
   const [pdf, setPdf] = useState<File | null>(null);
+  const [planos, setPlanos] = useState<File[]>([]);
   const [encima, setEncima] = useState(false);
+  const elegirPlanos = (lista: FileList | null) => {
+    const archivos = [...(lista ?? [])];
+    if (!archivos.length) return;
+    const falla = revisarPlanos(archivos);
+    setProblema(falla);
+    if (!falla) setPlanos(archivos);
+  };
   const [problema, setProblema] = useState<string | null>(null);
   const elegir = (archivo: File | undefined) => {
     if (!archivo) return;
@@ -200,9 +211,9 @@ export function DesdeEspecificacion({
         className="space-y-5"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!pdf) return setProblema('Elige el PDF de la especificación.');
+          if (!pdf && !planos.length) return setProblema('Elige el PDF de la especificación o los planos.');
           const datos = new FormData(e.currentTarget);
-          empezar({ pdf, nombre: String(datos.get('nombre')).trim(), comuna: String(datos.get('comuna')) || null });
+          empezar({ pdf, planos, nombre: String(datos.get('nombre')).trim(), comuna: String(datos.get('comuna')) || null });
         }}
       >
         <label
@@ -248,6 +259,36 @@ export function DesdeEspecificacion({
             }}
           />
         </label>
+        <label className="relative flex cursor-pointer items-center gap-4 rounded-xl border border-borde bg-white p-4 has-focus-visible:outline-3 has-focus-visible:outline-acento hover:border-marca">
+          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-acento-fondo text-acento-texto">
+            <Ruler size={22} aria-hidden />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block font-semibold">
+              {planos.length
+                ? `${planos.length} ${planos.length === 1 ? 'plano' : 'planos'} DXF`
+                : 'Planos DXF (recomendado)'}
+            </span>
+            <span className="block truncate text-sm text-tenue">
+              {planos.length
+                ? planos.map((p) => p.name.replace(/\.dxf$/i, '')).join(' · ')
+                : 'Planta, estructura y corte: cubico con las medidas reales.'}
+            </span>
+          </span>
+          <span className="inline-flex min-h-11 shrink-0 items-center rounded-lg border border-borde bg-white px-4 text-sm font-semibold">
+            {planos.length ? 'Cambiar' : 'Agregar'}
+          </span>
+          <input
+            type="file"
+            accept=".dxf"
+            multiple
+            className="sr-only"
+            onChange={(e) => {
+              elegirPlanos(e.target.files);
+              e.target.value = '';
+            }}
+          />
+        </label>
         <div className="grid gap-4 sm:grid-cols-2">
           <Campo etiqueta="Nombre de la obra (opcional)" name="nombre" minLength={3} maxLength={120} placeholder="Casa Los Robles" />
           <label className="block text-sm font-semibold text-texto">
@@ -262,7 +303,15 @@ export function DesdeEspecificacion({
         </div>
         <Aviso error={problema} />
         <Boton type="submit" className="min-h-12 w-full text-base" cargando={ocupado}>
-          {ocupado ? 'Subiendo el documento…' : 'Leer la especificación'}
+          {ocupado
+            ? planos.length
+              ? 'Subiendo y midiendo…'
+              : 'Subiendo el documento…'
+            : pdf
+              ? 'Leer la especificación'
+              : planos.length
+                ? 'Medir los planos'
+                : 'Leer la especificación'}
         </Boton>
       </form>
     </Marco>

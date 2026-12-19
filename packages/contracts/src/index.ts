@@ -12,3 +12,4 @@ export * from './catalogo.ts';
 export * from './cotizacion.ts';
 export * from './comunas.ts';
 export * from './ferreteria.ts';
+export * from './planos.ts';

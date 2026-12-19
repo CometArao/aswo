@@ -10,6 +10,7 @@ import { Aviso, Esqueleto } from '../../ui/piezas';
 import { useDirectas } from '../cotizaciones/directa';
 import { useUsuario } from '../cuentas/sesion';
 import { listaPegada } from './carga';
+import { planosFallidos } from './planos';
 import { DesdeEspecificacion, DesdeMateriales, ElegirCamino, esCamino, type Camino } from './caminos';
 import { porEnviar } from './chat';
 import { porRevisar } from './obra';
@@ -34,7 +35,8 @@ function Estado({ obra }: { obra: ResumenObra }) {
 
 interface Entrada {
   mensaje?: string;
-  pdf?: File;
+  pdf?: File | null;
+  planos?: File[];
   lista?: Carga;
   nombre?: string;
   comuna?: string | null;
@@ -42,7 +44,7 @@ interface Entrada {
 
 /** Un nombre de archivo sirve para partir; si no hay, el agente le pone uno al conversar. */
 const nombreDe = ({ nombre }: Entrada) => {
-  const limpio = nombre?.replace(/\.(pdf|xlsx?|csv|tsv|txt)$/i, '').replace(/[_-]+/g, ' ').trim().slice(0, 120) ?? '';
+  const limpio = nombre?.replace(/\.(pdf|dxf|xlsx?|csv|tsv|txt)$/i, '').replace(/[_-]+/g, ' ').trim().slice(0, 120) ?? '';
   return limpio.length >= 3 ? limpio : `Pedido del ${new Date().toLocaleDateString('es-CL')}`;
 };
 
@@ -63,8 +65,16 @@ export function PaginaInicio() {
   const { data: directas } = useDirectas();
   const empezar = useMutation({
     mutationFn: async (e: Entrada) => {
-      const obra = await api.crearObra(nombreDe(e), e.pdf ?? null);
-      // La obra ya existe: si la comuna no se guarda, se pide más adelante en el pedido.
+      let obra = await api.crearObra(nombreDe(e), e.pdf ?? null);
+      // La obra ya existe: si los planos no se pueden medir, se avisa en la obra y se pueden subir de nuevo.
+      if (e.planos?.length) {
+        const creada = obra;
+        obra = await api.subirPlanos(obra.id, e.planos).catch((error: Error) => {
+          planosFallidos.set(creada.id, error.message);
+          return creada;
+        });
+      }
+      // Si la comuna no se guarda, se pide más adelante en el pedido.
       return e.comuna ? api.guardarPedido(obra.id, { comuna: e.comuna }).catch(() => obra) : obra;
     },
     onSuccess: (obra, { mensaje, lista }) => {
@@ -104,7 +114,9 @@ export function PaginaInicio() {
         <section aria-label="Nueva compra" className="space-y-4">
           {camino === 'especificacion' ? (
             <DesdeEspecificacion
-              empezar={(d) => empezar.mutate({ ...d, nombre: d.nombre || d.pdf.name })}
+              empezar={(d) =>
+                empezar.mutate({ ...d, nombre: d.nombre || d.pdf?.name || d.planos[0]?.name.replace(/\.dxf$/i, '') })
+              }
               ocupado={empezar.isPending}
               volver={() => partir(null)}
               aMateriales={() => partir('materiales')}

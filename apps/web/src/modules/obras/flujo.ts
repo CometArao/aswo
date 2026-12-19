@@ -41,7 +41,8 @@ export const useOrden = (c: SolicitudVista | undefined, activa = true) =>
   });
 
 /** La compra partió (o siguió) con un documento: la especificación pasa a ser la primera etapa. */
-export const conEspecificacion = (o: VistaObra) => o.paginas > 0 || o.estado === 'leyendo' || o.estado === 'error';
+export const conEspecificacion = (o: VistaObra) =>
+  o.paginas > 0 || o.estado === 'leyendo' || o.estado === 'error' || Boolean(o.planos);
 
 export interface Paso {
   /** Etapa en que va la compra. */
@@ -115,6 +116,14 @@ function siguientePaso(
   }
   const aprobadas = vista.partidas.filter((p) => !p.impedimento).length;
   const sinCantidad = obra.ficha.partidas.filter((p) => p.datos.cantidad.estado === 'falta').length;
+  if (!obra.lista.length && !aprobadas && obra.planos?.materiales.length) {
+    const medidas = obra.planos.partidas.filter((p) => p.cantidad !== null).length;
+    return {
+      panel: 'especificacion',
+      texto: `Medí los planos: ${contar(medidas, 'partida', 'partidas')} y ${contar(obra.planos.materiales.length, 'material', 'materiales')} con ${obra.planos.margen * 100} % de margen. Revísalos y pásalos a la lista.`,
+      boton: 'Revisar la cubicación',
+    };
+  }
   if (!obra.lista.length && !aprobadas) {
     return obra.ficha.partidas.length
       ? {
