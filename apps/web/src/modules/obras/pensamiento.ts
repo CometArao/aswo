@@ -497,6 +497,14 @@ export function pasosEjecutados(m: Mensaje, tienePropuesta: boolean): PasoPensam
       etiqueta: 'Pedido',
     });
   }
+  if (m.agregados?.length) {
+    pasos.push({
+      titulo: `Sumó ${plural(m.agregados.length, 'material', 'materiales')} a tu lista`,
+      detalle: m.agregados.join(', '),
+      icono: 'catalogo',
+      etiqueta: 'Lista',
+    });
+  }
   if (m.recomendados.length) {
     const opciones = m.recomendados.reduce((s, r) => s + r.opciones.length, 0);
     const nombres = m.recomendados

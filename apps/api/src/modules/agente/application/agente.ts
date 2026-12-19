@@ -50,7 +50,7 @@ export class Agente {
     const motivo = ultimo?.rol === 'persona' ? fueraDePermiso(ultimo.texto) : null;
     if (motivo) {
       console.warn('Agente: pedido fuera de permiso', { obra: sesion, motivo });
-      return rechazo(motivo);
+      return Promise.resolve(rechazo(motivo));
     }
     const hoy = hoyEnChile();
     const contexto = [
