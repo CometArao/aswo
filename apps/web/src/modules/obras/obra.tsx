@@ -1,6 +1,6 @@
 import { useIsMutating } from '@tanstack/react-query';
-import { ArrowLeft, Check, FileText, Sparkles } from 'lucide-react';
-import { useState } from 'react';
+import { ArrowLeft, Check, ChevronRight, FileText, Sparkles } from 'lucide-react';
+import { Fragment, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { PANELES, ultimoEnvio, type Carga, type Panel, type VistaObra } from '@aswo/contracts';
 import { Aviso, Cargando, Esqueleto, Pestanas, TARJETA } from '../../ui/piezas';
@@ -161,46 +161,54 @@ function Mesa({ obra }: { obra: VistaObra }) {
             aria-label="Etapas de la compra"
             className="-mx-3 flex items-center gap-1 overflow-x-auto px-3 [scrollbar-width:none] md:-mx-5 md:px-5"
           >
-            {(documento ? ETAPAS_CON_DOCUMENTO : ETAPAS).map((p, i) => (
-              <button
-                key={p}
-                type="button"
-                aria-current={panel === p ? 'step' : undefined}
-                onClick={() => abrir(p)}
-                className={`-mb-px flex min-h-11 items-center gap-2 border-b-2 px-2.5 text-sm font-semibold whitespace-nowrap transition-colors sm:px-3 ${
-                  panel === p ? 'border-acento text-marca' : 'border-transparent text-tenue hover:text-marca'
-                }`}
-              >
-                <span
-                  className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
-                    hechas[p]
-                      ? 'bg-emerald-600 text-white'
-                      : panel === p
-                        ? 'bg-marca text-white'
-                        : 'bg-borde/90 text-texto'
+            {/* Los dos costados miden lo mismo: las etapas quedan al medio aunque a la derecha vaya la especificación. */}
+            <span className="hidden flex-1 md:block" />
+            <div className="mx-auto flex shrink-0 items-center gap-1 sm:gap-2">
+              {(documento ? ETAPAS_CON_DOCUMENTO : ETAPAS).map((p, i) => (
+                <Fragment key={p}>
+                  {i ? <ChevronRight size={16} className="shrink-0 text-tenue/60" aria-hidden /> : null}
+                  <button
+                    type="button"
+                    aria-current={panel === p ? 'step' : undefined}
+                    onClick={() => abrir(p)}
+                    className={`-mb-px flex min-h-11 items-center gap-2 border-b-2 px-2.5 text-sm font-semibold whitespace-nowrap transition-colors sm:px-3 ${
+                      panel === p ? 'border-acento text-marca' : 'border-transparent text-tenue hover:text-marca'
+                    }`}
+                  >
+                    <span
+                      className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                        hechas[p]
+                          ? 'bg-emerald-600 text-white'
+                          : panel === p
+                            ? 'bg-marca text-white'
+                            : 'bg-borde/90 text-texto'
+                      }`}
+                    >
+                      {hechas[p] ? <Check size={12} aria-label="Listo" /> : i + 1}
+                    </span>
+                    {NOMBRES[p]}
+                  </button>
+                </Fragment>
+              ))}
+            </div>
+            <div className="flex flex-1 justify-end">
+              {documento ? null : (
+                <button
+                  type="button"
+                  aria-current={panel === 'especificacion' ? 'step' : undefined}
+                  onClick={() => abrir('especificacion')}
+                  className={`my-1.5 inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold whitespace-nowrap transition-colors ${
+                    panel === 'especificacion'
+                      ? 'border-acento bg-acento-fondo text-marca'
+                      : 'border-borde bg-suave/70 text-texto hover:border-marca/30 hover:bg-suave'
                   }`}
                 >
-                  {hechas[p] ? <Check size={12} aria-label="Listo" /> : i + 1}
-                </span>
-                {NOMBRES[p]}
-              </button>
-            ))}
-            {documento ? null : (
-              <button
-                type="button"
-                aria-current={panel === 'especificacion' ? 'step' : undefined}
-                onClick={() => abrir('especificacion')}
-                className={`ml-auto my-1.5 inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold whitespace-nowrap transition-colors ${
-                  panel === 'especificacion'
-                    ? 'border-acento bg-acento-fondo text-marca'
-                    : 'border-borde bg-suave/70 text-texto hover:border-marca/30 hover:bg-suave'
-                }`}
-              >
-                <FileText size={14} aria-hidden />
-                <span>{NOMBRES.especificacion}</span>
-                <span className="font-normal text-tenue">· opcional</span>
-              </button>
-            )}
+                  <FileText size={14} aria-hidden />
+                  <span>{NOMBRES.especificacion}</span>
+                  <span className="font-normal text-tenue">· opcional</span>
+                </button>
+              )}
+            </div>
           </nav>
         </header>
         <div key={panel} className="seguro-abajo @container relative min-h-0 flex-1 overflow-y-auto p-3 sm:p-4 lg:p-6">
