@@ -34,6 +34,8 @@ let automaticas: object[] = [];
 let listas: object[] = [];
 const cotizados: unknown[] = [];
 let canceladas = 0;
+/** Lo que no tiene la oferta. */
+let faltan: string[] = [];
 let soloPractica = true;
 let vigente = true;
 /** Órdenes recibidas y cómo responde ASWO a la próxima. */
@@ -131,7 +133,7 @@ const aswo = createServer((q, r) => {
             net: 4000,
             tax: 760,
             total: 4760,
-            missing_items: [],
+            missing_items: faltan,
             estimated_days: 3,
             deposit_pct: null,
             terms: null,
@@ -493,10 +495,27 @@ test('el pedido rápido y la compra calzada salen juntos y se compra por uno sol
   const rapido = await cotizaciones.pedir(ana, id, await pedido({ ...p, tipo: 'rapido', horas: 4 }));
   const calzada = await cotizaciones.pedir(ana, id, await pedido(p));
   assert.match(JSON.stringify(await cotizaciones.situacion(ana, id)), /^{"solicitudes":\[.*calzada.*rapido/);
+  const otra = async (cual: string) => (await cotizaciones.listar(ana, id)).cotizaciones.find((c) => c.id === cual)!;
+  const antes = canceladas;
+
+  // Si ASWO no deja cancelar la otra, la compra vale igual y la otra queda bloqueada.
+  alAnular = 409;
   await cotizaciones.comprar(ana, rapido.id, { oferta: 'of1', total: 4760 });
-  const otra = (await cotizaciones.listar(ana, id)).cotizaciones.find((c) => c.id === calzada.id);
-  assert.match(otra!.impedimento!, /Ya compraste estos materiales a Práctica/);
+  alAnular = 200;
+  assert.match((await otra(calzada.id)).impedimento!, /Ya compraste estos materiales a Práctica/);
   await assert.rejects(cotizaciones.comprar(ana, calzada.id, { oferta: 'of1', total: 4760 }), /Ya compraste/);
+
+  // Si a la oferta le falta algo, la otra sigue abierta; con todo, se cancela sola.
+  await cotizaciones.anularCompra(ana, rapido.id);
+  faltan = ['OSB'];
+  await cotizaciones.comprar(ana, rapido.id, { oferta: 'of1', total: 4760 });
+  assert.deepEqual([(await otra(calzada.id)).estado, (await otra(calzada.id)).impedimento], ['enviada', null]);
+  faltan = [];
+  await cotizaciones.anularCompra(ana, rapido.id);
+  await cotizaciones.comprar(ana, rapido.id, { oferta: 'of1', total: 4760 });
+  assert.equal((await otra(calzada.id)).estado, 'cancelada');
+  assert.equal((await otra(rapido.id)).estado, 'enviada');
+  assert.equal(canceladas, antes + 1);
 });
 
 test('una solicitud puede llevar partidas y materiales de la lista, pero no ir vacía', async () => {

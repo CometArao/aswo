@@ -477,7 +477,26 @@ export class Cotizaciones {
     });
     const enviada = new Date().toISOString();
     await this.#repo.marcarEnviada(compra.id, enviada);
+    if (!compra.oferta.faltan.length) await this.#cerrarGemelas(quien, c);
     return { ...compra, enviada };
+  }
+
+  /**
+   * Se compró todo: los otros pedidos del mismo envío ya no hacen falta. Si alguno no se puede
+   * cancelar, la compra sigue en pie y ese queda bloqueado con el aviso para cancelarlo a mano.
+   */
+  async #cerrarGemelas(quien: Usuario, c: CotizacionGuardada): Promise<void> {
+    const gemelas = (await this.#repo.listar(quien.empresa.id, c.obraId)).filter(
+      (x) => x.aswoId && x.estado === 'enviada' && !x.compra && sonGemelas(x, c),
+    );
+    for (const x of gemelas) {
+      try {
+        await this.#aswo.cancelar(x.aswoId!);
+        await this.#repo.cancelar(x.id, quien.nombre);
+      } catch (e) {
+        console.error('No se pudo cancelar el otro pedido', x.id, e instanceof Error ? e.message : e);
+      }
+    }
   }
 
   async estadoOrden(quien: Usuario, id: string): Promise<EstadoOrden> {
@@ -562,11 +581,18 @@ export class Cotizaciones {
   }
 }
 
-/** El mismo envío sale como pedido rápido y como compra calzada: se compra por una sola de las dos. */
+/** Los mismos materiales en el mismo envío: uno como pedido rápido y otro como compra calzada. */
+function sonGemelas(a: CotizacionGuardada, b: CotizacionGuardada): boolean {
+  const clave = (x: CotizacionGuardada) => JSON.stringify(x.items.map((i) => [i.partida, i.nombre, i.unidad]).sort());
+  return a.id !== b.id && mismoEnvio(a, b) && clave(a) === clave(b);
+}
+
+/** Con una oferta completa ya no se compra por la otra. Si faltó algo, la otra sigue abierta para completarlo. */
 function yaComprado(c: CotizacionGuardada, todas: CotizacionGuardada[]): string | null {
   if (c.compra) return null;
-  const clave = (x: CotizacionGuardada) => JSON.stringify(x.items.map((i) => [i.partida, i.nombre, i.unidad]).sort());
-  const otra = todas.find((x) => x.id !== c.id && x.estado === 'enviada' && x.compra && mismoEnvio(x, c) && clave(x) === clave(c));
+  const otra = todas.find(
+    (x) => x.estado === 'enviada' && x.compra && !x.compra.oferta.faltan.length && sonGemelas(x, c),
+  );
   return otra
     ? `Ya compraste estos materiales a ${otra.compra!.oferta.proveedor}. Cancela este pedido para que no sigan cotizando.`
     : null;

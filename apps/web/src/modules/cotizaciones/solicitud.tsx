@@ -162,6 +162,9 @@ function Aprobacion({ obra, c, oferta, cerrar }: { obra: string | null; c: Solic
         ) : null}
         <p className="text-tenue">
           Queda registrada a tu nombre. ASWO le envía la orden de compra al proveedor para que la acepte.
+          {oferta.faltan.length
+            ? ' Los demás pedidos siguen abiertos para completar lo que falta.'
+            : ' Como tiene todos los materiales, cancelo los demás pedidos de este envío y les aviso.'}
         </p>
         <Aviso error={comprar.error} />
         <Boton className="w-full" cargando={comprar.isPending} onClick={() => comprar.mutate()}>
@@ -346,7 +349,7 @@ export function Solicitud({ obra, c, abierta }: { obra: string | null; c: Solici
               </p>
             ) : null}
             {c.compra && !obra ? <TarjetaCompra obra={obra} c={c} /> : null}
-            {!c.compra && c.impedimento && data?.ofertas.length ? (
+            {!c.compra && c.impedimento ? (
               <p className="rounded-lg bg-acento-fondo p-3 text-sm">
                 <strong>Todavía no se puede comprar.</strong> {c.impedimento}
               </p>
@@ -355,7 +358,11 @@ export function Solicitud({ obra, c, abierta }: { obra: string | null; c: Solici
             {data ? (
               <>
                 {c.compra ? null : <Avance c={data} total={c.proveedores.length} />}
-                <Cuadro c={data} elegir={c.compra || c.impedimento ? null : setElegida} />
+                <Cuadro
+                  // Ya se compró: no se recomienda ni se espera a nadie más.
+                  c={c.compra ? { ...data, recomendacion: null, ahorro: null } : data}
+                  elegir={c.compra || c.impedimento ? null : setElegida}
+                />
                 {c.compra ? null : <Espera pendientes={data.pendientes} noCotizan={noCotizan} />}
               </>
             ) : error ? null : (
@@ -364,12 +371,14 @@ export function Solicitud({ obra, c, abierta }: { obra: string | null; c: Solici
             <Enlaces c={c} empresa={empresa} />
             <div className="flex flex-wrap items-center gap-2 border-t border-borde pt-4">
               <p className="mr-auto text-xs text-tenue">
-                {data?.pendientes.length ? 'Reviso las respuestas cada 30 segundos.' : null}
+                {!c.compra && data?.pendientes.length ? 'Reviso las respuestas cada 30 segundos.' : null}
               </p>
-              <Boton estilo="borde" disabled={isFetching} onClick={() => void refetch()}>
-                <RefreshCw size={16} className={isFetching ? 'animate-spin' : ''} aria-hidden />
-                Actualizar
-              </Boton>
+              {c.compra ? null : (
+                <Boton estilo="borde" disabled={isFetching} onClick={() => void refetch()}>
+                  <RefreshCw size={16} className={isFetching ? 'animate-spin' : ''} aria-hidden />
+                  Actualizar
+                </Boton>
+              )}
               {cancelable ? (
                 <Boton estilo="borde" onClick={() => setCancelando(true)}>
                   Cancelar pedido

@@ -17,7 +17,7 @@ Estado al 19 de diciembre de 2026. Rama de trabajo `feat/agente-abastecimiento`;
 1. Pedir materiales por chat, pegando una lista, con Excel o CSV (lector propio, sin dependencias, en `apps/web/src/lib/planilla.ts`) o con la especificación.
 2. Datos de la empresa (RUT con dígito verificador, giro y dirección), despacho opcional y forma de pago. El agente anota lo que dice la persona y el código lo revisa.
 3. Confirmados los materiales, la etapa Pedido pregunta solo ubicación (actual o una dirección), fecha requerida y forma de pago (`modules/obras/pedido.tsx`).
-4. El agente recomienda **un pedido rápido (4 h) y una compra calzada (24 h)** y reparte a los proveedores con reglas fijas, sin repetir a nadie (`repartirEnvio` en `cotizacion/domain/armar-envio.ts`, `GET /envio`). La persona toca Empezar (esa es la aprobación) y salen las dos, por correo o WhatsApp. Se compra por una sola: la otra queda bloqueada con el aviso de cancelarla.
+4. El agente recomienda **un pedido rápido (4 h) y una compra calzada (24 h)** y reparte a los proveedores con reglas fijas, sin repetir a nadie (`repartirEnvio` en `cotizacion/domain/armar-envio.ts`, `GET /envio`). La persona toca Empezar (esa es la aprobación) y salen las dos, por correo o WhatsApp. Al aprobar una oferta con todos los materiales, la otra se cancela sola; si le falta algo, sigue abierta para completarlo.
 5. Comparación, recomendación y aprobación.
 6. Orden de compra (PDF con RUT, giro, dirección y forma de pago) enviada al proveedor.
 7. Factura, datos bancarios y pago con comprobante. La aplicación no mueve dinero: la persona paga desde su banco y lo registra.

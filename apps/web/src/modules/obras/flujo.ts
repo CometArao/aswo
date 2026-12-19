@@ -27,7 +27,7 @@ const respuestas = (c: SolicitudVista, activa: boolean) =>
     queryKey: ['comparacion', c.id],
     queryFn: () => api.comparar(c.id),
     enabled: activa && c.estado === 'enviada',
-    refetchInterval: (q) => (q.state.data?.pendientes.length ? 30_000 : false),
+    refetchInterval: (q) => (!c.compra && q.state.data?.pendientes.length ? 30_000 : false),
   });
 export const useComparacion = (c: SolicitudVista, activa = true) => useQuery(respuestas(c, activa));
 
