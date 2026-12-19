@@ -957,7 +957,7 @@ export function Chat({
       const respuesta = nueva.mensajes.at(-1)!;
       const { panel, accion } = respuesta;
       // Solo la respuesta del agente se dice en voz alta; los avisos y lo que escribió la persona, no.
-      if (hayVoz && respuesta.rol === 'agente') void escuchar.leer(respuesta);
+      if (respuesta.rol === 'agente') void escuchar.leer(respuesta);
       if (accion === 'empezar') return empezar();
       // Con el pedido completo se ve la recomendación: volver al formulario sería retroceder.
       const completo = !faltaEnPedido(nueva.pedido).length && (nueva.lista.length > 0 || lugar.recomendar);

@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { LoaderCircle, Mic, Square, Volume2, VolumeX } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { Mensaje } from '@aswo/contracts';
@@ -9,8 +9,10 @@ const MAX_SEGUNDOS = 60;
 const CLAVE_ESCUCHAR = 'aswo:respuestas-con-voz';
 
 /** El servidor dice si tiene ElevenLabs configurado. Sin eso, la voz no aparece. */
+const ESTADO_VOZ = { queryKey: ['voz'], queryFn: api.estadoVoz, staleTime: Infinity, retry: false };
+
 export function useVozDisponible(): boolean {
-  const { data } = useQuery({ queryKey: ['voz'], queryFn: api.estadoVoz, staleTime: Infinity, retry: false });
+  const { data } = useQuery(ESTADO_VOZ);
   return Boolean(data?.disponible) && typeof MediaRecorder !== 'undefined' && Boolean(navigator.mediaDevices);
 }
 
@@ -61,9 +63,24 @@ const parlante = typeof Audio === 'undefined' ? null : new Audio();
 /** Un instante de silencio, para habilitar el sonido con ese toque. */
 const SILENCIO = 'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQIAAAAAAA==';
 let habilitado = false;
+/** El navegador no dejó sonar esta respuesta: parte con el próximo toque. */
+let bloqueada = false;
+
+const vozActiva = () => localStorage.getItem(CLAVE_ESCUCHAR) === '1';
+const tieneRespuesta = () => Boolean(parlante?.src.startsWith('blob:'));
 
 function habilitar() {
-  if (habilitado || !parlante) return;
+  if (!parlante) return;
+  if (bloqueada) {
+    bloqueada = false;
+    parlante.play().then(
+      () => (habilitado = true),
+      () => (bloqueada = true),
+    );
+    return;
+  }
+  // Con una respuesta puesta no se toca: el silencio la cortaría.
+  if (habilitado || tieneRespuesta()) return;
   habilitado = true;
   parlante.src = SILENCIO;
   parlante.play().catch(() => {
@@ -71,18 +88,36 @@ function habilitar() {
   });
 }
 
+// Si quedó activada de antes, cualquier toque o tecla habilita el sonido, también desde la pantalla de inicio.
+if (parlante) {
+  for (const gesto of ['click', 'keydown']) document.addEventListener(gesto, () => vozActiva() && habilitar(), true);
+}
+
+function callar() {
+  bloqueada = false;
+  parlante?.pause();
+}
+
 async function sonar(audio: Blob) {
   if (!parlante) return;
   const url = URL.createObjectURL(audio);
   const anterior = parlante.src;
+  bloqueada = false;
   parlante.src = url;
   if (anterior.startsWith('blob:')) URL.revokeObjectURL(anterior);
-  await parlante.play();
+  try {
+    await parlante.play();
+    habilitado = true;
+  } catch (e) {
+    if (e instanceof DOMException && e.name === 'NotAllowedError') bloqueada = true;
+    throw e;
+  }
 }
 
 /** Si la persona lo eligió, lee en voz alta las respuestas del agente. */
 export function useRespuestasConVoz(alFallar: (mensaje: string) => void) {
-  const [activa, setActiva] = useState(() => localStorage.getItem(CLAVE_ESCUCHAR) === '1');
+  const cache = useQueryClient();
+  const [activa, setActiva] = useState(vozActiva);
   const prendida = useRef(activa);
   const turno = useRef(0);
 
@@ -91,6 +126,9 @@ export function useRespuestasConVoz(alFallar: (mensaje: string) => void) {
     if (!prendida.current || !texto) return;
     const este = ++turno.current;
     try {
+      // La primera respuesta puede llegar antes de saber si el servidor tiene voz.
+      const { disponible } = await cache.ensureQueryData(ESTADO_VOZ);
+      if (!disponible) return;
       const audio = await api.hablar(texto);
       // Pudo apagarla, o llegar otra respuesta, mientras se preparaba el audio.
       if (prendida.current && este === turno.current) await sonar(audio);
@@ -98,7 +136,7 @@ export function useRespuestasConVoz(alFallar: (mensaje: string) => void) {
       if (e instanceof DOMException && e.name === 'AbortError') return;
       alFallar(
         e instanceof DOMException
-          ? 'Tu navegador no dejó sonar la respuesta. Toca el parlante dos veces para volver a activarla.'
+          ? 'Tu navegador pausó la voz. Toca cualquier parte de la pantalla para escuchar la respuesta.'
           : (e as Error).message,
       );
     }
@@ -110,18 +148,12 @@ export function useRespuestasConVoz(alFallar: (mensaje: string) => void) {
     prendida.current = nueva;
     setActiva(nueva);
     localStorage.setItem(CLAVE_ESCUCHAR, nueva ? '1' : '0');
-    if (!nueva) return parlante?.pause();
+    if (!nueva) return callar();
     habilitar();
     if (ultima) void leer(ultima);
   };
 
-  // Si ya estaba activada de antes, el primer toque en la página habilita el sonido.
-  useEffect(() => {
-    if (!activa) return;
-    document.addEventListener('click', habilitar, { once: true });
-    return () => document.removeEventListener('click', habilitar);
-  }, [activa]);
-  useEffect(() => () => parlante?.pause(), []);
+  useEffect(() => callar, []);
 
   return { activa, cambiar, leer };
 }
