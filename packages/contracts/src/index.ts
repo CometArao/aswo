@@ -1,2 +1,3 @@
 export * from './ficha.ts';
 export * from './agente.ts';
+export * from './cuentas.ts';
