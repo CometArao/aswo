@@ -1,7 +1,7 @@
 import type { Producto, ProductoNuevo } from '@aswo/contracts';
 import type { Db } from '../../../shared/db.ts';
 import type { RepositorioCatalogo } from '../application/catalogo.ts';
-import { sinTildes } from '../domain/busqueda.ts';
+import { palabras } from '../domain/busqueda.ts';
 
 const LOTE = 1000;
 const COLUMNAS = 'tienda, sku, nombre, marca, categoria, unidad, precio, precio_al, url, imagen, grupo, busqueda';
@@ -13,15 +13,22 @@ export class CatalogoSql implements RepositorioCatalogo {
     this.#db = db;
   }
 
-  buscar(consulta: string, f: { tienda?: string | undefined; desde: number; limite: number }): Promise<Producto[]> {
+  buscar(
+    consultas: string[],
+    f: { minimo: number; tienda?: string | undefined; desde: number; limite: number },
+  ): Promise<Producto[]> {
+    const todas = f.minimo === consultas.length;
     return this.#db.sql<Producto>(
       `select id::int, tienda, sku, nombre, marca, categoria, unidad, precio,
               to_char(precio_al, 'YYYY-MM-DD') as "precioAl", url, imagen, grupo
        from productos
-       where vector @@ to_tsquery('simple', $1) and ($2::text is null or tienda = $2)
-       order by precio is null, ts_rank(vector, to_tsquery('simple', $1), 1) desc, precio, id
+       cross join lateral (
+         select count(*) as tiene from unnest($5::text[]) p where vector @@ to_tsquery('simple', p)
+       ) c
+       where vector @@ to_tsquery('simple', $1) and ($2::text is null or tienda = $2) and tiene >= $6
+       order by tiene desc, precio is null, ts_rank(vector, to_tsquery('simple', $1), 1) desc, precio, id
        limit $3 offset $4`,
-      [consulta, f.tienda ?? null, f.limite, f.desde],
+      [consultas.join(todas ? ' & ' : ' | '), f.tienda ?? null, f.limite, f.desde, consultas, f.minimo],
     );
   }
 
@@ -34,7 +41,7 @@ export class CatalogoSql implements RepositorioCatalogo {
         const filas = productos.slice(i, i + LOTE).map(({ precioAl, ...p }) => ({
           ...p,
           precio_al: precioAl,
-          busqueda: sinTildes([p.nombre, p.marca, p.categoria].filter(Boolean).join(' ')),
+          busqueda: palabras([p.nombre, p.marca, p.categoria].join(' ')).join(' '),
         }));
         await sql(
           `insert into carga (${COLUMNAS})

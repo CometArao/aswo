@@ -21,6 +21,13 @@ export type ProductoNuevo = z.infer<typeof ProductoNuevo>;
 
 export type Producto = ProductoNuevo & { id: number };
 
+export interface ResultadoCatalogo {
+  productos: Producto[];
+  hayMas: boolean;
+  /** Ninguno tiene todas las palabras buscadas. */
+  parecidos: boolean;
+}
+
 export const BuscarProductos = z.object({
   q: z.string().trim().min(2, 'Escribe al menos 2 letras.').max(100),
   tienda: z.enum(TIENDAS).optional(),

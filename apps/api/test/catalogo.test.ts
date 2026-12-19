@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import type { ProductoNuevo } from '@aswo/contracts';
 import { Catalogo } from '../src/modules/catalogo/application/catalogo.ts';
-import { consulta } from '../src/modules/catalogo/domain/busqueda.ts';
+import { consultas } from '../src/modules/catalogo/domain/busqueda.ts';
 import { CatalogoSql } from '../src/modules/catalogo/infrastructure/catalogo-sql.ts';
 import { abrirDb } from '../src/shared/db.ts';
 
@@ -38,6 +38,20 @@ test('busca sin importar tildes, plurales ni coma decimal', async () => {
   assert.equal((await catalogo.buscar({ q: 'osb', pagina: 1 })).productos[0]!.precio, 15000);
 });
 
+test('entiende medidas pegadas y ofrece parecidos si nada coincide completo', async () => {
+  await catalogo.cargar([
+    producto('1', 'Tablero OSB 11,1mm 1,22x2,44', 12000),
+    producto('2', 'Tablero OSB 9.5 mm', 9000),
+    producto('3', 'Pintura 11.1 litros', 5000),
+  ]);
+  const exacta = await catalogo.buscar({ q: 'osb 11.1 mm 1.22 x 2.44', pagina: 1 });
+  assert.deepEqual([exacta.parecidos, exacta.productos.length], [false, 1]);
+  const { parecidos, productos } = await catalogo.buscar({ q: 'Plancha OSB 11,1 mm', pagina: 1 });
+  assert.equal(parecidos, true);
+  assert.deepEqual(productos.map((p) => p.sku), ['1', '2']);
+  await catalogo.cargar([producto('1', 'Plancha OSB 11,1 mm', 15000)]);
+});
+
 test('una carga nueva actualiza, quita lo que ya no está y conserva los id', async () => {
   const antes = (await catalogo.buscar({ q: 'osb', tienda: 'easy', pagina: 1 })).productos[0]!;
   await catalogo.cargar([producto('1', 'Plancha OSB 11,1 mm', 16000)]);
@@ -47,6 +61,6 @@ test('una carga nueva actualiza, quita lo que ya no está y conserva los id', as
 });
 
 test('lo que se escribe nunca rompe la consulta', async () => {
-  assert.equal(consulta("' & ! :*"), null);
+  assert.deepEqual(consultas("' & ! :*"), []);
   for (const q of ["o'sb", 'osb | (', '1/2"', "a':* & !b", '\\ %']) await catalogo.buscar({ q, pagina: 1 });
 });

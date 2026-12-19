@@ -1,10 +1,14 @@
-import type { BuscarProductos, Producto, ProductoNuevo } from '@aswo/contracts';
-import { consulta } from '../domain/busqueda.ts';
+import type { BuscarProductos, Producto, ProductoNuevo, ResultadoCatalogo } from '@aswo/contracts';
+import { consultas } from '../domain/busqueda.ts';
 
 const POR_PAGINA = 20;
 
 export interface RepositorioCatalogo {
-  buscar(consulta: string, filtro: { tienda?: string | undefined; desde: number; limite: number }): Promise<Producto[]>;
+  /** Los que tienen al menos `minimo` de las palabras; primero los que tienen más. */
+  buscar(
+    consultas: string[],
+    filtro: { minimo: number; tienda?: string | undefined; desde: number; limite: number },
+  ): Promise<Producto[]>;
   /** Deja en el catálogo exactamente estos productos. */
   reemplazar(productos: ProductoNuevo[]): Promise<void>;
 }
@@ -16,11 +20,19 @@ export class Catalogo {
     this.#repo = repo;
   }
 
-  async buscar({ q, tienda, pagina }: BuscarProductos): Promise<{ productos: Producto[]; hayMas: boolean }> {
-    const c = consulta(q);
-    if (!c) return { productos: [], hayMas: false };
-    const filas = await this.#repo.buscar(c, { tienda, desde: (pagina - 1) * POR_PAGINA, limite: POR_PAGINA + 1 });
-    return { productos: filas.slice(0, POR_PAGINA), hayMas: filas.length > POR_PAGINA };
+  /** Si nada tiene todas las palabras, entrega los parecidos: las tiendas no escriben todas igual. */
+  async buscar({ q, tienda, pagina }: BuscarProductos): Promise<ResultadoCatalogo> {
+    const c = consultas(q);
+    if (!c.length) return { productos: [], hayMas: false, parecidos: false };
+    const exacta = { minimo: c.length, tienda };
+    const parecidos = c.length > 1 && !(await this.#repo.buscar(c, { ...exacta, desde: 0, limite: 1 })).length;
+    const filas = await this.#repo.buscar(c, {
+      ...exacta,
+      ...(parecidos ? { minimo: Math.ceil(c.length / 2) } : {}),
+      desde: (pagina - 1) * POR_PAGINA,
+      limite: POR_PAGINA + 1,
+    });
+    return { productos: filas.slice(0, POR_PAGINA), hayMas: filas.length > POR_PAGINA, parecidos };
   }
 
   cargar(productos: ProductoNuevo[]): Promise<void> {
