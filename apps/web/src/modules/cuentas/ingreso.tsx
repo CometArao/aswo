@@ -3,20 +3,27 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router';
 import type { Usuario } from '@aswo/contracts';
 import { api } from '../../lib/api';
+import { AvisoSinConexion, BotonInstalar } from '../../lib/pwa';
 import logo from '../../ui/logo.svg';
 import { Aviso, Boton, Campo, Cargando } from '../../ui/piezas';
 import { useEntrar } from './sesion';
 
 function Marco({ titulo, children, pie }: { titulo: string; children: ReactNode; pie?: ReactNode }) {
   return (
-    <main className="flex min-h-dvh flex-col items-center justify-center bg-marca px-4 py-10">
-      <img src={logo} alt="ASWO" className="mb-6 w-44" />
-      <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl sm:p-8">
-        <h1 className="mb-5 text-center text-xl font-bold">{titulo}</h1>
-        {children}
-      </div>
-      {pie ? <p className="mt-5 text-sm text-sobre-marca">{pie}</p> : null}
-    </main>
+    <div className="flex min-h-dvh flex-col bg-marca">
+      <AvisoSinConexion />
+      <main className="seguro-arriba seguro-abajo seguro-lados flex flex-1 flex-col items-center justify-center px-4 py-8 sm:py-10">
+        <img src={logo} alt="ASWO" className="mb-6 w-36 sm:w-44" />
+        <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl sm:p-8">
+          <h1 className="mb-5 text-center text-xl font-bold">{titulo}</h1>
+          {children}
+        </div>
+        {pie ? <p className="mt-5 text-center text-sm text-sobre-marca">{pie}</p> : null}
+        <div className="mt-4">
+          <BotonInstalar />
+        </div>
+      </main>
+    </div>
   );
 }
 

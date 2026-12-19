@@ -51,11 +51,11 @@ function Pagar({ c, orden, listo }: { c: SolicitudVista; orden: EstadoOrden; lis
       ) : (
         <>
           {orden.banco.length ? (
-            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+            <dl className="grid grid-cols-1 gap-x-4 gap-y-1.5 min-[400px]:grid-cols-[auto_1fr]">
               {orden.banco.map((b) => (
                 <div key={b.nombre} className="contents">
                   <dt className="text-tenue">{b.nombre}</dt>
-                  <dd className="font-semibold break-words select-all">{b.valor}</dd>
+                  <dd className="min-w-0 font-semibold break-words select-all">{b.valor}</dd>
                 </div>
               ))}
             </dl>
@@ -77,7 +77,7 @@ function Pagar({ c, orden, listo }: { c: SolicitudVista; orden: EstadoOrden; lis
         </>
       )}
       <Aviso error={pagar.error} />
-      <Boton type="submit" cargando={pagar.isPending}>
+      <Boton type="submit" cargando={pagar.isPending} className="w-full sm:w-auto">
         {credito ? 'Confirmar la compra a crédito' : 'Registrar el pago'}
       </Boton>
     </form>
@@ -102,7 +102,7 @@ function Recibir({ c, listo }: { c: SolicitudVista; listo: () => Promise<unknown
         className={`${CAJA} h-11`}
       />
       <Aviso error={recibir.error} />
-      <Boton type="submit" estilo="marca" cargando={recibir.isPending}>
+      <Boton type="submit" estilo="marca" cargando={recibir.isPending} className="w-full sm:w-auto">
         Confirmar que llegó
       </Boton>
     </form>

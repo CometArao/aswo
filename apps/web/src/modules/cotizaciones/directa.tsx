@@ -10,8 +10,8 @@ export const useDirectas = () => useQuery({ queryKey: claveCotizaciones(null), q
 export function PaginaCotizaciones() {
   const { data, error, isPending } = useDirectas();
   return (
-    <main className="mx-auto w-full max-w-3xl space-y-4 p-4">
-      <h1 className="text-2xl font-bold">Cotizaciones anteriores</h1>
+    <main className="@container mx-auto w-full max-w-4xl space-y-4 p-4 sm:p-6">
+      <h1 className="text-xl font-bold sm:text-2xl">Cotizaciones anteriores</h1>
       <Aviso error={error} />
       {isPending ? <Cargando /> : null}
       {data?.map((c, i) => (

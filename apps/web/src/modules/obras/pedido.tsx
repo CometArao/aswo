@@ -85,7 +85,7 @@ function Empresa() {
   const [editando, setEditando] = useState(!completa);
   return (
     <section className={`${TARJETA} space-y-3 p-4 text-sm`}>
-      <div className="flex items-start justify-between gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 className="text-base font-bold">Tu empresa</h3>
           <p className="break-words text-tenue">
@@ -121,7 +121,7 @@ function Entrega({ obra }: { obra: VistaObra }) {
         />
         Con despacho
       </label>
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-3 @lg:grid-cols-2">
         <label className="block text-sm font-semibold text-texto">
           <span className="mb-1.5 block">Comuna</span>
           <select
@@ -279,7 +279,7 @@ function Formulario({ obra, vista, enviada }: { obra: VistaObra; vista: VistaCot
             <p className="text-tenue">{otroTipo ? 'Lo elegiste tú.' : decision.motivo}</p>
           </div>
         </div>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 @lg:grid-cols-2">
           <label className="block font-semibold text-texto">
             <span className="mb-1.5 block">Tipo de pedido</span>
             <select
@@ -365,7 +365,7 @@ function Formulario({ obra, vista, enviada }: { obra: VistaObra; vista: VistaCot
               {p.registrados.length ? null : (
                 <p className="text-sm text-tenue">No hay proveedores disponibles en ASWO.</p>
               )}
-              <div className="grid gap-2 sm:grid-cols-2">
+              <div className="grid gap-2 @lg:grid-cols-2">
                 {p.registrados.map((r) => (
                   <label key={r.id} className="flex items-start gap-3 rounded-lg border border-borde p-3 text-sm">
                     {casilla(r)}
@@ -388,7 +388,7 @@ function Formulario({ obra, vista, enviada }: { obra: VistaObra; vista: VistaCot
               {p.nuevos.length ? null : (
                 <p className="text-sm text-tenue">No encontramos ferreterías nuevas a menos de 50 km.</p>
               )}
-              <div className="grid gap-2 sm:grid-cols-2">
+              <div className="grid gap-2 @lg:grid-cols-2">
                 {p.nuevos.map((n) => (
                   <div key={n.id} className="space-y-2 rounded-lg border border-borde p-3 text-sm">
                     <label className="flex items-start gap-3">

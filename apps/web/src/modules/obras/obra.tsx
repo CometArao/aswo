@@ -65,34 +65,50 @@ function Mesa({ obra }: { obra: VistaObra }) {
   };
 
   return (
-    <main className="flex h-[calc(100dvh-4rem)] flex-col lg:flex-row">
-      <Pestanas
-        nombre="Qué ver"
-        opciones={{ chat: 'Conversación', resultados: NOMBRES[panel] }}
-        valor={vista}
-        cambiar={setVista}
-        className="m-2 shrink-0 lg:hidden"
-      />
+    <main className="flex min-h-0 flex-1 flex-col md:flex-row">
+      {/* En celular el título, volver y el cambio Chat/Resultados siempre quedan a la mano. */}
+      <div className="shrink-0 border-b border-borde bg-white px-3 pt-1.5 pb-2 md:hidden">
+        <div className="flex items-center gap-1">
+          <Link
+            to="/obras"
+            aria-label="Volver a tus compras"
+            className="-ml-1.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg hover:bg-suave"
+          >
+            <ArrowLeft size={20} />
+          </Link>
+          <h1 className="min-w-0 flex-1 truncate text-base font-bold">{obra.nombre}</h1>
+        </div>
+        <Pestanas
+          nombre="Qué ver"
+          opciones={{ chat: 'Conversación', resultados: NOMBRES[panel] }}
+          valor={vista}
+          cambiar={setVista}
+          className="mt-1"
+        />
+      </div>
+
       <section
         aria-label="Agente"
-        className={`min-h-0 flex-1 border-borde lg:block lg:w-[27rem] lg:flex-none lg:border-r ${vista === 'chat' ? '' : 'hidden'}`}
+        className={`min-h-0 flex-1 border-borde md:block md:w-[21rem] md:flex-none md:border-r lg:w-[25rem] xl:w-[28rem] ${
+          vista === 'chat' ? 'flex flex-col' : 'hidden'
+        }`}
       >
         <Chat
           obra={obra}
           paso={paso}
           visible={vista === 'chat'}
-          // Al lado se cambia solo; en celular la persona decide cuándo dejar la conversación.
-          mostrar={(p) => (window.matchMedia('(min-width: 64rem)').matches ? ver(p) : abrir(p))}
+          // En tablet y PC cambia el panel del lado; en celular la persona decide cuándo dejar el chat.
+          mostrar={(p) => (window.matchMedia('(min-width: 48rem)').matches ? ver(p) : abrir(p))}
           cargar={setCarga}
         />
       </section>
 
       <section
         aria-label="Resultados"
-        className={`min-h-0 min-w-0 flex-1 flex-col lg:flex ${vista === 'resultados' ? 'flex' : 'hidden'}`}
+        className={`min-h-0 min-w-0 flex-1 flex-col md:flex ${vista === 'resultados' ? 'flex' : 'hidden'}`}
       >
-        <header className="shrink-0 border-b border-borde bg-white px-4 pt-2">
-          <div className="flex items-center gap-1">
+        <header className="shrink-0 border-b border-borde bg-white px-3 md:px-4 md:pt-2">
+          <div className="hidden items-center gap-1 md:flex">
             <Link
               to="/obras"
               aria-label="Volver a tus compras"
@@ -102,20 +118,20 @@ function Mesa({ obra }: { obra: VistaObra }) {
             </Link>
             <h1 className="min-w-0 truncate text-lg font-bold">{obra.nombre}</h1>
           </div>
-          <nav aria-label="Etapas de la compra" className="-mx-4 flex overflow-x-auto px-4 [scrollbar-width:none]">
+          <nav aria-label="Etapas de la compra" className="-mx-3 flex overflow-x-auto px-3 [scrollbar-width:none] md:-mx-4 md:px-4">
             {[...ETAPAS, 'especificacion' as const].map((p, i) => (
               <button
                 key={p}
                 type="button"
                 aria-current={panel === p ? 'step' : undefined}
                 onClick={() => abrir(p)}
-                className={`-mb-px flex min-h-11 items-center gap-2 border-b-2 px-3 text-sm font-semibold whitespace-nowrap ${
-                  panel === p ? 'border-acento' : 'border-transparent text-tenue hover:text-marca'
+                className={`-mb-px flex min-h-11 items-center gap-1.5 border-b-2 px-2.5 text-sm font-semibold whitespace-nowrap sm:gap-2 sm:px-3 ${
+                  panel === p ? 'border-acento text-marca' : 'border-transparent text-tenue hover:text-marca'
                 } ${p === 'especificacion' ? 'ml-auto' : ''}`}
               >
                 {p === 'especificacion' ? null : (
                   <span
-                    className={`flex h-5 w-5 items-center justify-center rounded-full text-xs ${
+                    className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs ${
                       hechas[p] ? 'bg-emerald-600 text-white' : 'bg-borde text-texto'
                     }`}
                   >
@@ -128,7 +144,7 @@ function Mesa({ obra }: { obra: VistaObra }) {
             ))}
           </nav>
         </header>
-        <div key={panel} className="min-h-0 flex-1 overflow-y-auto p-4">
+        <div key={panel} className="seguro-abajo @container min-h-0 flex-1 overflow-y-auto p-3 sm:p-4 lg:p-6">
           <div className="mx-auto max-w-4xl space-y-4">
             {panel === 'materiales' ? (
               <PanelMateriales obra={obra} cargar={() => setCarga(null)} seguir={() => ver('pedido')} />

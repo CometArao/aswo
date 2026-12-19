@@ -22,14 +22,17 @@ export function PanelMateriales({ obra, cargar, seguir }: { obra: VistaObra; car
           opciones={{ lista: `Tu lista${lista.length ? ` (${lista.length})` : ''}`, catalogo: 'Catálogo' }}
           valor={parte}
           cambiar={setElegida}
+          className="w-full @lg:w-auto"
         />
-        <Boton estilo="borde" onClick={cargar} className="sm:ml-auto">
-          <FileSpreadsheet size={16} aria-hidden />
-          Cargar lista
-        </Boton>
-        <Boton estilo="borde" onClick={() => setAMano(true)}>
-          <Plus size={16} aria-hidden />A mano
-        </Boton>
+        <div className="flex w-full gap-2 @lg:ml-auto @lg:w-auto">
+          <Boton estilo="borde" onClick={cargar} className="flex-1 @lg:flex-none">
+            <FileSpreadsheet size={16} aria-hidden />
+            Cargar lista
+          </Boton>
+          <Boton estilo="borde" onClick={() => setAMano(true)} className="flex-1 @lg:flex-none">
+            <Plus size={16} aria-hidden />A mano
+          </Boton>
+        </div>
       </div>
       <Aviso error={error} />
 

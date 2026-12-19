@@ -153,7 +153,7 @@ function Recomendados({ obra, recomendados }: { obra: VistaObra; recomendados: R
           </h3>
           <p className="break-words text-tenue">{r.motivo}</p>
           {r.opciones.length ? (
-            <ul className="mt-2 grid grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] gap-2">
+            <ul className="mt-2 grid grid-cols-1 gap-2 @[23rem]:grid-cols-2">
               {r.opciones.map((p) => (
                 <TarjetaProducto
                   key={p.id}
@@ -187,14 +187,14 @@ function Burbuja({
   if (m.rol === 'aviso') return <li className="text-center text-xs text-tenue">{m.texto}</li>;
   if (m.rol === 'persona') {
     return (
-      <li className="ml-10 w-fit self-end rounded-2xl rounded-br-sm bg-marca px-3.5 py-2.5 text-sm break-words whitespace-pre-line text-white">
+      <li className="ml-6 w-fit self-end rounded-2xl rounded-br-sm bg-marca px-3.5 py-2.5 text-sm break-words whitespace-pre-line text-white sm:ml-10">
         {m.texto}
       </li>
     );
   }
   const propuesta = obra.propuestas.find((p) => p.id === m.propuestaId);
   return (
-    <li className={m.recomendados.length ? '' : 'mr-6'} data-ultimo={ultimo || undefined}>
+    <li className={m.recomendados.length ? '' : 'mr-4 sm:mr-6'} data-ultimo={ultimo || undefined}>
       <div className="w-fit rounded-2xl rounded-bl-sm bg-fondo px-3.5 py-2.5 text-sm break-words whitespace-pre-line">
         {m.texto}
         {m.citas.map((c, i) => (
@@ -210,7 +210,7 @@ function Burbuja({
         <button
           type="button"
           onClick={() => mostrar(m.panel!)}
-          className="mt-1 min-h-11 text-sm font-semibold underline underline-offset-2 lg:hidden"
+          className="mt-1 min-h-11 text-sm font-semibold underline underline-offset-2 md:hidden"
         >
           {VER[m.panel]}
         </button>
@@ -400,9 +400,13 @@ export function Chat({
   }, [obra.mensajes.length, enviando, visible, recomienda, paso?.texto]);
 
   return (
-    <div className="flex h-full flex-col bg-white">
-      <ul className="flex flex-1 flex-col gap-3 overflow-y-auto p-4" aria-live="polite" aria-label="Conversación">
-        <li className="mr-6 space-y-3">
+    <div className="flex h-full min-h-0 flex-col bg-white">
+      <ul
+        className="@container flex flex-1 flex-col gap-3 overflow-y-auto p-3 sm:p-4"
+        aria-live="polite"
+        aria-label="Conversación"
+      >
+        <li className="mr-4 space-y-3 sm:mr-6">
           <p className="w-fit rounded-2xl rounded-bl-sm bg-fondo px-3.5 py-2.5 text-sm">
             Dime qué necesitas comprar o qué vas a construir. Busco los materiales, cotizo con los proveedores y te aviso
             cuando haya que decidir.
@@ -432,7 +436,7 @@ export function Chat({
             </li>
           </>
         ) : paso ? (
-          <li className="mr-6 space-y-2 rounded-2xl border border-acento bg-acento-fondo p-3.5 text-sm">
+          <li className="mr-4 space-y-2 rounded-2xl border border-acento bg-acento-fondo p-3.5 text-sm sm:mr-6">
             <p className="flex items-center gap-1.5 text-xs font-semibold text-acento-texto">
               <Sparkles size={14} aria-hidden />
               Lo que sigue
@@ -443,7 +447,7 @@ export function Chat({
         ) : null}
         <li ref={fin} aria-hidden />
       </ul>
-      <div className="space-y-2 border-t border-borde p-3">
+      <div className="space-y-2 border-t border-borde px-3 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         <Aviso error={problema ?? conversar.error ?? subir.error} />
         <Compositor
           enviar={enviar}

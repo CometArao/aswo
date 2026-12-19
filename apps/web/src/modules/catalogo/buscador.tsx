@@ -122,8 +122,8 @@ export function Buscador({
   const productos = data?.pages.flatMap((p) => p.productos) ?? [];
 
   return (
-    <div className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-[1fr_12rem]">
+    <div className="@container space-y-4">
+      <div className="grid gap-3 @md:grid-cols-[1fr_12rem]">
         <Campo
           etiqueta="Buscar producto"
           type="search"
@@ -145,7 +145,10 @@ export function Buscador({
         </label>
       </div>
       {enLista ? (
-        <ul className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0" aria-label="Búsquedas frecuentes">
+        <ul
+          className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-1 [scrollbar-width:none] @md:mx-0 @md:flex-wrap @md:px-0"
+          aria-label="Búsquedas frecuentes"
+        >
           {FRECUENTES.map((f) => (
             <li key={f}>
               <button
@@ -171,7 +174,7 @@ export function Buscador({
         <p className="text-sm text-tenue">Nada coincide con todas las palabras. Estos son parecidos.</p>
       ) : null}
       {productos.length && enLista ? (
-        <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <ul className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 @xl:grid-cols-3">
           {productos.map((p) => (
             <TarjetaProducto key={p.id} p={p} cantidad={enLista(p)} agregar={() => elegir?.(p)} />
           ))}
@@ -217,9 +220,9 @@ export function Buscador({
 
 export function PaginaCatalogo() {
   return (
-    <main className="mx-auto w-full max-w-3xl space-y-4 p-4">
+    <main className="mx-auto w-full max-w-4xl space-y-4 p-4 sm:p-6">
       <div>
-        <h1 className="text-xl font-bold">Catálogo</h1>
+        <h1 className="text-xl font-bold sm:text-2xl">Catálogo</h1>
         <p className="text-sm text-tenue">Precios publicados por las tiendas, como referencia. No son cotizaciones.</p>
       </div>
       <Buscador />

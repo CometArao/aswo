@@ -37,7 +37,7 @@ function Cantidad({ linea, cambiar }: { linea: LineaLista; cambiar: (n: number) 
       >
         <Minus size={16} />
       </button>
-      <div className="w-20 shrink-0">
+      <div className="w-16 shrink-0 sm:w-20">
         <input
           inputMode="decimal"
           aria-label={`Cantidad de ${linea.nombre}`}

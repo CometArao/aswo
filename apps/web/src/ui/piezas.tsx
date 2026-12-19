@@ -62,7 +62,7 @@ export function Pestanas<T extends string>({
           type="button"
           aria-pressed={valor === clave}
           onClick={() => cambiar(clave)}
-          className={`min-h-9 flex-1 rounded-md px-4 text-sm font-semibold whitespace-nowrap ${valor === clave ? 'bg-white' : 'text-tenue'}`}
+          className={`min-h-10 min-w-0 flex-1 truncate rounded-md px-2.5 text-sm font-semibold sm:px-4 ${valor === clave ? 'bg-white shadow-xs' : 'text-tenue'}`}
         >
           {texto}
         </button>
@@ -154,17 +154,25 @@ export function Ventana({ titulo, cerrar, children }: { titulo: string; cerrar: 
         e.preventDefault();
         cerrar();
       }}
-      className="m-auto w-[calc(100%-2rem)] max-w-lg rounded-2xl bg-white p-5 text-marca shadow-xl backdrop:bg-marca/60 sm:p-6"
+      onClick={(e) => {
+        if (e.target === ref.current) cerrar();
+      }}
+      className="m-auto flex max-h-[calc(100dvh-2rem)] w-[calc(100%-1.5rem)] max-w-lg flex-col overflow-hidden rounded-2xl bg-white p-0 text-marca shadow-xl backdrop:bg-marca/60 sm:w-[calc(100%-2rem)]"
     >
-      <div className="mb-4 flex items-start justify-between gap-3">
+      <div className="flex shrink-0 items-start justify-between gap-3 border-b border-borde px-5 py-4 sm:px-6">
         <h2 id={id} className="text-lg font-bold">
           {titulo}
         </h2>
-        <button type="button" onClick={cerrar} aria-label="Cerrar" className="-m-2 p-2 text-tenue hover:text-marca">
+        <button
+          type="button"
+          onClick={cerrar}
+          aria-label="Cerrar"
+          className="-m-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-tenue hover:bg-suave hover:text-marca"
+        >
           <X size={20} />
         </button>
       </div>
-      {children}
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 sm:px-6 sm:py-5">{children}</div>
     </dialog>
   );
 }

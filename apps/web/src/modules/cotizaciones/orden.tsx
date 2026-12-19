@@ -27,8 +27,8 @@ export function PaginaOrden() {
   const compra = c?.compra;
 
   return (
-    <main className="mx-auto w-full max-w-3xl space-y-4 p-4 print:p-0">
-      <div className="flex items-center gap-2 print:hidden">
+    <main className="seguro-abajo mx-auto w-full max-w-4xl space-y-4 p-4 sm:p-6 print:p-0">
+      <div className="flex flex-wrap items-center gap-2 print:hidden">
         <Link
           to={id ? `/obras/${id}?ver=compra` : '/cotizaciones'}
           aria-label="Volver a la compra"
@@ -36,11 +36,12 @@ export function PaginaOrden() {
         >
           <ArrowLeft size={20} />
         </Link>
-        <p className="flex-1 font-semibold">Orden de compra</p>
+        <p className="min-w-0 flex-1 font-semibold">Orden de compra</p>
         {compra ? (
           <Boton estilo="borde" onClick={() => window.print()}>
             <Printer size={16} aria-hidden />
-            Imprimir o guardar PDF
+            <span className="sm:hidden">PDF</span>
+            <span className="hidden sm:inline">Imprimir o guardar PDF</span>
           </Boton>
         ) : null}
       </div>
@@ -71,14 +72,14 @@ export function PaginaOrden() {
             {compra.oferta.condiciones ? <Dato nombre="Condiciones">{compra.oferta.condiciones}</Dato> : null}
             {compra.oferta.anticipo ? <Dato nombre="Anticipo">{`${numero(compra.oferta.anticipo)} %`}</Dato> : null}
           </dl>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left">
+          <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+            <table className="w-full min-w-[26rem] text-left">
               <thead className="border-b border-borde text-xs text-tenue">
                 <tr>
                   <th className="py-2 pr-3">Material</th>
-                  <th className="py-2 pr-3 text-right">Cantidad</th>
-                  <th className="py-2 pr-3 text-right">Neto c/u</th>
-                  <th className="py-2 text-right">Neto</th>
+                  <th className="py-2 pr-3 text-right whitespace-nowrap">Cantidad</th>
+                  <th className="py-2 pr-3 text-right whitespace-nowrap">Neto c/u</th>
+                  <th className="py-2 text-right whitespace-nowrap">Neto</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-borde">
@@ -88,11 +89,11 @@ export function PaginaOrden() {
                       {i.nombre}
                       {i.alternativa ? <span className="block text-tenue">Alternativa: {i.alternativa}</span> : null}
                     </td>
-                    <td className="py-2 pr-3 text-right">
+                    <td className="py-2 pr-3 text-right whitespace-nowrap">
                       {numero(i.cantidad)} {i.unidad}
                     </td>
-                    <td className="py-2 pr-3 text-right">{pesos(i.precio)}</td>
-                    <td className="py-2 text-right">{pesos(i.precio * i.cantidad)}</td>
+                    <td className="py-2 pr-3 text-right whitespace-nowrap">{pesos(i.precio)}</td>
+                    <td className="py-2 text-right whitespace-nowrap">{pesos(i.precio * i.cantidad)}</td>
                   </tr>
                 ))}
               </tbody>

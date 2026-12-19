@@ -18,8 +18,20 @@
 }
 
 @layer base {
+  html {
+    overscroll-behavior-y: none;
+    -webkit-text-size-adjust: 100%;
+  }
   body {
     @apply bg-fondo font-sans text-marca antialiased;
+    overscroll-behavior-y: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  a,
+  button,
+  summary,
+  label {
+    touch-action: manipulation;
   }
   button:not(:disabled),
   summary {
@@ -29,6 +41,18 @@
     outline: 3px solid var(--color-acento);
     outline-offset: 2px;
   }
+}
+
+/* Zonas seguras en celulares y tablets instaladas como app (notch y barra de gestos). */
+.seguro-arriba {
+  padding-top: env(safe-area-inset-top);
+}
+.seguro-abajo {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.seguro-lados {
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
 }
 
 @media (prefers-reduced-motion: reduce) {
