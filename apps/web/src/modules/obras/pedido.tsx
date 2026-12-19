@@ -341,61 +341,89 @@ const PLANES: Record<TipoPedido, { Icono: LucideIcon; tono: string; resumen: str
 
 type Resultado = { estado: 'enviada' } | { estado: 'error'; error: string };
 
-function Plan({ plan, enviando, resultado }: { plan: PlanEnvio; enviando: boolean; resultado: Resultado | undefined }) {
+/** Las filas se comparten entre las dos tarjetas (subgrid): todo queda a la misma altura, con la lista abierta o cerrada. */
+function Plan({
+  plan,
+  enviando,
+  resultado,
+  abierto,
+  alternar,
+}: {
+  plan: PlanEnvio;
+  enviando: boolean;
+  resultado: Resultado | undefined;
+  abierto: boolean;
+  alternar: () => void;
+}) {
   const { Icono, tono, resumen, detalle } = PLANES[plan.tipo];
   const lista = plan.proveedores
     .filter((p) => p.precioLista)
     .sort((a, b) => b.precioLista!.cubiertos - a.precioLista!.cubiertos || a.precioLista!.total - b.precioLista!.total)[0];
   return (
-    <article className={`${TARJETA} flex flex-col p-5 sm:p-6`}>
-      <div className="flex items-start justify-between gap-3">
-        <span className={`flex h-14 w-14 items-center justify-center rounded-full ${tono}`}>
-          <Icono size={26} aria-hidden />
-        </span>
-        {enviando ? (
-          <LoaderCircle size={20} className="animate-spin text-tenue" aria-label="Enviando" />
-        ) : resultado?.estado === 'enviada' ? (
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
-            <CircleCheck size={14} aria-hidden /> Enviado
+    <article className={`${TARJETA} row-span-3 grid grid-rows-subgrid p-5 sm:p-6`}>
+      <div>
+        <div className="flex items-start justify-between gap-3">
+          <span className={`flex h-14 w-14 items-center justify-center rounded-full ${tono}`}>
+            <Icono size={26} aria-hidden />
           </span>
+          {enviando ? (
+            <LoaderCircle size={20} className="animate-spin text-tenue" aria-label="Enviando" />
+          ) : resultado?.estado === 'enviada' ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
+              <CircleCheck size={14} aria-hidden /> Enviado
+            </span>
+          ) : null}
+        </div>
+        <h3 className="mt-4 text-lg font-bold text-marca">{TIPOS_PEDIDO[plan.tipo]}</h3>
+        <p className="text-sm font-medium text-texto">{resumen}</p>
+        <p className="mt-2 text-sm text-tenue">{detalle}</p>
+      </div>
+      <div className="space-y-3">
+        <p className="flex w-fit items-center gap-1.5 rounded-full bg-suave px-3 py-1 text-xs font-medium text-texto">
+          <Clock size={14} className="text-acento-texto" aria-hidden />
+          Responden en {plan.horas} h hábiles
+        </p>
+        <p className="text-sm">
+          {lista ? (
+            <>
+              Desde <strong>{pesos(lista.precioLista!.total)}</strong>{' '}
+              <span className="text-tenue">
+                según lista, por {lista.precioLista!.cubiertos} de {lista.precioLista!.pedidos} materiales
+              </span>
+            </>
+          ) : (
+            <span className="text-tenue">El precio llega con cada cotización</span>
+          )}
+        </p>
+      </div>
+      <div className="border-t border-borde pt-2 text-sm">
+        <button
+          type="button"
+          aria-expanded={abierto}
+          onClick={alternar}
+          className="flex min-h-11 w-full items-center justify-between gap-2 text-left font-semibold text-marca"
+        >
+          Se lo pido a {contar(plan.proveedores.length, 'proveedor', 'proveedores')}
+          <ChevronDown size={16} className={`transition-transform ${abierto ? 'rotate-180' : ''}`} aria-hidden />
+        </button>
+        {abierto ? (
+          <ul className="space-y-1.5 pb-1">
+            {plan.proveedores.map((p) => (
+              <li key={p.id} className="flex justify-between gap-3">
+                <span className="min-w-0 break-words">{p.nombre.replace(/\s*\(Demo\)$/, '')}</span>
+                <span className="shrink-0 text-tenue">
+                  {p.km !== null ? `${p.km.toLocaleString('es-CL', { maximumFractionDigits: 1 })} km` : p.comuna}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {resultado?.estado === 'error' ? (
+          <div className="mt-3">
+            <Aviso error={resultado.error} />
+          </div>
         ) : null}
       </div>
-      <h3 className="mt-4 text-lg font-bold text-marca">{TIPOS_PEDIDO[plan.tipo]}</h3>
-      <p className="text-sm font-medium text-texto">{resumen}</p>
-      <p className="mt-2 flex-1 text-sm text-tenue">{detalle}</p>
-      <p className="mt-4 flex w-fit items-center gap-1.5 rounded-full bg-suave px-3 py-1 text-xs font-medium text-texto">
-        <Clock size={14} className="text-acento-texto" aria-hidden />
-        Responden en {plan.horas} h hábiles
-      </p>
-      {lista ? (
-        <p className="mt-3 text-sm">
-          Desde <strong>{pesos(lista.precioLista!.total)}</strong>{' '}
-          <span className="text-tenue">
-            según lista, por {lista.precioLista!.cubiertos} de {lista.precioLista!.pedidos} materiales
-          </span>
-        </p>
-      ) : null}
-      <details className="group mt-3 border-t border-borde pt-2 text-sm">
-        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 font-semibold text-marca">
-          Se lo pido a {contar(plan.proveedores.length, 'proveedor', 'proveedores')}
-          <ChevronDown size={16} className="transition-transform group-open:rotate-180" aria-hidden />
-        </summary>
-        <ul className="space-y-1.5 pb-1">
-          {plan.proveedores.map((p) => (
-            <li key={p.id} className="flex justify-between gap-3">
-              <span className="min-w-0 break-words">{p.nombre.replace(/\s*\(Demo\)$/, '')}</span>
-              <span className="shrink-0 text-tenue">
-                {p.km !== null ? `${p.km.toLocaleString('es-CL', { maximumFractionDigits: 1 })} km` : p.comuna}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </details>
-      {resultado?.estado === 'error' ? (
-        <div className="mt-3">
-          <Aviso error={resultado.error} />
-        </div>
-      ) : null}
     </article>
   );
 }
@@ -435,6 +463,8 @@ function Recomendado({
   const [{ materiales, partidas }] = useState(() => porPedir(obra, vista));
   const [ids, setIds] = useState(() => ({ rapido: crypto.randomUUID(), calzada: crypto.randomUUID() }));
   const [resultados, setResultados] = useState<Partial<Record<TipoPedido, Resultado>>>({});
+  // Las dos listas se abren juntas para compararlas.
+  const [abierto, setAbierto] = useState(false);
   const sinAprobar = vista.partidas.filter((x) => x.impedimento).length;
   const total = materiales.length + partidas.length;
   const punto = puntoDeDireccion(p.calle);
@@ -559,6 +589,8 @@ function Recomendado({
             plan={x}
             enviando={empezar.isPending && resultados[x.tipo]?.estado !== 'enviada'}
             resultado={resultados[x.tipo]}
+            abierto={abierto}
+            alternar={() => setAbierto(!abierto)}
           />
         ))}
       </div>
