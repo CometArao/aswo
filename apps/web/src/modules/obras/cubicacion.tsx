@@ -1,10 +1,17 @@
-import { CircleCheck, Pencil, Plus, Trash2 } from 'lucide-react';
+import { CircleCheck, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
-import { Material, type Cubicacion } from '@aswo/contracts';
+import { Material, type Cubicacion, type Referencia } from '@aswo/contracts';
 import { api } from '../../lib/api';
+import { pesos } from '../../ui/formato';
 import { Aviso, Boton, Campo, Ventana } from '../../ui/piezas';
+import { Buscador, mes, NOMBRE_TIENDA } from '../catalogo/buscador';
 import { leerNumero, numero } from './numeros';
 import { useCambiarObra } from './usar-obra';
+
+const ICONO = 'flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-tenue hover:bg-white hover:text-marca';
+
+const textoReferencia = (r: Referencia) =>
+  `${NOMBRE_TIENDA[r.tienda]}: ${r.nombre}, ${r.precio ? `${pesos(r.precio)} con IVA (${mes(r.precioAl)})` : 'sin precio'}`;
 
 function EditorMaterial({
   inicial,
@@ -22,6 +29,9 @@ function EditorMaterial({
   const [problema, setProblema] = useState<string | null>(null);
   const [unidad, setUnidad] = useState(inicial?.unidad ?? '');
   const [envase, setEnvase] = useState(inicial?.envase ?? '');
+  const [nombre, setNombre] = useState(inicial?.nombre ?? '');
+  const [referencia, setReferencia] = useState<Referencia | null>(inicial?.referencia ?? null);
+  const [buscando, setBuscando] = useState(false);
 
   const alEnviar = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -35,6 +45,7 @@ function EditorMaterial({
       capas: n('capas'),
       perdidas: n('perdidas') / 100,
       contenidoEnvase: n('contenidoEnvase'),
+      referencia,
     });
     if (r.success) guardar(r.data);
     setProblema(r.success ? null : (r.error.issues[0]?.message ?? 'Revisa los datos.'));
@@ -43,8 +54,48 @@ function EditorMaterial({
 
   return (
     <Ventana titulo={inicial ? 'Cambiar material' : 'Nuevo material'} cerrar={cerrar}>
-      <form onSubmit={alEnviar} className="space-y-4">
-        <Campo etiqueta="Material" name="nombre" maxLength={200} defaultValue={inicial?.nombre} required />
+      {buscando ? (
+        <div className="space-y-4">
+          <Buscador
+            inicial={nombre}
+            elegir={({ tienda, nombre, precio, precioAl, url }) => {
+              setNombre(nombre.slice(0, 200));
+              setReferencia({ tienda, nombre, precio, precioAl, url });
+              setBuscando(false);
+            }}
+          />
+          <Boton estilo="borde" className="w-full" onClick={() => setBuscando(false)}>
+            Volver al material
+          </Boton>
+        </div>
+      ) : null}
+      {/* Se oculta en vez de quitarse para no perder lo escrito. */}
+      <form onSubmit={alEnviar} hidden={buscando} className="space-y-4">
+        <Campo
+          etiqueta="Material"
+          name="nombre"
+          maxLength={200}
+          value={nombre}
+          onChange={(e) => setNombre(e.target.value)}
+          required
+        />
+        {referencia ? (
+          <div className="flex items-center gap-2 rounded-lg bg-suave py-1 pl-3 text-sm">
+            <p className="min-w-0 flex-1 break-words">{textoReferencia(referencia)}</p>
+            <button
+              type="button"
+              aria-label="Quitar precio de referencia"
+              className={ICONO}
+              onClick={() => setReferencia(null)}
+            >
+              <X size={16} />
+            </button>
+          </div>
+        ) : null}
+        <Boton estilo="borde" className="w-full" onClick={() => setBuscando(true)}>
+          <Search size={16} aria-hidden />
+          Buscar en el catálogo
+        </Boton>
         <div className="grid grid-cols-2 gap-3">
           <Campo
             etiqueta="Se mide en"
@@ -102,8 +153,6 @@ function EditorMaterial({
   );
 }
 
-const ICONO = 'flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-tenue hover:bg-white hover:text-marca';
-
 export function PanelCubicacion({ obra, cubicacion: c }: { obra: string; cubicacion: Cubicacion }) {
   /** Posición del material que se edita; la siguiente a la última es uno nuevo. */
   const [editando, setEditando] = useState<number | null>(null);
@@ -142,6 +191,13 @@ export function PanelCubicacion({ obra, cubicacion: c }: { obra: string; cubicac
                         <strong>{numero(r.envases)}</strong> × {m.envase} de {numero(m.contenidoEnvase)} {m.unidad}
                       </p>
                       <p className="text-xs break-words text-tenue">{r.explicacion}</p>
+                      {m.referencia?.precio ? (
+                        <p className="text-xs break-words text-tenue">
+                          Referencia: {numero(r.envases)} × {pesos(m.referencia.precio)} ={' '}
+                          <strong>{pesos(r.envases * m.referencia.precio)}</strong> en{' '}
+                          {NOMBRE_TIENDA[m.referencia.tienda]}, con IVA ({mes(m.referencia.precioAl)})
+                        </p>
+                      ) : null}
                     </>
                   ) : (
                     <p className="text-xs text-tenue">Se calcula cuando la partida tenga cantidad y unidad.</p>
