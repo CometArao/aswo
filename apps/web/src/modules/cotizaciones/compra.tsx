@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Check, FileText, Upload } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { numeroOrden, type EstadoOrden } from '@aswo/contracts';
+import { faltaParaRecibir, numeroOrden, type EstadoOrden } from '@aswo/contracts';
 import { api } from '../../lib/api';
 import { pesos } from '../../ui/formato';
 import { Aviso, Boton, CAJA, Cargando, TARJETA, Ventana } from '../../ui/piezas';
@@ -128,6 +128,7 @@ export function TarjetaCompra({ obra, c }: { obra: string | null; c: SolicitudVi
   const { oferta, pagos, recibida } = compra;
   const pagada = !orden?.porPagar && (pagos.some((p) => p.tipo !== 'anticipo') || (orden?.pagado ?? 0) >= oferta.total);
   const aceptada = orden?.estado === 'aceptada' || Boolean(orden?.factura);
+  const porRecibir = orden ? faltaParaRecibir(c.pago, orden, pagos) : null;
   return (
     <section className={`${TARJETA} space-y-4 p-4 text-sm`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -205,9 +206,11 @@ export function TarjetaCompra({ obra, c }: { obra: string | null; c: SolicitudVi
             <p className="break-words text-tenue">
               Recibido por {recibida.por}, {cuando(recibida.fecha)}.{recibida.nota ? ` ${recibida.nota}` : ''}
             </p>
-          ) : aceptada ? (
+          ) : !orden || !aceptada ? null : porRecibir ? (
+            <p className="text-tenue">{porRecibir}</p>
+          ) : (
             <Recibir c={c} listo={actualizar} />
-          ) : null}
+          )}
         </Etapa>
       </ol>
 

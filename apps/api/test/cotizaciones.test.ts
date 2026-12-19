@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, test } from 'node:test';
-import { PedirCotizacion, type Usuario } from '@aswo/contracts';
+import { faltaParaRecibir, PedirCotizacion, type Pago, type Usuario } from '@aswo/contracts';
 import { Agente } from '../src/modules/agente/application/agente.ts';
 import { Cotizaciones } from '../src/modules/cotizacion/application/cotizaciones.ts';
 import { AswoPartner } from '../src/modules/cotizacion/infrastructure/aswo-partner.ts';
@@ -534,12 +534,21 @@ test('después de la factura se paga una vez por etapa, se recibe y ya no se anu
   const pdf = { datos: new TextEncoder().encode('%PDF-1.4'), nombre: 'c.pdf', tipo: 'application/pdf' };
   oc = { status: 'accepted', reject_reason: null };
   await assert.rejects(cotizaciones.registrarPago(ana, id, 1000, pdf), /sube la factura/);
+  // Aceptada pero sin factura o sin pagar, todavía no hay nada que recibir.
+  await assert.rejects(cotizaciones.registrarRecepcion(ana, id, null), /después de la factura/);
   pedidoAswo = { invoice: { number: 'F-12' }, payment_released: true };
   cuenta = { bank: 'Banco Estado', account_number: '123', extra: 1 };
   const e = await cotizaciones.estadoOrden(ana, id);
   assert.deepEqual([e.factura, e.porPagar], ['F-12', { tipo: 'anticipo', monto: 1000 }]);
   assert.deepEqual(e.banco.map((b) => b.valor), ['Banco Estado', '123']);
   assert.equal(e.entrega![0]!.nombre, 'Despachado');
+  // Con la factura, a crédito ya se puede recibir; al contado o con anticipo, primero se paga.
+  const pago = { tipo: 'total', monto: 1000, por: 'Ana', fecha: '', avisado: true } as Pago;
+  const pagadoYa = { ...e, porPagar: null };
+  assert.equal(faltaParaRecibir('credito', e, []), null);
+  assert.match(faltaParaRecibir('contado', e, [])!, /después del pago/);
+  assert.match(faltaParaRecibir('contado', pagadoYa, [])!, /después del pago/);
+  assert.equal(faltaParaRecibir('contado', pagadoYa, [pago]), null);
   await assert.rejects(cotizaciones.registrarPago(ana, id, 999, pdf), /monto cambió/);
   await assert.rejects(cotizaciones.registrarPago(await persona(), id, 1000, pdf), /no existe/);
   const dos = await Promise.allSettled([1, 2].map(() => cotizaciones.registrarPago(ana, id, 1000, pdf)));

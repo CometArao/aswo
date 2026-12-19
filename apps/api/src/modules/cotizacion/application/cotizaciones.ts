@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   COMUNAS,
   empresaCompleta,
+  faltaParaRecibir,
   MAX_MATERIALES,
   mismoEnvio,
   numeroOrden,
@@ -525,6 +526,8 @@ export class Cotizaciones {
     const { c, compra } = await this.#conCompra(quien, id);
     if (compra.recibida) return;
     if (!compra.enviada) throw new ErrorNegocio('invalido', 'La orden todavía no llega al proveedor.');
+    const falta = faltaParaRecibir(c.pago, await this.estadoOrden(quien, id), compra.pagos);
+    if (falta) throw new ErrorNegocio('invalido', falta);
     await this.#confirmado(() => this.#aswo.informarRecepcion(c.aswoId!, nota));
     await this.#repo.recibir(compra.id, { por: quien.nombre, fecha: new Date().toISOString(), nota });
   }

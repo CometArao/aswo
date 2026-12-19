@@ -322,6 +322,20 @@ export interface EstadoOrden {
   entrega: Array<{ nombre: string; fecha: string; nota: string | null }> | null;
 }
 
+/**
+ * Qué falta para poder confirmar que llegó el pedido; null = ya se puede. Primero la factura y,
+ * si no es a crédito, también el pago.
+ */
+export function faltaParaRecibir(
+  pago: Cotizacion['pago'],
+  orden: Pick<EstadoOrden, 'factura' | 'porPagar' | 'pagado'>,
+  pagos: Pago[],
+): string | null {
+  if (!orden.factura) return 'Se confirma después de la factura y el pago.';
+  if (pago === 'credito') return null;
+  return orden.porPagar || !(pagos.length || orden.pagado) ? 'Se confirma después del pago.' : null;
+}
+
 /** Sale de reglas fijas sobre las ofertas, sin IA. */
 export interface Recomendacion {
   oferta: string;

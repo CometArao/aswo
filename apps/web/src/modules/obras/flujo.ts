@@ -62,7 +62,7 @@ function pasoCompra(c: SolicitudVista, o: EstadoOrden | undefined): Omit<Paso, '
   if (o.porPagar) return { texto: `Llegó la factura ${o.factura ?? ''} de ${quien}. Toca pagar ${pesos(o.porPagar.monto)}.`, boton: 'Ver cómo pagar' };
   if (compra!.recibida) return { texto: `Compra terminada: recibiste el pedido de ${quien}.`, boton: 'Ver el resumen' };
   const ultimo = o.entrega?.at(-1);
-  if (ultimo) return { texto: `${quien} informó: ${ultimo.nombre.toLowerCase()}. Confirma cuando te llegue.`, boton: 'Seguir la entrega' };
+  if (ultimo && o.factura) return { texto: `${quien} informó: ${ultimo.nombre.toLowerCase()}. Confirma cuando te llegue.`, boton: 'Seguir la entrega' };
   if (compra!.pagos.length || o.pagado) return { texto: 'El pago está registrado. Ahora sigo la entrega.', boton: 'Seguir la entrega' };
   if (o.estado === 'aceptada') return { texto: `${quien} aceptó la orden. Falta su factura para pagar.`, boton: 'Ver la compra' };
   return { texto: `La orden de compra está con ${quien}. Falta que la acepte.`, boton: 'Ver la compra' };
