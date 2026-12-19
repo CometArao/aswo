@@ -54,7 +54,7 @@ export class OpenCode implements ModeloIA {
           'x-opencode-session': s.sesion,
         },
         body: JSON.stringify({
-          model: this.#config.modelo || 'glm-5.3-flash',
+          model: this.#config.modelo || 'deepseek-v4.1-flash',
           temperature: 0,
           messages: [
             { role: 'system', content: s.instrucciones },
