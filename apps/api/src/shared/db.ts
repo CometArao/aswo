@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { mkdir, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
@@ -14,9 +15,18 @@ export interface Db {
 
 const MIGRACIONES = join(import.meta.dirname, '../../migraciones');
 
+/** Supabase firma con su propia autoridad: se verifica contra ella en vez de aceptar cualquiera. */
+function conexion(texto: string): pg.PoolConfig {
+  const url = new URL(texto);
+  if (!/\.supabase\.(com|co)$/.test(url.hostname)) return { connectionString: texto };
+  url.searchParams.delete('sslmode');
+  const ca = readFileSync(join(import.meta.dirname, '../../certificados/supabase-raiz-2021.crt'), 'utf8');
+  return { connectionString: url.href, ssl: { ca } };
+}
+
 /** Postgres del servidor (Supabase u otro). */
 function postgres(url: string): Db {
-  const pool = new pg.Pool({ connectionString: url, max: 10 });
+  const pool = new pg.Pool({ ...conexion(url), max: 10, connectionTimeoutMillis: 15_000 });
   // Una conexión inactiva que se corta no debe botar el servidor.
   pool.on('error', (e) => console.error('Conexión a Postgres perdida:', e.message));
   const con = (c: pg.Pool | pg.PoolClient): Sql => async (texto, valores) =>
