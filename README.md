@@ -38,12 +38,21 @@ Monolito modular con arquitectura hexagonal. Cada módulo de la API separa `doma
 | `apps/web` | PWA: ingreso, equipo, obras, ficha y conversación |
 | `apps/api/src/modules/cuentas` | Empresas, usuarios, sesiones e invitaciones |
 | `apps/api/src/modules/especificacion` | Obras, ficha técnica, niveles de avance y decisiones |
+| `apps/api/src/modules/catalogo` | Precios públicos de referencia y buscador |
 | `apps/api/src/modules/cubicacion` | Materiales por partida, cálculo y aprobación |
 | `apps/api/src/modules/agente` | Reglas de la IA, revisión de sus respuestas y conexión con OpenCode |
 | `apps/api/src/modules/documentos` | Lectura del PDF por página |
 | `apps/api/migraciones` | Tablas de la base de datos |
 | `packages/contracts` | Formatos compartidos entre la web y la API |
 | `packages/core` | Cubicación, riesgos y optimización, sin IA |
+
+## Supabase
+
+1. En Supabase, **Connect > Session pooler**: copia la dirección y pon tu contraseña. Si tiene símbolos como `@` o `#`, escríbelos codificados (`%40`, `%23`).
+2. Guárdala en `apps/api/.env` como `DATABASE_URL`.
+3. `pnpm --filter @aswo/api catalogo:cargar datos-locales/catalogo.json`
+
+Al conectarse se crean las tablas. La clave pública de Supabase no tiene acceso a ellas: todo pasa por la API. El archivo del catálogo no está en el repositorio. Sus precios son referencias con fecha, no cotizaciones.
 
 ## Cuentas
 
