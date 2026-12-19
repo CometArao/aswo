@@ -29,8 +29,18 @@ const LECTURA: LecturaIA = {
     },
   ],
 };
-const RESPUESTA: RespuestaIA = { tipo: 'pregunta', mensaje: '¿Quién suministra?', citas: [], propuesta: null, materiales: [] };
+const RESPUESTA: RespuestaIA = {
+  tipo: 'pregunta',
+  mensaje: '¿Quién suministra?',
+  citas: [],
+  propuesta: null,
+  materiales: [],
+  pedido: null,
+  nombre: null,
+  panel: null,
+};
 const PROPUESTA: RespuestaIA = {
+  ...RESPUESTA,
   tipo: 'propuesta',
   mensaje: 'Propongo usar la superficie del documento.',
   citas: [{ pagina: 2, cita: 'Superficie 1.250,5 m2' }],
@@ -42,7 +52,6 @@ const PROPUESTA: RespuestaIA = {
     motivo: 'Está en la página 2.',
     efecto: 'Permite cubicar.',
   },
-  materiales: [],
 };
 
 /** IA de prueba: entrega respuestas fijas y guarda lo que se le pidió. */
@@ -289,4 +298,43 @@ test('la lista de la obra se edita por material, aunque se esté leyendo el docu
   const { lista } = await lectura;
   assert.deepEqual(lista.map((l) => [l.clave, l.cantidad]).sort(), [['a', 5], ['b', 2]]);
   assert.equal((await obras.quitarDeLista(id, 'a')).lista.length, 1);
+});
+
+test('anota lo que la persona dijo del pedido, le pone nombre y elige qué mostrar', async () => {
+  const nada = { comuna: null, calle: null, despacho: null, fecha: null, pago: null };
+  const con = (pedido: object, mas: object = {}) => ({ ...RESPUESTA, pedido: { ...nada, ...pedido }, ...mas });
+  const { ia, pedidos } = iaFija(
+    // Inventó la comuna y la fecha ya pasó: se le pide corregir.
+    con({ comuna: 'Temuco', fecha: '2020-01-01' }),
+    con({ comuna: 'Nunoa', calle: 'Irarrázaval 1234', pago: 'credito' }, { nombre: 'Ampliación', panel: 'pedido' }),
+    con({ despacho: false }, { nombre: 'Otro nombre' }),
+  );
+  const obras = await obrasCon(ia);
+  const { id } = await obras.crearSinDocumento('Pedido del 19-12-2026');
+  await obras.guardarPedido(id, { fecha: '2030-01-15' });
+  const uno = await obras.conversar(id, 'Es para Ñuñoa, en Irarrázaval 1234, y pago a crédito');
+  assert.equal(pedidos.length, 2);
+  assert.match(pedidos[1]!.turnos.at(-1)!.texto, /comuna.*\n.*fecha/);
+  assert.deepEqual(uno.pedido, {
+    comuna: 'Ñuñoa',
+    calle: 'Irarrázaval 1234',
+    despacho: true,
+    fecha: '2030-01-15',
+    pago: 'credito',
+  });
+  const m = uno.mensajes.at(-1)!;
+  assert.deepEqual([uno.nombre, m.panel, m.anotado?.comuna], ['Ampliación', 'pedido', 'Ñuñoa']);
+  const dos = await obras.conversar(id, 'Mejor lo retiro');
+  assert.deepEqual([dos.nombre, dos.pedido.despacho, dos.pedido.pago], ['Ampliación', false, 'credito']);
+});
+
+test('explica las ofertas con los números de la compra y no con otros', async () => {
+  const dice = (mensaje: string) => ({ ...RESPUESTA, tipo: 'respuesta', mensaje, panel: 'ofertas' });
+  const compra = { ofertas: [{ proveedor: 'Norte', totalConIva: 129710 }] };
+  const { ia, pedidos } = iaFija(dice('Norte cobra $99.999.'), dice('Norte cobra $129.710.'));
+  const obras = await obrasCon(ia);
+  const { id } = await obras.crearSinDocumento();
+  const r = await obras.conversar(id, '¿Cuánto sale?', compra);
+  assert.equal(r.mensajes.at(-1)!.texto, 'Norte cobra $129.710.');
+  assert.match(pedidos[1]!.turnos.at(-1)!.texto, /99999/);
 });

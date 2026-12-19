@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import type { AceptarInvitacion, Equipo, Ingreso, Registro, Usuario } from '@aswo/contracts';
+import type { AceptarInvitacion, DatosEmpresa, Empresa, Equipo, Ingreso, Registro, Usuario } from '@aswo/contracts';
 import { ErrorNegocio } from '../../../shared/error-negocio.ts';
 import { cifrarClave, claveCorrecta, hashToken, nuevoToken } from '../domain/claves.ts';
 import { Intentos } from '../domain/intentos.ts';
 
 export interface Invitacion {
-  empresa: { id: string; nombre: string };
+  empresa: Empresa;
   correo: string;
 }
 
@@ -22,6 +22,7 @@ export interface RepositorioCuentas {
   invitar(tokenHash: string, empresaId: string, correo: string, vence: Date): Promise<void>;
   invitacion(tokenHash: string): Promise<Invitacion | null>;
   equipo(empresaId: string): Promise<Equipo>;
+  guardarEmpresa(id: string, datos: DatosEmpresa): Promise<void>;
 }
 
 const DIA_MS = 24 * 60 * 60_000;
@@ -46,7 +47,7 @@ export class Cuentas {
       nombre: r.nombre,
       correo: r.correo,
       rol: 'dueno',
-      empresa: { id: randomUUID(), nombre: r.empresa },
+      empresa: { id: randomUUID(), nombre: r.empresa, rut: null, giro: null, direccion: null },
     };
     if (!(await this.#repo.crearEmpresa(usuario, await cifrarClave(r.clave)))) {
       throw new ErrorNegocio('repetido', REPETIDO);
@@ -75,6 +76,12 @@ export class Cuentas {
 
   equipo(quien: Usuario): Promise<Equipo> {
     return this.#repo.equipo(quien.empresa.id);
+  }
+
+  /** Cualquiera del equipo puede completarlos: sin ellos no se puede cotizar. */
+  async guardarEmpresa(quien: Usuario, datos: DatosEmpresa): Promise<Usuario> {
+    await this.#repo.guardarEmpresa(quien.empresa.id, datos);
+    return { ...quien, empresa: { id: quien.empresa.id, ...datos } };
   }
 
   /** Devuelve el token para armar el enlace. Solo se ve esta vez. */

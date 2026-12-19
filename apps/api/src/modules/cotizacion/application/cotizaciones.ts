@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   COMUNAS,
+  empresaCompleta,
   MAX_MATERIALES,
   numeroOrden,
   type ArmarEnvio,
@@ -8,19 +9,22 @@ import {
   type Compra,
   type Cotizacion,
   type Destinatario,
+  type Empresa,
   type ElegirOferta,
   type Envio,
   type EstadoOrden,
   type FerreteriaNueva,
   type ItemCotizado,
+  type Pago,
   type PedirCotizacion,
-  type PedirDirecta,
   type PropuestaEnvio,
   type Proveedor,
+  type Recepcion,
   type Usuario,
   type VistaCotizaciones,
 } from '@aswo/contracts';
 import { ErrorNegocio } from '../../../shared/error-negocio.ts';
+import { hoyEnChile } from '../../../shared/hoy.ts';
 import type { Obras } from '../../especificacion/application/obras.ts';
 import { elegirNuevos, elegirRegistrados, RADIO_KM } from '../domain/armar-envio.ts';
 import { impedimentoCompra } from '../domain/comprable.ts';
@@ -39,10 +43,17 @@ export interface Enviada {
 /** Lo que va impreso en la orden de compra. */
 export interface Orden {
   compra: Compra;
-  comprador: string;
+  comprador: Empresa;
+  pago: Cotizacion['pago'];
   cotizacion: string;
   direccion: string | null;
   fecha: string | null;
+}
+
+export interface Archivo {
+  datos: Uint8Array;
+  nombre: string;
+  tipo: string;
 }
 
 /** ASWO no confirmó si recibió lo enviado. Repetir una solicitud podría enviarla dos veces; una orden, no. */
@@ -59,6 +70,10 @@ export interface Aswo {
   /** Acepta la oferta con su orden. Repetir la misma no la envía dos veces. */
   ordenar(aswoId: string, orden: { oferta: string; numero: string; total: number; pdf: Uint8Array }): Promise<void>;
   estadoOrden(aswoId: string): Promise<EstadoOrden>;
+  /** Le avisa al proveedor de un pago ya hecho. false = este ASWO no recibe comprobantes. */
+  informarPago(aswoId: string, monto: number, comprobante: Archivo | null): Promise<boolean>;
+  /** false = este ASWO no recibe la confirmación. */
+  informarRecepcion(aswoId: string, nota: string | null): Promise<boolean>;
   /** Sin una orden vigente no hace nada. */
   anularOrden(aswoId: string): Promise<void>;
 }
@@ -87,6 +102,9 @@ export interface RepositorioCotizaciones {
   /** Solo si esa compra sigue vigente. */
   marcarEnviada(compra: string, fecha: string): Promise<void>;
   anularCompra(compra: string, quien: string): Promise<void>;
+  /** false = ese pago ya estaba. */
+  pagar(compra: string, pago: Pago): Promise<boolean>;
+  recibir(compra: string, r: Recepcion): Promise<void>;
   /** Cierra los envíos que quedaron a medias al apagar el servidor. */
   cortarEnvios(motivo: string): Promise<void>;
 }
@@ -144,6 +162,43 @@ export class Cotizaciones {
     };
   }
 
+  /** Lo que el agente puede contar de la última solicitud. Si ASWO no responde, dice lo que se sabe. */
+  async situacion(quien: Usuario, obraId: string): Promise<object | null> {
+    const c = (await this.#repo.listar(quien.empresa.id, obraId)).find((x) => x.aswoId);
+    if (!c) return null;
+    const [comparacion, orden] = await Promise.all([
+      c.compra ? null : this.comparar(quien, c.id).catch(() => null),
+      c.compra?.enviada ? this.estadoOrden(quien, c.id).catch(() => null) : null,
+    ]);
+    const nombreDe = (id: string) => comparacion?.ofertas.find((o) => o.id === id)?.proveedor;
+    return {
+      enviadaA: c.proveedores.map((p) => p.nombre),
+      tipo: c.tipo,
+      formaDePago: c.pago,
+      ofertas: comparacion?.ofertas.map((o) => ({
+        proveedor: o.proveedor,
+        totalConIva: o.total,
+        diasEntrega: o.dias,
+        anticipoPorcentaje: o.anticipo,
+        faltan: o.faltan,
+        vigente: o.vigente,
+      })),
+      sinResponder: comparacion?.pendientes.map((p) => p.proveedor),
+      recomendada: comparacion?.recomendacion && {
+        ...comparacion.recomendacion,
+        oferta: nombreDe(comparacion.recomendacion.oferta),
+      },
+      compra: c.compra && {
+        proveedor: c.compra.oferta.proveedor,
+        totalConIva: c.compra.oferta.total,
+        aprobadaPor: c.compra.aprobadaPor,
+        pagosInformados: c.compra.pagos.map(({ tipo, monto }) => ({ tipo, monto })),
+        recibida: c.compra.recibida?.fecha ?? null,
+      },
+      orden: orden && { ...orden, banco: undefined },
+    };
+  }
+
   /** Solo se llega aquí por una acción de la persona: el agente no conoce este método. */
   async pedir(quien: Usuario, obraId: string, p: PedirCotizacion): Promise<Cotizacion> {
     const obra = await this.#obras.ver(quien, obraId);
@@ -168,18 +223,15 @@ export class Cotizaciones {
     if (items.length > MAX_MATERIALES) {
       throw new ErrorNegocio('invalido', `Máximo ${MAX_MATERIALES} materiales por solicitud.`);
     }
+    if (!empresaCompleta(quien.empresa)) {
+      throw new ErrorNegocio('invalido', 'Completa el RUT, el giro y la dirección de tu empresa.');
+    }
     return this.#enviar(quien, { id: obraId, nombre: obra.nombre }, items, p);
-  }
-
-  /** Solo se llega aquí por una acción de la persona: el agente no conoce este método. */
-  pedirDirecta(quien: Usuario, p: PedirDirecta): Promise<Cotizacion> {
-    const items = p.items.map((i) => ({ ...i, partida: null }));
-    return this.#enviar(quien, { id: null, nombre: p.nombre }, items, p);
   }
 
   async #enviar(
     quien: Usuario,
-    obra: { id: string | null; nombre: string },
+    obra: { id: string; nombre: string },
     items: ItemCotizado[],
     p: Envio,
   ): Promise<Cotizacion> {
@@ -205,6 +257,8 @@ export class Cotizaciones {
       proveedores: [...registrados, ...nuevos.map(({ correo: _, ...d }) => d)],
       direccion: p.direccion,
       fecha: p.fecha,
+      pago: p.pago,
+      tipo: p.tipo,
       compra: null,
     };
     // Se guarda antes de enviar: si algo se corta, queda registro del intento.
@@ -219,6 +273,8 @@ export class Cotizaciones {
         fecha: p.fecha,
         horas: p.horas,
         notas: p.notas,
+        pago: p.pago,
+        tipo: p.tipo,
         proveedores: proveedores.map((d) => d.id),
         obra: obra.nombre,
         items,
@@ -285,6 +341,8 @@ export class Cotizaciones {
       aprobadaPor: quien.nombre,
       fecha: new Date().toISOString(),
       enviada: null,
+      pagos: [],
+      recibida: null,
     };
     if (!compra.items.length) throw new ErrorNegocio('invalido', 'Este proveedor no tiene ninguno de los materiales.');
     if (!(await this.#repo.comprar(id, compra))) {
@@ -305,17 +363,14 @@ export class Cotizaciones {
   async reenviarOrden(quien: Usuario, id: string): Promise<Compra> {
     const { c, compra } = await this.#conCompra(quien, id);
     if (compra.enviada) return compra;
-    try {
-      return await this.#ordenar(quien, c, compra);
-    } catch (e) {
-      throw e instanceof EnvioIncierto ? new ErrorNegocio('servicio_externo', e.message) : e;
-    }
+    return this.#confirmado(() => this.#ordenar(quien, c, compra));
   }
 
   async #ordenar(quien: Usuario, c: CotizacionGuardada, compra: Compra): Promise<Compra> {
     const pdf = await this.#imprimir({
       compra,
-      comprador: quien.empresa.nombre,
+      comprador: quien.empresa,
+      pago: c.pago,
       cotizacion: c.nombre,
       direccion: c.direccion,
       fecha: c.fecha,
@@ -332,18 +387,51 @@ export class Cotizaciones {
   }
 
   async estadoOrden(quien: Usuario, id: string): Promise<EstadoOrden> {
-    const { c } = await this.#conCompra(quien, id);
-    return this.#aswo.estadoOrden(c.aswoId!);
+    const { c, compra } = await this.#conCompra(quien, id);
+    const e = await this.#aswo.estadoOrden(c.aswoId!);
+    // Un pago ya informado espera la confirmación del proveedor: no se pide de nuevo.
+    return compra.pagos.some((p) => p.tipo === e.porPagar?.tipo || p.tipo === 'total') ? { ...e, porPagar: null } : e;
+  }
+
+  /** La persona ya pagó por su banco: aquí queda el registro y el proveedor recibe el comprobante. */
+  async registrarPago(quien: Usuario, id: string, monto: number, comprobante: Archivo | null): Promise<Pago> {
+    const { c, compra } = await this.#conCompra(quien, id);
+    const { porPagar, factura } = await this.estadoOrden(quien, id);
+    if (!porPagar) {
+      throw new ErrorNegocio('invalido', factura ? 'No hay pagos pendientes.' : 'Se paga cuando el proveedor sube la factura.');
+    }
+    if (porPagar.monto !== monto) throw new ErrorNegocio('ocupado', 'El monto cambió. Revísalo de nuevo.');
+    if (c.pago !== 'credito' && !comprobante) throw new ErrorNegocio('invalido', 'Adjunta el comprobante.');
+    const avisado = await this.#confirmado(() => this.#aswo.informarPago(c.aswoId!, monto, comprobante));
+    const pago: Pago = { ...porPagar, por: quien.nombre, fecha: new Date().toISOString(), avisado };
+    if (!(await this.#repo.pagar(compra.id, pago))) throw new ErrorNegocio('repetido', 'Ese pago ya está registrado.');
+    return pago;
+  }
+
+  async registrarRecepcion(quien: Usuario, id: string, nota: string | null): Promise<void> {
+    const { c, compra } = await this.#conCompra(quien, id);
+    if (compra.recibida) return;
+    if (!compra.enviada) throw new ErrorNegocio('invalido', 'La orden todavía no llega al proveedor.');
+    await this.#confirmado(() => this.#aswo.informarRecepcion(c.aswoId!, nota));
+    await this.#repo.recibir(compra.id, { por: quien.nombre, fecha: new Date().toISOString(), nota });
+  }
+
+  /** Estas acciones se pueden repetir: la duda se muestra como un error para intentar de nuevo. */
+  async #confirmado<T>(accion: () => Promise<T>): Promise<T> {
+    try {
+      return await accion();
+    } catch (e) {
+      throw e instanceof EnvioIncierto ? new ErrorNegocio('servicio_externo', e.message) : e;
+    }
   }
 
   async anularCompra(quien: Usuario, id: string): Promise<void> {
     const { c, compra } = await this.#conCompra(quien, id);
-    // Primero en ASWO: si no se puede anular allá, aquí sigue vigente.
-    try {
-      await this.#aswo.anularOrden(c.aswoId!);
-    } catch (e) {
-      throw e instanceof EnvioIncierto ? new ErrorNegocio('servicio_externo', e.message) : e;
+    if (compra.pagos.length || compra.recibida) {
+      throw new ErrorNegocio('invalido', 'Ya tiene un pago o una recepción registrada: no se puede anular.');
     }
+    // Primero en ASWO: si no se puede anular allá, aquí sigue vigente.
+    await this.#confirmado(() => this.#aswo.anularOrden(c.aswoId!));
     await this.#repo.anularCompra(compra.id, quien.nombre);
   }
 
@@ -363,9 +451,7 @@ export class Cotizaciones {
     const c = await this.#obtener(quien, id);
     if (!c.aswoId) throw new ErrorNegocio('invalido', 'Esta solicitud no se envió.');
     const cuadro = await this.#aswo.comparar(c.aswoId);
-    // Formato AAAA-MM-DD, con el día de Chile.
-    const hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
-    return { ...cuadro, recomendacion: recomendar(cuadro, c.fecha, hoy) };
+    return { ...cuadro, recomendacion: recomendar(cuadro, c.fecha, hoyEnChile()) };
   }
 }
 

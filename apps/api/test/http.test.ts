@@ -68,6 +68,8 @@ test('una empresa no ve ni cambia las obras de otra', async () => {
     ['PUT', '/materiales', { partida: '1', materiales: [] }],
     ['POST', '/cubicaciones/aprobacion', { partida: '1', huella: 'x' }],
     ['GET', '/cotizaciones', undefined],
+    ['PUT', '/pedido', { pago: 'contado' }],
+    ['PUT', '/lista', { lineas: [{ clave: 'a', nombre: 'OSB', unidad: 'un', cantidad: 1, nota: '', referencia: null }] }],
     ['POST', '/mensajes', { mensaje: 'hola' }],
     ['POST', `/propuestas/${uuid}/respuesta`, { decision: 'aceptar' }],
   ] as const) {

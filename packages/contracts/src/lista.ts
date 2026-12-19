@@ -3,13 +3,14 @@ import { z } from 'zod';
 /** Tope de ASWO por solicitud. */
 export const MAX_MATERIALES = 300;
 
-/** Material elegido por una persona, del catálogo o escrito a mano. */
+/** Material elegido por una persona, del catálogo, escrito a mano o cargado de una planilla. */
 export const MaterialElegido = z.object({
   nombre: z.string().trim().min(2, 'Escribe el nombre del material.').max(200),
   unidad: z.string().trim().min(1, 'Falta la unidad de un material.').max(20, 'La unidad tiene máximo 20 letras.'),
   cantidad: z.number('Revisa las cantidades.').positive('Las cantidades deben ser mayores que cero.').max(1_000_000),
   nota: z.string().trim().max(1000),
 });
+export type MaterialElegido = z.infer<typeof MaterialElegido>;
 
 /** Línea de la lista de una obra. Guardar dos veces la misma clave la reemplaza. */
 export const LineaLista = MaterialElegido.extend({
@@ -18,3 +19,7 @@ export const LineaLista = MaterialElegido.extend({
   referencia: z.number().nonnegative().nullable(),
 });
 export type LineaLista = z.infer<typeof LineaLista>;
+
+export const LineasLista = z.object({
+  lineas: z.array(LineaLista).min(1, 'No hay materiales que agregar.').max(MAX_MATERIALES, `Máximo ${MAX_MATERIALES} materiales.`),
+});

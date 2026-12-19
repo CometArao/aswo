@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { after } from 'node:test';
-import type { DatoPersona, Decision, LineaLista, NuevaPartida, Usuario } from '@aswo/contracts';
+import type { CambioPedido, DatoPersona, Decision, LineaLista, NuevaPartida, Usuario } from '@aswo/contracts';
 import { Agente } from '../src/modules/agente/application/agente.ts';
 import type { ModeloIA } from '../src/modules/agente/application/modelo-ia.ts';
 import { Catalogo } from '../src/modules/catalogo/application/catalogo.ts';
@@ -17,7 +17,7 @@ export const catalogo = new Catalogo(new CatalogoSql(db));
 /** Obras de una empresa nueva, esperando siempre a que termine la lectura. */
 export async function armar(ia: ModeloIA, leerPdf: (a: Uint8Array) => Promise<string[]>) {
   const id = randomUUID();
-  const empresa = { id: randomUUID(), nombre: 'Capo' };
+  const empresa = { id: randomUUID(), nombre: 'Capo', rut: null, giro: null, direccion: null };
   const quien: Usuario = { id, nombre: 'Ana', correo: `${id}@prueba.cl`, rol: 'dueno', empresa };
   await new CuentasSql(db).crearEmpresa(quien, 'sin-clave');
   const obras = new Obras(new ObrasSql(db), new Agente(ia), leerPdf, catalogo);
@@ -30,16 +30,17 @@ export async function armar(ia: ModeloIA, leerPdf: (a: Uint8Array) => Promise<st
   };
   return {
     crear: async (pdf = new Uint8Array()) => leida((await obras.crear(quien, 'Obra de prueba', pdf)).id),
-    crearSinDocumento: async () => obras.crear(quien, 'Obra de prueba'),
+    crearSinDocumento: async (nombre = 'Obra de prueba') => obras.crear(quien, nombre),
     subirDocumento: async (obra: string, pdf = new Uint8Array()) =>
       leida((await obras.subirDocumento(quien, obra, pdf)).id),
     leerDeNuevo: async (obra: string) => leida((await obras.leerDeNuevo(quien, obra)).id),
     ver: (obra: string) => obras.ver(quien, obra),
-    conversar: (obra: string, mensaje: string) => obras.conversar(quien, obra, mensaje),
+    conversar: (obra: string, mensaje: string, compra?: object) => obras.conversar(quien, obra, mensaje, compra),
+    guardarPedido: (obra: string, p: CambioPedido) => obras.guardarPedido(quien, obra, p),
     responder: (obra: string, propuesta: string, d: Decision) => obras.responder(quien, obra, propuesta, d),
     guardarDato: (obra: string, d: DatoPersona) => obras.guardarDato(quien, obra, d),
     sumarPartida: (obra: string, p: NuevaPartida) => obras.sumarPartida(quien, obra, p),
-    guardarEnLista: (obra: string, l: LineaLista) => obras.guardarEnLista(quien, obra, l),
+    guardarEnLista: (obra: string, ...l: LineaLista[]) => obras.guardarEnLista(quien, obra, l),
     quitarDeLista: (obra: string, clave: string) => obras.quitarDeLista(quien, obra, clave),
   };
 }

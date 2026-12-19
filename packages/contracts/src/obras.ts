@@ -1,8 +1,9 @@
 import { z } from 'zod';
-import type { Propuesta, Recomendado } from './agente.ts';
+import type { Panel, Propuesta, Recomendado } from './agente.ts';
 import type { Cubicacion } from './cubicacion.ts';
 import { CLAVES_OBRA, CLAVES_PARTIDA, type Avance, type Ficha, type Nivel } from './ficha.ts';
 import type { LineaLista } from './lista.ts';
+import type { CambioPedido, Pedido } from './pedido.ts';
 
 export const NuevaObra = z.object({
   nombre: z.string().trim().min(3, 'Escribe el nombre de la obra.').max(120, 'Máximo 120 letras.'),
@@ -37,6 +38,8 @@ export interface ResumenObra {
   materiales: number;
   listaPara: Nivel | null;
   pendientes: number;
+  /** Hasta dónde llegó la compra; null = todavía no se cotiza. */
+  compra: 'cotizada' | 'comprada' | 'recibida' | null;
 }
 
 export interface Mensaje {
@@ -45,6 +48,9 @@ export interface Mensaje {
   citas: Array<{ pagina: number; cita: string }>;
   propuestaId: string | null;
   recomendados: Recomendado[];
+  /** Datos del pedido que el agente anotó en este turno. */
+  anotado: CambioPedido | null;
+  panel: Panel | null;
 }
 
 export interface VistaObra {
@@ -65,4 +71,5 @@ export interface VistaObra {
   descartes: string[];
   /** Materiales elegidos. No dependen de la ficha. */
   lista: LineaLista[];
+  pedido: Pedido;
 }

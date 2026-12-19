@@ -1,5 +1,5 @@
-import { Body, Controller, Delete, Get, HttpCode, Inject, Post, Req, Res } from '@nestjs/common';
-import { AceptarInvitacion, Ingreso, Invitar, Registro, type Usuario } from '@aswo/contracts';
+import { Body, Controller, Delete, Get, HttpCode, Inject, Post, Put, Req, Res } from '@nestjs/common';
+import { AceptarInvitacion, DatosEmpresa, Ingreso, Invitar, Registro, type Usuario } from '@aswo/contracts';
 import { z } from 'zod';
 import { validar } from '../../../shared/validar.ts';
 import { Cuentas, DIAS_SESION } from '../application/cuentas.ts';
@@ -55,6 +55,11 @@ export class CuentasController {
   @Get('equipo')
   equipo(@Quien() quien: Usuario) {
     return this.cuentas.equipo(quien);
+  }
+
+  @Put('empresa')
+  guardarEmpresa(@Quien() quien: Usuario, @Body() cuerpo: unknown) {
+    return this.cuentas.guardarEmpresa(quien, validar(DatosEmpresa, cuerpo));
   }
 
   @Post('equipo/invitaciones')

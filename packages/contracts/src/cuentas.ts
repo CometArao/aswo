@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { Empresa } from './empresa.ts';
 
 const nombre = z.string().trim().min(2, 'Escribe al menos 2 letras.').max(80, 'Máximo 80 letras.');
 const correo = z.string().trim().toLowerCase().pipe(z.email('Revisa el correo.').max(254));
@@ -25,7 +26,7 @@ export interface Usuario {
   nombre: string;
   correo: string;
   rol: Rol;
-  empresa: { id: string; nombre: string };
+  empresa: Empresa;
 }
 
 export interface Equipo {

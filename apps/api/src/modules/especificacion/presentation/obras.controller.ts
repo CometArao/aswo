@@ -14,10 +14,11 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import {
   AprobarCubicacion,
+  CambioPedido,
   DatoPersona,
   Decision,
   DisenoAprobado,
-  LineaLista,
+  LineasLista,
   MaterialesPartida,
   MensajePersona,
   NuevaObra,
@@ -27,6 +28,7 @@ import {
 import { ErrorNegocio } from '../../../shared/error-negocio.ts';
 import { validar } from '../../../shared/validar.ts';
 import { Quien } from '../../cuentas/presentation/sesion.guard.ts';
+import { Cotizaciones } from '../../cotizacion/application/cotizaciones.ts';
 import { Obras } from '../application/obras.ts';
 
 const MAX_PDF = 20 * 1024 * 1024;
@@ -40,9 +42,11 @@ function exigirPdf(archivo: Uint8Array): void {
 @Controller('obras')
 export class ObrasController {
   readonly obras: Obras;
+  readonly cotizaciones: Cotizaciones;
 
-  constructor(@Inject(Obras) obras: Obras) {
+  constructor(@Inject(Obras) obras: Obras, @Inject(Cotizaciones) cotizaciones: Cotizaciones) {
     this.obras = obras;
+    this.cotizaciones = cotizaciones;
   }
 
   @Get()
@@ -109,7 +113,7 @@ export class ObrasController {
 
   @Put(':id/lista')
   guardarEnLista(@Quien() quien: Usuario, @Param('id', ParseUUIDPipe) id: string, @Body() cuerpo: unknown) {
-    return this.obras.guardarEnLista(quien, id, validar(LineaLista, cuerpo));
+    return this.obras.guardarEnLista(quien, id, validar(LineasLista, cuerpo).lineas);
   }
 
   @Delete(':id/lista/:clave')
@@ -117,9 +121,15 @@ export class ObrasController {
     return this.obras.quitarDeLista(quien, id, clave);
   }
 
+  @Put(':id/pedido')
+  guardarPedido(@Quien() quien: Usuario, @Param('id', ParseUUIDPipe) id: string, @Body() cuerpo: unknown) {
+    return this.obras.guardarPedido(quien, id, validar(CambioPedido, cuerpo));
+  }
+
   @Post(':id/mensajes')
-  conversar(@Quien() quien: Usuario, @Param('id', ParseUUIDPipe) id: string, @Body() cuerpo: unknown) {
-    return this.obras.conversar(quien, id, validar(MensajePersona, cuerpo).mensaje);
+  async conversar(@Quien() quien: Usuario, @Param('id', ParseUUIDPipe) id: string, @Body() cuerpo: unknown) {
+    const { mensaje } = validar(MensajePersona, cuerpo);
+    return this.obras.conversar(quien, id, mensaje, await this.cotizaciones.situacion(quien, id));
   }
 
   @Post(':id/propuestas/:propuesta/respuesta')

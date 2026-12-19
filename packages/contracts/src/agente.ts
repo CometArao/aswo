@@ -2,6 +2,10 @@ import { z } from 'zod';
 import type { Producto } from './catalogo.ts';
 import { CLAVES_OBRA, CLAVES_PARTIDA, type Valor } from './ficha.ts';
 
+/** Lo que se puede mostrar al lado de la conversación. */
+export const PANELES = ['materiales', 'especificacion', 'pedido', 'ofertas', 'compra'] as const;
+export type Panel = (typeof PANELES)[number];
+
 /** Lo que la IA debe entregar en cada turno de conversación. */
 export const RespuestaIA = z.object({
   tipo: z.enum(['respuesta', 'pregunta', 'propuesta', 'materiales', 'fuera_de_tema']),
@@ -30,6 +34,21 @@ export const RespuestaIA = z.object({
       }),
     )
     .max(10),
+  /** Datos de la compra que la persona acaba de decir. null en cada uno que no dijo. */
+  pedido: z
+    .object({
+      comuna: z.string().nullable(),
+      calle: z.string().nullable(),
+      despacho: z.boolean().nullable(),
+      /** AAAA-MM-DD */
+      fecha: z.string().nullable(),
+      pago: z.enum(['contado', 'credito']).nullable(),
+    })
+    .nullable(),
+  /** Nombre corto, solo mientras el pedido no tenga uno propio. */
+  nombre: z.string().max(80).nullable(),
+  /** Qué mostrar al lado; null = dejar lo que está. */
+  panel: z.enum(PANELES).nullable(),
 });
 export type RespuestaIA = z.infer<typeof RespuestaIA>;
 

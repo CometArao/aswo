@@ -346,3 +346,16 @@ export const COMUNAS: ReadonlyArray<readonly [nombre: string, region: string, la
   ['Yungay', 'Ñuble', -37.099, -71.91],
   ['Ñiquén', 'Ñuble', -36.282, -71.884],
 ];
+
+const simple = (t: string) =>
+  ` ${t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z]+/g, ' ').trim()} `;
+
+/** Comuna nombrada en un texto: "Comuna de Natales, Magallanes" → Natales. Vacío = ninguna. */
+export const comunaEn = (texto: string): string => {
+  const t = simple(texto);
+  return (
+    COMUNAS.map(([n]) => n)
+      .filter((n) => t.includes(simple(n)))
+      .sort((a, b) => t.indexOf(simple(a)) - t.indexOf(simple(b)) || b.length - a.length)[0] ?? ''
+  );
+};

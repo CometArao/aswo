@@ -1,14 +1,14 @@
-import type { Compra, Destinatario } from '@aswo/contracts';
+import type { Compra, Destinatario, Pago, Recepcion } from '@aswo/contracts';
 import type { Db } from '../../../shared/db.ts';
 import type { CotizacionGuardada, RepositorioCotizaciones } from '../application/cotizaciones.ts';
 
 type Fila = Omit<CotizacionGuardada, 'creada'> & { creada: Date };
 
 const COLUMNAS = `c.id, empresa_id as "empresaId", obra_id as "obraId", c.nombre, aswo_id as "aswoId", estado, error, creada,
-  creada_por as "creadaPor", c.items, proveedores, direccion, to_char(c.fecha, 'YYYY-MM-DD') as fecha,
+  creada_por as "creadaPor", c.items, proveedores, direccion, to_char(c.fecha, 'YYYY-MM-DD') as fecha, c.pago, c.tipo,
   case when k.id is not null then
     jsonb_build_object('id', k.id, 'oferta', k.oferta, 'items', k.items, 'aprobadaPor', k.aprobada_por, 'fecha', k.fecha,
-      'enviada', k.enviada)
+      'enviada', k.enviada, 'pagos', k.pagos, 'recibida', k.recibida)
   end as compra`;
 const DESDE = 'from cotizaciones c left join compras k on k.cotizacion_id = c.id and k.anulada is null';
 const aCotizacion = (f: Fila): CotizacionGuardada => ({ ...f, creada: f.creada.toISOString() });
@@ -22,8 +22,8 @@ export class CotizacionesSql implements RepositorioCotizaciones {
 
   async crear(c: CotizacionGuardada): Promise<boolean> {
     const filas = await this.#db.sql(
-      `insert into cotizaciones (id, empresa_id, obra_id, nombre, estado, creada, creada_por, items, proveedores, direccion, fecha)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) on conflict (id) do nothing returning id`,
+      `insert into cotizaciones (id, empresa_id, obra_id, nombre, estado, creada, creada_por, items, proveedores, direccion, fecha, pago, tipo)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) on conflict (id) do nothing returning id`,
       [
         c.id,
         c.empresaId,
@@ -36,6 +36,8 @@ export class CotizacionesSql implements RepositorioCotizaciones {
         JSON.stringify(c.proveedores),
         c.direccion,
         c.fecha,
+        c.pago,
+        c.tipo,
       ],
     );
     return filas.length > 0;
@@ -82,6 +84,22 @@ export class CotizacionesSql implements RepositorioCotizaciones {
   async anularCompra(compra: string, quien: string): Promise<void> {
     await this.#db.sql('update compras set anulada = now(), anulada_por = $1 where id = $2 and anulada is null', [
       quien,
+      compra,
+    ]);
+  }
+
+  async pagar(compra: string, pago: Pago): Promise<boolean> {
+    const filas = await this.#db.sql(
+      `update compras set pagos = pagos || $1::jsonb
+       where id = $2 and anulada is null and not pagos @> $3::jsonb returning id`,
+      [JSON.stringify([pago]), compra, JSON.stringify([{ tipo: pago.tipo }])],
+    );
+    return filas.length > 0;
+  }
+
+  async recibir(compra: string, r: Recepcion): Promise<void> {
+    await this.#db.sql('update compras set recibida = $1 where id = $2 and anulada is null and recibida is null', [
+      JSON.stringify(r),
       compra,
     ]);
   }

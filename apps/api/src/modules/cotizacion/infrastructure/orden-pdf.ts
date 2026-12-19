@@ -1,5 +1,5 @@
 import PDFDocument from 'pdfkit';
-import { numeroOrden } from '@aswo/contracts';
+import { FORMAS_PAGO, numeroOrden } from '@aswo/contracts';
 import type { Orden } from '../application/cotizaciones.ts';
 
 /** La letra del PDF no trae estos signos y los cambiaría por otros. */
@@ -12,7 +12,7 @@ const cantidad = (n: number) => n.toLocaleString('es-CL', { maximumFractionDigit
 const dia = (f: string) => f.slice(0, 10).split('-').reverse().join('-');
 
 /** La orden como archivo: es lo que ASWO le muestra al proveedor para que la acepte. */
-export function ordenPdf({ compra, comprador, cotizacion, direccion, fecha }: Orden): Promise<Buffer> {
+export function ordenPdf({ compra, comprador, pago, cotizacion, direccion, fecha }: Orden): Promise<Buffer> {
   const { oferta } = compra;
   const doc = new PDFDocument({ size: 'A4', margin: 50, lang: 'es-CL', info: { Title: 'Orden de compra' } });
   const partes: Buffer[] = [];
@@ -23,11 +23,15 @@ export function ordenPdf({ compra, comprador, cotizacion, direccion, fecha }: Or
   doc.font('Helvetica-Bold').fontSize(20).text('Orden de compra');
   doc.font('Helvetica').fontSize(11).text(`N.º ${numeroOrden(compra.id)}`).moveDown();
   const datos: Array<[string, string | null]> = [
-    ['Compra', comprador],
+    ['Compra', comprador.nombre],
+    ['RUT', comprador.rut],
+    ['Giro', comprador.giro],
+    ['Dirección', comprador.direccion],
     ['Proveedor', oferta.practica ? `${oferta.proveedor} (de práctica)` : oferta.proveedor],
     ['Cotización', cotizacion],
     ['Entrega', direccion ?? 'Retiro en tienda'],
     ['Fecha requerida', fecha ? dia(fecha) : null],
+    ['Forma de pago', pago && FORMAS_PAGO[pago]],
     [
       'Aprobada',
       `${compra.aprobadaPor}, ${new Date(compra.fecha).toLocaleDateString('es-CL', { timeZone: 'America/Santiago' })}`,

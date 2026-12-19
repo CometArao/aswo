@@ -52,6 +52,18 @@ test('la invitación suma a la empresa, sirve una vez y solo la crea el dueño',
   assert.equal((await cuentas.equipo(eli)).usuarios.length, 2);
 });
 
+test('los datos de la empresa los completa cualquiera del equipo y los ven todos', async () => {
+  const { usuario, token } = await alta('iris@prueba.cl');
+  assert.equal(usuario.empresa.rut, null);
+  const datos = { nombre: 'Capo SpA', rut: '76.086.428-5', giro: 'Construcción', direccion: 'Calle 1' };
+  const guardado = await cuentas.guardarEmpresa(usuario, datos);
+  assert.deepEqual(guardado.empresa, { id: usuario.empresa.id, ...datos });
+  assert.deepEqual((await cuentas.usuarioDe(token))!.empresa, guardado.empresa);
+  const { token: invitacion } = await cuentas.invitar(guardado, 'juan@prueba.cl');
+  const { usuario: juan } = await cuentas.aceptar({ token: invitacion, nombre: 'Juan', clave: CLAVE });
+  assert.equal(juan.empresa.rut, datos.rut);
+});
+
 test('una invitación vencida no sirve', async () => {
   const { usuario } = await alta('gabi@prueba.cl');
   const { token } = await cuentas.invitar(usuario, 'hugo@prueba.cl');

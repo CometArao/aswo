@@ -37,6 +37,23 @@ let alOrdenar = 200;
 let alAnular = 200;
 let anuladas = 0;
 let oc: { status: string; reject_reason: string | null } | null = null;
+const PEDIDO = {
+  status: 'awaiting_payment',
+  invoice: null,
+  payment_released: false,
+  is_credit: false,
+  total: 4760,
+  deposit_amount: 1000,
+  balance_amount: 3760,
+  paid_amount: 0,
+  payments: [] as Array<{ status: string }>,
+};
+/** Cómo va el pedido en ASWO. */
+let pedidoAswo: object = {};
+let cuenta: object | null = null;
+/** false = un ASWO que todavía no recibe pagos ni entregas. */
+let avisos = true;
+const informados: string[] = [];
 const recibidas: Array<Record<string, unknown>> = [];
 /** Cómo responde ASWO al crear: un estado HTTP o cortar la conexión. */
 let alCrear: number | 'corta' = 201;
@@ -52,6 +69,11 @@ const aswo = createServer((q, r) => {
   if (q.url!.startsWith('/suppliers')) {
     if (!q.url!.includes('includeOwn=false')) return responder(400, { message: 'pidió proveedores propios' });
     return responder(200, { data: [proveedor(PRACTICA, 'Práctica', true), proveedor(REAL, 'Real', false)] });
+  }
+  if (q.url!.endsWith('/payment') || q.url!.endsWith('/receipt')) {
+    q.resume();
+    if (avisos) informados.push(q.url!.split('/').at(-1)!);
+    return q.on('end', () => responder(avisos ? 200 : 404, avisos ? { data: {} } : { message: 'Cannot POST' }));
   }
   if (q.url!.endsWith('/undo-acceptance')) {
     if (alAnular === 200) {
@@ -72,7 +94,12 @@ const aswo = createServer((q, r) => {
       });
   }
   if (q.method === 'GET' && !q.url!.endsWith('/comparison')) {
-    return responder(200, { data: { order: oc && { purchase_order: oc, invoice: null } } });
+    if (q.url!.endsWith('/fulfillment')) {
+      return avisos
+        ? responder(200, { data: { milestones: [{ label: 'Despachado', occurred_at: '2026-12-20T12:00:00Z', note: null }] } })
+        : responder(404, { message: 'Cannot GET' });
+    }
+    return responder(200, { data: { order: oc && { ...PEDIDO, ...pedidoAswo, purchase_order: oc }, bank_details: cuenta } });
   }
   if (q.method === 'GET') {
     return responder(200, {
@@ -136,7 +163,7 @@ async function persona(): Promise<Usuario> {
     nombre: 'Ana',
     correo: `${id}@prueba.cl`,
     rol: 'dueno',
-    empresa: { id: randomUUID(), nombre: 'Capo' },
+    empresa: { id: randomUUID(), nombre: 'Capo', rut: '76.086.428-5', giro: 'Construcción', direccion: 'Calle 1, Arica' },
   };
   await new CuentasSql(db).crearEmpresa(u, 'sin-clave');
   return u;
@@ -183,6 +210,8 @@ const pedido = async (cambios: Partial<PedirCotizacion> = {}): Promise<PedirCoti
   fecha: null,
   horas: 24,
   notas: null,
+  pago: 'contado',
+  tipo: 'calzada',
   ...cambios,
 });
 
@@ -274,7 +303,12 @@ test('distingue un rechazo de un envío que no se sabe si llegó', async () => {
   }
 });
 
-test('cotización directa: propone ferreterías nuevas, las registra al enviar y recomienda', async () => {
+/** Obra sin especificación, con un material en su lista. */
+let libre = '';
+const linea = { clave: 'p1', nombre: 'OSB', unidad: 'plancha', cantidad: 4, nota: 'Easy', referencia: 9990 };
+const enLibre = async () => (await cotizaciones.listar(ana, libre)).cotizaciones[0]!;
+
+test('sin especificación: propone ferreterías nuevas, las registra al enviar y recomienda', async () => {
   alCrear = 201;
   const f = { comuna: 'Santiago', direccion: null, lat: -33.45, lon: -70.65, telefono: null, web: null };
   await directorio.reemplazar([
@@ -283,35 +317,38 @@ test('cotización directa: propone ferreterías nuevas, las registra al enviar y
   ]);
   const destino = { comuna: 'Santiago', despacho: true };
   assert.deepEqual((await cotizaciones.armar(destino)).nuevos.map((n) => [n.id, n.elegido]), [['node/1', false]]);
-  const envio = {
-    id: randomUUID(),
-    nombre: 'Ampliación',
-    items: [{ nombre: 'OSB', unidad: 'plancha', cantidad: 4, nota: '' }],
+  libre = (await obras.crear(ana, 'Ampliación')).id;
+  await obras.guardarEnLista(ana, libre, [linea]);
+  const envio = await pedido({
+    partidas: [],
+    materiales: [{ clave: 'p1', cantidad: 4 }],
     proveedores: [],
     nuevos: [{ id: 'node/1', correo: 'ventas@nueva.cl' }],
-    direccion: null,
-    fecha: null,
-    horas: 24 as const,
-    notas: null,
-  };
+    pago: 'credito',
+    tipo: 'rapido',
+    notas: 'Entrar por atrás',
+  });
   const antes = recibidas.length;
-  await assert.rejects(cotizaciones.pedirDirecta(ana, envio), /práctica/);
+  await assert.rejects(cotizaciones.pedir(ana, libre, envio), /práctica/);
+  const sinRut = { ...ana, empresa: { ...ana.empresa, rut: null } };
+  await assert.rejects(cotizaciones.pedir(sinRut, libre, envio), /RUT/);
   assert.equal(recibidas.length, antes);
   soloPractica = false;
   assert.equal((await cotizaciones.armar(destino)).nuevos[0]!.elegido, true);
-  const c = await cotizaciones.pedirDirecta(ana, envio);
+  const c = await cotizaciones.pedir(ana, libre, envio);
   assert.deepEqual([c.estado, c.proveedores[0]!.id, c.proveedores[0]!.enlace], ['enviada', PROPIO, 'https://aswo.test/p/1']);
   assert.deepEqual(recibidas.at(-1)!.recipients, [{ storeId: PROPIO }]);
-  assert.equal((await cotizaciones.directas(ana))[0]!.id, c.id);
-  assert.equal((await cotizaciones.directas(await persona())).length, 0);
+  assert.equal(recibidas.at(-1)!.paymentPreference, 'credit');
+  assert.match(String(recibidas.at(-1)!.notes), /^Pedido rápido.*\nEntrar por atrás$/);
+  assert.deepEqual([c.pago, c.tipo], ['credito', 'rapido']);
+  assert.equal((await enLibre()).id, c.id);
   assert.equal((await cotizaciones.comparar(ana, c.id)).recomendacion!.oferta, 'of1');
   assert.equal((await cotizaciones.comprar(ana, c.id, { oferta: 'of1', total: 4760 })).oferta.total, 4760);
 });
 
 test('la orden llega a ASWO una vez, se puede reenviar si hubo dudas y se anula en los dos lados', async () => {
-  const [c] = await cotizaciones.directas(ana);
-  const { id } = c!;
-  const compra = async () => (await cotizaciones.directas(ana))[0]!.compra;
+  const { id } = await enLibre();
+  const compra = async () => (await enLibre()).compra;
   const eleccion = { oferta: 'of1', total: 4760 };
   const { ruta, datos } = ordenes.at(-1)!;
   assert.match(ruta, /recipients\/of1\/purchase-order$/);
@@ -319,11 +356,12 @@ test('la orden llega a ASWO una vez, se puede reenviar si hubo dudas y se anula 
   assert.equal(datos.get('expectedTotal'), '4760');
   const pdf = new Uint8Array(await (datos.get('file') as File).arrayBuffer());
   const texto = (await textoDePdf(pdf)).map((p) => JSON.stringify(p)).join(' ');
-  for (const dato of ['Capo', 'Práctica', 'OSB', '4.760']) assert.ok(texto.includes(dato), dato);
+  for (const dato of ['Capo', '76.086.428-5', 'Construcción', 'Crédito', 'Práctica', 'OSB', '4.760']) assert.ok(texto.includes(dato), dato);
 
   assert.equal((await cotizaciones.estadoOrden(ana, id)).estado, 'enviada');
   oc = { status: 'rejected', reject_reason: 'Sin stock' };
-  assert.deepEqual(await cotizaciones.estadoOrden(ana, id), { estado: 'rechazada', motivo: 'Sin stock', factura: null });
+  const { estado, motivo, porPagar } = await cotizaciones.estadoOrden(ana, id);
+  assert.deepEqual([estado, motivo, porPagar], ['rechazada', 'Sin stock', null]);
   await assert.rejects(cotizaciones.estadoOrden(await persona(), id), /no existe/);
 
   // Si ASWO no deja anular, la compra sigue vigente aquí.
@@ -357,8 +395,7 @@ test('una obra sin partidas cotiza y compra su lista, sin pedir la ficha', async
   alCrear = 201;
   alOrdenar = 200;
   const { id } = await obras.crear(ana, 'Ampliación');
-  const linea = { clave: 'p1', nombre: 'OSB', unidad: 'plancha', cantidad: 4, nota: 'Easy', referencia: 9990 };
-  await obras.guardarEnLista(ana, id, linea);
+  await obras.guardarEnLista(ana, id, [linea]);
   const p = async (cantidad: number) => pedido({ partidas: [], materiales: [{ clave: 'p1', cantidad }] });
   await assert.rejects(cotizaciones.pedir(ana, id, await p(3)), /lista de materiales cambió/);
   const c = await cotizaciones.pedir(ana, id, await p(4));
@@ -366,17 +403,55 @@ test('una obra sin partidas cotiza y compra su lista, sin pedir la ficha', async
   const [enviado] = recibidas.at(-1)!.items as Array<Record<string, unknown>>;
   assert.deepEqual([enviado!.name, enviado!.unit, enviado!.quantity], ['OSB', 'plancha', 4]);
   // Cambiar la lista después no bloquea lo que ya se cotizó.
-  await obras.guardarEnLista(ana, id, { ...linea, cantidad: 9 });
+  await obras.guardarEnLista(ana, id, [{ ...linea, cantidad: 9 }]);
   assert.equal((await cotizaciones.listar(ana, id)).cotizaciones[0]!.impedimento, null);
   assert.ok((await cotizaciones.comprar(ana, c.id, { oferta: 'of1', total: 4760 })).enviada);
 });
 
 test('una solicitud puede llevar partidas y materiales de la lista, pero no ir vacía', async () => {
-  const linea = { clave: 'p2', nombre: 'Clavos', unidad: 'caja', cantidad: 2, nota: '', referencia: null };
-  await obras.guardarEnLista(ana, obra, linea);
+  const clavos = { clave: 'p2', nombre: 'Clavos', unidad: 'caja', cantidad: 2, nota: '', referencia: null };
+  await obras.guardarEnLista(ana, obra, [clavos]);
   const mixto = await pedido({ materiales: [{ clave: 'p2', cantidad: 2 }] });
   const c = await cotizaciones.pedir(ana, obra, mixto);
   assert.deepEqual(c.items.map((i) => [i.partida, i.nombre]), [[null, 'Clavos'], ['C1', 'OSB']]);
   assert.equal((await cotizaciones.listar(ana, obra)).cotizaciones[0]!.impedimento, null);
   assert.ok(!PedirCotizacion.safeParse({ ...mixto, partidas: [], materiales: [] }).success);
+});
+
+test('después de la factura se paga una vez por etapa, se recibe y ya no se anula', async () => {
+  const { id } = await enLibre();
+  const etapa = async () => (await obras.listar(ana)).find((o) => o.id === libre)!.compra;
+  const pdf = { datos: new TextEncoder().encode('%PDF-1.4'), nombre: 'c.pdf', tipo: 'application/pdf' };
+  oc = { status: 'accepted', reject_reason: null };
+  await assert.rejects(cotizaciones.registrarPago(ana, id, 1000, pdf), /sube la factura/);
+  pedidoAswo = { invoice: { number: 'F-12' }, payment_released: true };
+  cuenta = { bank: 'Banco Estado', account_number: '123', extra: 1 };
+  const e = await cotizaciones.estadoOrden(ana, id);
+  assert.deepEqual([e.factura, e.porPagar], ['F-12', { tipo: 'anticipo', monto: 1000 }]);
+  assert.deepEqual(e.banco.map((b) => b.valor), ['Banco Estado', '123']);
+  assert.equal(e.entrega![0]!.nombre, 'Despachado');
+  await assert.rejects(cotizaciones.registrarPago(ana, id, 999, pdf), /monto cambió/);
+  await assert.rejects(cotizaciones.registrarPago(await persona(), id, 1000, pdf), /no existe/);
+  const dos = await Promise.allSettled([1, 2].map(() => cotizaciones.registrarPago(ana, id, 1000, pdf)));
+  assert.equal(dos.filter((d) => d.status === 'fulfilled').length, 1);
+  assert.equal((await cotizaciones.estadoOrden(ana, id)).porPagar, null);
+
+  // El proveedor confirma el anticipo. Este ASWO todavía no recibe comprobantes.
+  pedidoAswo = { ...pedidoAswo, status: 'deposit_paid', paid_amount: 1000 };
+  avisos = false;
+  const saldo = await cotizaciones.registrarPago(ana, id, 3760, null);
+  assert.deepEqual([saldo.tipo, saldo.avisado], ['saldo', false]);
+  assert.equal((await cotizaciones.estadoOrden(ana, id)).entrega, null);
+  avisos = true;
+
+  const s = JSON.stringify(await cotizaciones.situacion(ana, libre));
+  assert.ok(s.includes('F-12') && !s.includes('Banco Estado'));
+  assert.equal(await cotizaciones.situacion(await persona(), libre), null);
+  assert.equal(await etapa(), 'comprada');
+  await cotizaciones.registrarRecepcion(ana, id, 'Completo');
+  await cotizaciones.registrarRecepcion(ana, id, 'Otra vez');
+  assert.equal((await enLibre()).compra!.recibida!.nota, 'Completo');
+  assert.equal(informados.filter((x) => x === 'receipt').length, 1);
+  assert.equal(await etapa(), 'recibida');
+  await assert.rejects(cotizaciones.anularCompra(ana, id), /no se puede anular/);
 });

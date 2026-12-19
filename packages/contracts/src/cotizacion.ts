@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { COMUNAS } from './comunas.ts';
 import type { FerreteriaNueva } from './ferreteria.ts';
-import { MAX_MATERIALES, MaterialElegido } from './lista.ts';
+import { MAX_MATERIALES } from './lista.ts';
+import type { Pedido, TipoPedido } from './pedido.ts';
 
 /** Tope de ASWO por solicitud. */
 export const MAX_PROVEEDORES_ENVIO = 15;
@@ -19,7 +20,9 @@ const ENVIO = {
   direccion: z.string().trim().min(5, 'Escribe la dirección de entrega.').max(300).nullable(),
   fecha: z.iso.date('Revisa la fecha.').nullable(),
   horas: z.literal([4, 24, 48]),
-  notas: z.string().trim().max(2000).nullable(),
+  notas: z.string().trim().max(1800).nullable(),
+  pago: z.enum(['contado', 'credito'], 'Elige la forma de pago.'),
+  tipo: z.enum(['rapido', 'calzada']),
 };
 const Envio = z.object(ENVIO);
 export type Envio = z.infer<typeof Envio>;
@@ -52,19 +55,6 @@ export const PedirCotizacion = z
   .refine((p) => new Set(p.materiales.map((x) => x.clave)).size === p.materiales.length, 'Hay un material repetido.')
   .refine((p) => p.partidas.length + p.materiales.length > 0, 'Elige al menos un material.');
 export type PedirCotizacion = z.infer<typeof PedirCotizacion>;
-
-/** Materiales elegidos a mano, sin una especificación detrás. */
-export const PedirDirecta = z
-  .object({
-    ...ENVIO,
-    nombre: z.string().trim().min(3, 'Ponle un nombre a la cotización.').max(120),
-    items: z
-      .array(MaterialElegido)
-      .min(1, 'Agrega al menos un material.')
-      .max(MAX_MATERIALES, `Máximo ${MAX_MATERIALES} materiales.`),
-  })
-  .superRefine(revisarDestinos);
-export type PedirDirecta = z.infer<typeof PedirDirecta>;
 
 export const ArmarEnvio = z.object({
   comuna: z.string().refine((c) => COMUNAS.some(([n]) => n === c), 'Elige la comuna.'),
@@ -137,6 +127,9 @@ export interface Cotizacion {
   /** null = retiro en tienda. */
   direccion: string | null;
   fecha: string | null;
+  /** null = se pidió antes de que existieran estos datos. */
+  pago: Pedido['pago'];
+  tipo: TipoPedido | null;
   compra: Compra | null;
 }
 
@@ -183,7 +176,31 @@ export interface Compra {
   fecha: string;
   /** Cuándo confirmó ASWO que recibió la orden. null = no se sabe si llegó. */
   enviada: string | null;
+  pagos: Pago[];
+  recibida: Recepcion | null;
 }
+
+/** Pago que la persona hizo por su cuenta: la aplicación no mueve dinero. */
+export interface Pago {
+  tipo: 'anticipo' | 'saldo' | 'total';
+  monto: number;
+  por: string;
+  fecha: string;
+  /** El proveedor ya recibió el comprobante por ASWO. */
+  avisado: boolean;
+}
+
+export interface Recepcion {
+  por: string;
+  fecha: string;
+  nota: string | null;
+}
+
+export const RegistrarPago = z.object({
+  /** Lo que la persona tenía a la vista: si cambió, no se registra. */
+  monto: z.coerce.number().int().positive(),
+});
+export const RegistrarRecepcion = z.object({ nota: z.string().trim().max(500).nullable() });
 
 /** Número con que el proveedor reconoce la orden. */
 export const numeroOrden = (compra: string) => compra.slice(0, 8).toUpperCase();
@@ -194,6 +211,14 @@ export interface EstadoOrden {
   motivo: string | null;
   /** Con la factura, la compra ya no se puede anular. */
   factura: string | null;
+  /** Lo que toca pagar ahora; null = nada. */
+  porPagar: Pick<Pago, 'tipo' | 'monto'> | null;
+  /** Lo que el proveedor confirmó haber recibido. */
+  pagado: number;
+  /** Cuenta del proveedor, desde que sube la factura. */
+  banco: Array<{ nombre: string; valor: string }>;
+  /** Avances que informa el proveedor. null = ASWO no los entrega. */
+  entrega: Array<{ nombre: string; fecha: string; nota: string | null }> | null;
 }
 
 /** Sale de reglas fijas sobre las ofertas, sin IA. */

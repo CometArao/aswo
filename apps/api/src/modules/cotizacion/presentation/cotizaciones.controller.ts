@@ -1,8 +1,32 @@
-import { Body, Controller, Delete, Get, HttpCode, Inject, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
-import { ArmarEnvio, ElegirOferta, PedirCotizacion, PedirDirecta, type Usuario } from '@aswo/contracts';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Inject,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+  UploadedFile,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import {
+  ArmarEnvio,
+  ElegirOferta,
+  PedirCotizacion,
+  RegistrarPago,
+  RegistrarRecepcion,
+  type Usuario,
+} from '@aswo/contracts';
 import { validar } from '../../../shared/validar.ts';
 import { Quien } from '../../cuentas/presentation/sesion.guard.ts';
 import { Cotizaciones } from '../application/cotizaciones.ts';
+
+/** Tope de ASWO para un comprobante. */
+const MAX_COMPROBANTE = 10 * 1024 * 1024;
 
 @Controller()
 export class CotizacionesController {
@@ -20,11 +44,6 @@ export class CotizacionesController {
   @Get('cotizaciones')
   directas(@Quien() quien: Usuario) {
     return this.cotizaciones.directas(quien);
-  }
-
-  @Post('cotizaciones')
-  pedirDirecta(@Quien() quien: Usuario, @Body() cuerpo: unknown) {
-    return this.cotizaciones.pedirDirecta(quien, validar(PedirDirecta, cuerpo));
   }
 
   @Get('obras/:id/cotizaciones')
@@ -55,6 +74,26 @@ export class CotizacionesController {
   @Post('cotizaciones/:id/orden')
   reenviarOrden(@Quien() quien: Usuario, @Param('id', ParseUUIDPipe) id: string) {
     return this.cotizaciones.reenviarOrden(quien, id);
+  }
+
+  @Post('cotizaciones/:id/pago')
+  @UseInterceptors(FileInterceptor('archivo', { limits: { fileSize: MAX_COMPROBANTE, files: 1 } }))
+  pagar(
+    @Quien() quien: Usuario,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() cuerpo: unknown,
+    @UploadedFile() archivo?: { buffer: Uint8Array; originalname: string; mimetype: string },
+  ) {
+    const comprobante = archivo
+      ? { datos: archivo.buffer, nombre: archivo.originalname, tipo: archivo.mimetype }
+      : null;
+    return this.cotizaciones.registrarPago(quien, id, validar(RegistrarPago, cuerpo).monto, comprobante);
+  }
+
+  @Post('cotizaciones/:id/recepcion')
+  @HttpCode(204)
+  recibir(@Quien() quien: Usuario, @Param('id', ParseUUIDPipe) id: string, @Body() cuerpo: unknown) {
+    return this.cotizaciones.registrarRecepcion(quien, id, validar(RegistrarRecepcion, cuerpo).nota);
   }
 
   @Delete('cotizaciones/:id/compra')

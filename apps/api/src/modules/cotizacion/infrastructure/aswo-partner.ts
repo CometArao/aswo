@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { Comparacion, EstadoOrden, Proveedor } from '@aswo/contracts';
 import { ErrorNegocio } from '../../../shared/error-negocio.ts';
-import { EnvioIncierto, type Aswo, type Enviada, type Solicitud } from '../application/cotizaciones.ts';
+import { EnvioIncierto, type Archivo, type Aswo, type Enviada, type Solicitud } from '../application/cotizaciones.ts';
 
 const ESPERA_MS = 30_000;
 const URL_ASWO = 'https://api.aswo.cl/api/partner/v1';
@@ -70,9 +70,50 @@ const Pedido = z.object({
         .object({ status: z.enum(['submitted', 'accepted', 'rejected']).nullable(), reject_reason: z.string().nullable() })
         .nullable(),
       invoice: z.object({ number: z.string() }).nullable(),
+      status: z.string(),
+      payment_released: z.boolean(),
+      is_credit: z.boolean(),
+      total: z.number(),
+      deposit_amount: z.number(),
+      balance_amount: z.number(),
+      paid_amount: z.number(),
+      payments: z.array(z.object({ status: z.string() })),
     })
     .nullable(),
+  bank_details: z.record(z.string(), z.unknown()).nullable(),
 });
+type PedidoAswo = NonNullable<z.infer<typeof Pedido>['order']>;
+
+const Avance = z
+  .object({
+    milestones: z.array(z.object({ label: z.string(), occurred_at: z.string(), note: z.string().nullable() })),
+  })
+  .nullable();
+
+const CUENTA = {
+  bank: 'Banco',
+  account_type: 'Tipo de cuenta',
+  account_number: 'Número de cuenta',
+  holder_name: 'Titular',
+  holder_tax_id: 'RUT',
+  email: 'Correo',
+};
+
+/** Qué toca pagar según ASWO. Un pago por confirmar no se pide otra vez. */
+function porPagar(o: PedidoAswo | null): EstadoOrden['porPagar'] {
+  if (!o?.payment_released || !['awaiting_payment', 'deposit_paid'].includes(o.status)) return null;
+  if (o.payments.some((p) => p.status === 'pending')) return null;
+  if (o.status === 'deposit_paid') return { tipo: 'saldo', monto: o.balance_amount };
+  return o.deposit_amount > 0 && !o.is_credit
+    ? { tipo: 'anticipo', monto: o.deposit_amount }
+    : { tipo: 'total', monto: o.total };
+}
+
+/** Cómo debe cotizar el proveedor según el tipo de pedido. */
+const NOTA_TIPO = {
+  rapido: 'Pedido rápido: cotiza lo que tengas en stock, con la entrega más pronta.',
+  calzada: 'Compra calzada: puedes cotizar a pedido. Confirma el producto exacto y el plazo.',
+};
 const ESTADOS = { submitted: 'enviada', accepted: 'aceptada', rejected: 'rechazada' } as const;
 
 const MOTIVOS: Record<number, string> = {
@@ -82,6 +123,18 @@ const MOTIVOS: Record<number, string> = {
 };
 
 const fallo = (mensaje: string) => new ErrorNegocio('servicio_externo', mensaje);
+
+/** 404: no existe, o esta versión de ASWO no tiene esa función. */
+class NoEsta extends ErrorNegocio {
+  constructor() {
+    super('servicio_externo', MOTIVOS[404]!);
+  }
+}
+const siEsta = <T>(pedido: Promise<T>): Promise<T | null> =>
+  pedido.catch((e: unknown) => {
+    if (e instanceof NoEsta) return null;
+    throw e;
+  });
 
 /** Adaptador de la API de integraciones de ASWO. La clave vive solo en el servidor. */
 export class AswoPartner implements Aswo {
@@ -129,7 +182,8 @@ export class AswoPartner implements Aswo {
       needsDelivery: s.direccion !== null,
       ...(s.direccion ? { deliveryAddress: s.direccion } : {}),
       ...(s.fecha ? { requiredBy: s.fecha } : {}),
-      ...(s.notas ? { notes: s.notas } : {}),
+      notes: [NOTA_TIPO[s.tipo], s.notas].filter(Boolean).join('\n'),
+      paymentPreference: s.pago === 'credito' ? 'credit' : 'cash',
       responseHours: s.horas,
     });
     return { id: r.budget_id, enlaces: new Map(r.requests.map((x) => [x.store_id, x.share_url ?? null])) };
@@ -178,13 +232,38 @@ export class AswoPartner implements Aswo {
   }
 
   async estadoOrden(aswoId: string): Promise<EstadoOrden> {
-    const { order } = await this.#pedir('GET', `/requests/${aswoId}`, Pedido);
+    const [{ order, bank_details: cuenta }, avance] = await Promise.all([
+      this.#pedir('GET', `/requests/${aswoId}`, Pedido),
+      siEsta(this.#pedir('GET', `/requests/${aswoId}/fulfillment`, Avance)),
+    ]);
     const oc = order?.purchase_order;
     return {
       estado: oc?.status ? ESTADOS[oc.status] : 'sin_orden',
       motivo: oc?.reject_reason ?? null,
       factura: order?.invoice?.number ?? null,
+      porPagar: porPagar(order),
+      pagado: order?.paid_amount ?? 0,
+      banco: Object.entries(CUENTA).flatMap(([clave, nombre]) => {
+        const valor = cuenta?.[clave];
+        return typeof valor === 'string' && valor.trim() ? [{ nombre, valor }] : [];
+      }),
+      entrega: avance?.milestones.map((m) => ({ nombre: m.label, fecha: m.occurred_at, nota: m.note })) ?? null,
     };
+  }
+
+  async informarPago(aswoId: string, monto: number, comprobante: Archivo | null): Promise<boolean> {
+    const f = new FormData();
+    f.set('expectedAmount', String(monto));
+    if (comprobante) {
+      const { datos, tipo, nombre } = comprobante;
+      f.set('file', new Blob([Uint8Array.from(datos)], { type: tipo }), nombre);
+    }
+    return (await siEsta(this.#pedir('POST', `/requests/${aswoId}/payment`, z.object({}), f))) !== null;
+  }
+
+  async informarRecepcion(aswoId: string, nota: string | null): Promise<boolean> {
+    const cuerpo = nota ? { note: nota } : {};
+    return (await siEsta(this.#pedir('POST', `/requests/${aswoId}/receipt`, z.object({}), cuerpo))) !== null;
   }
 
   async anularOrden(aswoId: string): Promise<void> {
@@ -211,6 +290,7 @@ export class AswoPartner implements Aswo {
       throw incierto('No se pudo conectar con ASWO. Intenta de nuevo.');
     }
     if (r.status >= 500) throw incierto('ASWO no está respondiendo. Intenta de nuevo.');
+    if (r.status === 404) throw new NoEsta();
     if (!r.ok) {
       // Las reglas de negocio de ASWO vienen como texto; las de formato, como lista técnica.
       const m = z.object({ message: z.string() }).safeParse(datos);

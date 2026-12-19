@@ -1,4 +1,4 @@
-import type { Equipo, Rol, Usuario } from '@aswo/contracts';
+import type { DatosEmpresa, Empresa, Equipo, Rol, Usuario } from '@aswo/contracts';
 import type { Db, Sql } from '../../../shared/db.ts';
 import type { Invitacion, RepositorioCuentas } from '../application/cuentas.ts';
 
@@ -7,12 +7,12 @@ interface Fila {
   nombre: string;
   correo: string;
   rol: Rol;
-  empresa_id: string;
-  empresa: string;
+  empresa: Empresa;
   clave_hash: string;
 }
 
-const USUARIO = `select u.id, u.nombre, u.correo, u.rol, u.clave_hash, e.id as empresa_id, e.nombre as empresa
+const EMPRESA = `jsonb_build_object('id', e.id, 'nombre', e.nombre, 'rut', e.rut, 'giro', e.giro, 'direccion', e.direccion) as empresa`;
+const USUARIO = `select u.id, u.nombre, u.correo, u.rol, u.clave_hash, ${EMPRESA}
   from usuarios u join empresas e on e.id = u.empresa_id`;
 
 const aUsuario = (f: Fila): Usuario => ({
@@ -20,7 +20,7 @@ const aUsuario = (f: Fila): Usuario => ({
   nombre: f.nombre,
   correo: f.correo,
   rol: f.rol,
-  empresa: { id: f.empresa_id, nombre: f.empresa },
+  empresa: f.empresa,
 });
 
 const insertar = (sql: Sql, u: Usuario, claveHash: string) =>
@@ -100,12 +100,22 @@ export class CuentasSql implements RepositorioCuentas {
   }
 
   async invitacion(tokenHash: string): Promise<Invitacion | null> {
-    const [f] = await this.#db.sql<{ id: string; nombre: string; correo: string }>(
-      `select e.id, e.nombre, i.correo from invitaciones i join empresas e on e.id = i.empresa_id
+    const [f] = await this.#db.sql<Invitacion>(
+      `select ${EMPRESA}, i.correo from invitaciones i join empresas e on e.id = i.empresa_id
        where i.token_hash = $1 and i.vence > now()`,
       [tokenHash],
     );
-    return f ? { empresa: { id: f.id, nombre: f.nombre }, correo: f.correo } : null;
+    return f ?? null;
+  }
+
+  async guardarEmpresa(id: string, d: DatosEmpresa): Promise<void> {
+    await this.#db.sql('update empresas set nombre = $1, rut = $2, giro = $3, direccion = $4 where id = $5', [
+      d.nombre,
+      d.rut,
+      d.giro,
+      d.direccion,
+      id,
+    ]);
   }
 
   async equipo(empresaId: string): Promise<Equipo> {

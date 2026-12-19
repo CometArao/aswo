@@ -1,5 +1,5 @@
-import type { Ficha, LineaLista, RespuestaIA } from '@aswo/contracts';
-import { citaExiste, numerosDe } from '../../especificacion/domain/citas.ts';
+import { comunaEn, type Ficha, type LineaLista, type Pedido, type RespuestaIA } from '@aswo/contracts';
+import { citaExiste, lecturasDe, numerosDe } from '../../especificacion/domain/citas.ts';
 import { datoDe } from '../../especificacion/domain/ficha.ts';
 
 export interface Contexto {
@@ -7,6 +7,11 @@ export interface Contexto {
   ficha: Ficha;
   /** Materiales que la persona ya eligió. */
   lista: LineaLista[];
+  pedido: Pedido;
+  /** Cotizaciones y compra de la obra, si ya hay. */
+  compra: object | null;
+  /** AAAA-MM-DD */
+  hoy: string;
   /** Lo que la persona ha escrito en la conversación. */
   mensajesPersona: string[];
 }
@@ -17,6 +22,9 @@ const ACCION_FALSA =
 
 /** Referencias a páginas: son citas, no datos de la obra. */
 const PAGINAS = /(?<!\p{L})p[áa]g(?:ina)?s?\.?\s*\d+(?:\s*(?:,|y|a|-)\s*\d+)*/giu;
+
+const simple = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const mismaComuna = (texto: string, comuna: string) => simple(texto).includes(simple(comuna));
 
 /** Revisa con código lo que las instrucciones piden. Lista vacía = se puede mostrar. */
 export function revisarRespuesta(r: RespuestaIA, ctx: Contexto): string[] {
@@ -30,6 +38,7 @@ export function revisarRespuesta(r: RespuestaIA, ctx: Contexto): string[] {
 
   const textos = [
     r.mensaje,
+    r.nombre ?? '',
     r.propuesta?.motivo ?? '',
     r.propuesta?.efecto ?? '',
     ...r.materiales.flatMap((m) => [m.nombre, m.busqueda, m.motivo]),
@@ -49,16 +58,31 @@ export function revisarRespuesta(r: RespuestaIA, ctx: Contexto): string[] {
       ...ctx.lista.map((l) => l.nombre),
       ...ctx.mensajesPersona,
       ...ctx.paginas,
+      ctx.hoy.replaceAll('-', ' '),
+      JSON.stringify([ctx.pedido, ctx.compra]),
+      // La fecha que se anota se puede repetir en el mensaje.
+      (r.pedido?.fecha ?? '').replaceAll('-', ' '),
     ].flatMap(numerosDe),
   ]);
   const valor = r.propuesta?.valor;
   const usados = [
-    ...textos.map((t) => t.replace(PAGINAS, '')).flatMap(numerosDe),
-    ...r.materiales.flatMap((m) => m.cantidad ?? []),
-    ...(typeof valor === 'number' ? [valor] : numerosDe(valor ?? '')),
+    ...textos.map((t) => t.replace(PAGINAS, '')).flatMap(lecturasDe),
+    ...r.materiales.flatMap((m) => (m.cantidad ? [[m.cantidad]] : [])),
+    ...lecturasDe(r.pedido?.calle ?? ''),
+    ...(typeof valor === 'number' ? [[valor]] : lecturasDe(valor ?? '')),
   ];
-  const inventados = [...new Set(usados.filter((n) => !conocidos.has(n)))];
+  const inventados = [...new Set(usados.flatMap((n) => (n.some((x) => conocidos.has(x)) ? [] : n[0]!)))];
   if (inventados.length) errores.push(`Estos números no tienen respaldo: ${inventados.join(', ')}.`);
+
+  const { comuna, fecha } = r.pedido ?? {};
+  if (comuna) {
+    const nombre = comunaEn(comuna);
+    const dicha = [...ctx.mensajesPersona, ...ctx.paginas].some((t) => nombre && mismaComuna(t, nombre));
+    if (!dicha) errores.push('La comuna debe ser de Chile y haberla dicho la persona o el documento.');
+  }
+  if (fecha && (Number.isNaN(Date.parse(fecha)) || !/^\d{4}-\d\d-\d\d$/.test(fecha) || fecha < ctx.hoy)) {
+    errores.push('La fecha debe venir como AAAA-MM-DD y no puede haber pasado.');
+  }
 
   if ((r.tipo === 'propuesta') !== (r.propuesta !== null)) {
     errores.push('"propuesta" debe venir solo cuando el tipo es "propuesta".');
