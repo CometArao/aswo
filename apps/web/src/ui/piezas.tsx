@@ -137,6 +137,25 @@ export function Cargando({ texto = 'Cargando…' }: { texto?: string }) {
   );
 }
 
+/** Silueta de una lista mientras llega: la pantalla no salta al cargar. */
+export function Esqueleto({ filas, texto = 'Cargando…' }: { filas: number; texto?: string }) {
+  return (
+    <div role="status" className={`${TARJETA} divide-y divide-borde`}>
+      <span className="sr-only">{texto}</span>
+      {Array.from({ length: filas }, (_, i) => (
+        <div key={i} aria-hidden className="flex animate-pulse items-center gap-3 p-4">
+          <span className="h-11 w-11 shrink-0 rounded-xl bg-borde" />
+          <span className="flex-1 space-y-2">
+            <span className={`block h-3.5 rounded bg-borde ${i % 2 ? 'w-1/2' : 'w-2/3'}`} />
+            <span className="block h-3 w-1/4 rounded bg-borde/70" />
+          </span>
+          <span className="h-8 w-16 shrink-0 rounded-lg bg-borde/70" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** Ventana del navegador: trae el foco, Escape y el fondo bloqueado. */
 export function Ventana({ titulo, cerrar, children }: { titulo: string; cerrar: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);

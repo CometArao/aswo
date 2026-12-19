@@ -30,6 +30,9 @@ export const useOrden = (c: SolicitudVista | undefined, activa = true) =>
     refetchInterval: 60_000,
   });
 
+/** La compra partió (o siguió) con un documento: la especificación pasa a ser la primera etapa. */
+export const conEspecificacion = (o: VistaObra) => o.paginas > 0 || o.estado === 'leyendo' || o.estado === 'error';
+
 export interface Paso {
   /** Etapa en que va la compra. */
   panel: Panel;

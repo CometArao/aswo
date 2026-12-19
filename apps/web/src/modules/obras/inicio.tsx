@@ -1,22 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronRight } from 'lucide-react';
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import type { Carga, ResumenObra } from '@aswo/contracts';
 import { api } from '../../lib/api';
 import { leerPlanilla } from '../../lib/planilla';
 import { dia } from '../../ui/formato';
-import { Aviso, Boton, Cargando } from '../../ui/piezas';
+import { Aviso, Esqueleto } from '../../ui/piezas';
 import { useDirectas } from '../cotizaciones/directa';
 import { useUsuario } from '../cuentas/sesion';
 import { listaPegada } from './carga';
-import { Compositor, porEnviar } from './chat';
+import { DesdeEspecificacion, DesdeMateriales, ElegirCamino, esCamino, type Camino } from './caminos';
+import { porEnviar } from './chat';
 import { porRevisar } from './obra';
-
-const EJEMPLOS = [
-  'Necesito 20 sacos de cemento y 15 planchas de OSB',
-  'Voy a ampliar un dormitorio en madera, ¿qué materiales necesito?',
-];
 
 function Estado({ obra }: { obra: ResumenObra }) {
   const [texto, color] =
@@ -41,19 +37,23 @@ interface Entrada {
   pdf?: File;
   lista?: Carga;
   nombre?: string;
+  comuna?: string | null;
 }
 
 /** Un nombre de archivo sirve para partir; si no hay, el agente le pone uno al conversar. */
 const nombreDe = ({ nombre }: Entrada) => {
-  const limpio = nombre?.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim().slice(0, 120) ?? '';
+  const limpio = nombre?.replace(/\.(pdf|xlsx?|csv|tsv|txt)$/i, '').replace(/[_-]+/g, ' ').trim().slice(0, 120) ?? '';
   return limpio.length >= 3 ? limpio : `Pedido del ${new Date().toLocaleDateString('es-CL')}`;
 };
 
-/** La pantalla principal es una conversación: con el primer mensaje parte la compra. */
+/** Primero se elige desde dónde partir: cada camino pide y recomienda datos distintos. */
 export function PaginaInicio() {
   const ir = useNavigate();
   const cache = useQueryClient();
   const { nombre } = useUsuario();
+  const [consulta, setConsulta] = useSearchParams();
+  const desde = consulta.get('desde');
+  const camino = esCamino(desde) ? desde : null;
   const [problema, setProblema] = useState<string | null>(null);
   const obras = useQuery({
     queryKey: ['obras'],
@@ -62,7 +62,11 @@ export function PaginaInicio() {
   });
   const { data: directas } = useDirectas();
   const empezar = useMutation({
-    mutationFn: (e: Entrada) => api.crearObra(nombreDe(e), e.pdf ?? null),
+    mutationFn: async (e: Entrada) => {
+      const obra = await api.crearObra(nombreDe(e), e.pdf ?? null);
+      // La obra ya existe: si la comuna no se guarda, se pide más adelante en el pedido.
+      return e.comuna ? api.guardarPedido(obra.id, { comuna: e.comuna }).catch(() => obra) : obra;
+    },
     onSuccess: (obra, { mensaje, lista }) => {
       if (mensaje) porEnviar.set(obra.id, mensaje);
       if (lista) porRevisar.set(obra.id, lista);
@@ -71,6 +75,11 @@ export function PaginaInicio() {
       void ir(`/obras/${obra.id}`);
     },
   });
+  const partir = (c: Camino | null) => {
+    setProblema(null);
+    empezar.reset();
+    setConsulta(c ? { desde: c } : {});
+  };
   const enviar = async (texto: string) => {
     setProblema(null);
     const lista = listaPegada(texto);
@@ -91,49 +100,39 @@ export function PaginaInicio() {
   };
 
   return (
-    <main className="flex flex-1 flex-col md:min-h-0 md:flex-row">
-      <section
-        aria-label="Agente"
-        className="anim-entrar flex flex-col justify-center gap-4 border-b border-borde bg-white p-4 sm:gap-5 sm:p-6 md:w-[21rem] md:shrink-0 md:overflow-y-auto md:border-r md:border-b-0 lg:w-[26rem] lg:p-8 xl:w-[32rem]"
-      >
-        <div className="space-y-1.5 sm:space-y-2">
-          <h1 className="text-xl font-bold sm:text-2xl">Hola, {nombre.split(' ')[0]}. ¿Qué necesitas comprar?</h1>
-          <p className="text-sm text-tenue">
-            Escríbelo, pega tu lista o adjunta un Excel o una especificación técnica en PDF. El agente cotiza y tú apruebas.
-          </p>
-        </div>
-        <Compositor
-          enviar={enviar}
-          adjuntar={(a) => void adjuntar(a)}
-          ocupado={empezar.isPending}
-          ayuda="Escribe qué materiales necesitas o qué vas a construir"
-          lineas={3}
-        />
-        {empezar.isPending ? <p className="text-sm text-tenue">Preparando tu pedido…</p> : null}
-        <Aviso error={problema ?? empezar.error} />
-        <div className="space-y-2">
-          {EJEMPLOS.map((e) => (
-            <Boton
-              key={e}
-              estilo="borde"
-              disabled={empezar.isPending}
-              className="w-full justify-start py-2.5 text-left font-normal leading-snug"
-              onClick={() => void enviar(e).catch(() => undefined)}
-            >
-              {e}
-            </Boton>
-          ))}
-        </div>
-      </section>
+    <main className="flex-1 md:min-h-0 md:overflow-y-auto">
+      <div className="mx-auto max-w-5xl space-y-8 p-4 sm:p-6 lg:py-10">
+        <section aria-label="Nueva compra" className="space-y-4">
+          {camino === 'especificacion' ? (
+            <DesdeEspecificacion
+              empezar={(d) => empezar.mutate({ ...d, nombre: d.nombre || d.pdf.name })}
+              ocupado={empezar.isPending}
+              volver={() => partir(null)}
+              aMateriales={() => partir('materiales')}
+            />
+          ) : camino === 'materiales' ? (
+            <DesdeMateriales
+              enviar={enviar}
+              adjuntar={(a) => void adjuntar(a)}
+              ocupado={empezar.isPending}
+              volver={() => partir(null)}
+            />
+          ) : (
+            <div className="anim-entrar space-y-5">
+              <div className="space-y-1">
+                <h1 className="text-xl font-bold sm:text-2xl">Hola, {nombre.split(' ')[0]}. ¿Desde dónde partes?</h1>
+                <p className="text-sm text-tenue">Elige una opción para empezar una compra.</p>
+              </div>
+              <ElegirCamino elegir={partir} />
+            </div>
+          )}
+          <Aviso error={problema ?? empezar.error} />
+        </section>
 
-      <section
-        aria-label="Tus compras"
-        className="anim-entrar min-w-0 flex-1 space-y-4 p-4 sm:p-6 md:overflow-y-auto lg:p-8"
-      >
-        <div className="mx-auto max-w-4xl space-y-4">
+        <section aria-label="Tus compras" className="space-y-4">
           <h2 className="text-lg font-bold">Tus compras</h2>
           <Aviso error={obras.error} />
-          {obras.isPending ? <Cargando /> : null}
+          {obras.isPending ? <Esqueleto filas={3} /> : null}
           {obras.data?.length === 0 ? (
             <p className="rounded-xl border border-dashed border-borde bg-white p-8 text-center text-sm text-tenue sm:p-10">
               Aquí vas a ver cada compra y en qué va.
@@ -171,8 +170,8 @@ export function PaginaInicio() {
               Ver cotizaciones anteriores
             </Link>
           ) : null}
-        </div>
-      </section>
+        </section>
+      </div>
     </main>
   );
 }

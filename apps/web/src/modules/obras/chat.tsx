@@ -4,7 +4,6 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
-  Circle,
   Eye,
   FileText,
   LoaderCircle,
@@ -42,12 +41,14 @@ import { Aviso, Boton, CAJA } from '../../ui/piezas';
 import { DetalleProducto, FotoProducto, InsigniaTienda } from '../catalogo/buscador';
 import { deProducto } from '../cotizaciones/lista';
 import { listaPegada } from './carga';
-import type { Paso } from './flujo';
+import { conEspecificacion, type Paso } from './flujo';
 import { pasosEjecutados, planearPensamiento, type IconoPaso } from './pensamiento';
 import { useCambiarObra, useLista } from './usar-obra';
 
 /** Mensajes escritos en el inicio, por obra: salen al abrir la conversación. */
 export const porEnviar = new Map<string, string>();
+
+export const claveConversar = (obra: string) => ['conversar', obra];
 
 const DE_PERSONA: Mensaje = {
   rol: 'persona',
@@ -78,153 +79,36 @@ const ICONOS_PASO: Record<IconoPaso, typeof Sparkles> = {
   validar: ShieldCheck,
 };
 
-type ModoPensamiento = 'detallado' | 'compacto';
-const CLAVE_MODO_PENSAMIENTO = 'aswo.pensamiento';
-
-function leerModoPensamiento(): ModoPensamiento {
-  try {
-    return localStorage.getItem(CLAVE_MODO_PENSAMIENTO) === 'compacto' ? 'compacto' : 'detallado';
-  } catch {
-    return 'detallado';
-  }
-}
-
-/** Línea de pensamiento adaptada al mensaje real, con modo Detallado o Compacto personalizable. */
+/** Qué está haciendo el agente mientras llega la respuesta. El último paso se cierra recién con ella. */
 function LineaPensamiento({ mensaje, obra }: { mensaje: string; obra: VistaObra }) {
-  const plan = planearPensamiento(mensaje, obra);
-  const { pasos, enfoque } = plan;
-  const [modo, setModo] = useState<ModoPensamiento>(leerModoPensamiento);
-  const [segundos, setSegundos] = useState(0);
-
+  const { pasos, enfoque } = planearPensamiento(mensaje, obra);
+  const [activo, setActivo] = useState(0);
   useEffect(() => {
-    const id = window.setInterval(() => setSegundos((s) => s + 1), 1000);
+    const id = window.setInterval(() => setActivo((a) => a + 1), 1800);
     return () => window.clearInterval(id);
   }, []);
-
-  const cambiarModo = () => {
-    const siguiente: ModoPensamiento = modo === 'detallado' ? 'compacto' : 'detallado';
-    setModo(siguiente);
-    try {
-      localStorage.setItem(CLAVE_MODO_PENSAMIENTO, siguiente);
-    } catch {
-      // Sin almacenamiento disponible.
-    }
-  };
-
-  // Avanza suavemente sin cerrar el último paso hasta recibir la respuesta real del servidor.
-  const activo = Math.min(pasos.length - 1, Math.floor(segundos / 1.8));
-  const progreso = Math.round(((activo + 0.6) / pasos.length) * 100);
-  const pasoActual = pasos[activo]!;
-  const IconoActual = ICONOS_PASO[pasoActual.icono];
+  const actual = Math.min(pasos.length - 1, activo);
 
   return (
-    <li className="anim-burbuja mr-2 sm:mr-4">
-      <div
-        role="status"
-        aria-live="polite"
-        className="overflow-hidden rounded-2xl border border-borde bg-suave/85 text-sm shadow-xs"
-      >
-        <div className="flex items-center justify-between gap-2 px-3.5 pt-3 pb-2">
-          <span className="flex min-w-0 items-center gap-2 text-xs font-semibold text-marca">
-            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-acento-fondo text-acento-texto">
-              <Sparkles size={13} className="animate-pulse" aria-hidden />
-            </span>
-            <span className="truncate">{enfoque}</span>
-          </span>
-          <div className="flex shrink-0 items-center gap-1.5">
-            <button
-              type="button"
-              onClick={cambiarModo}
-              className="rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-tenue ring-1 ring-borde/80 transition-colors hover:text-marca"
-              title="Cambiar vista de línea de pensamiento"
-            >
-              {modo === 'detallado' ? 'Compactar' : 'Detallar'}
-            </button>
-            <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-marca ring-1 ring-borde/80">
-              {segundos}s
-            </span>
-          </div>
-        </div>
-
-        {/* Barra de progreso sutil */}
-        <div className="mx-3.5 h-1 overflow-hidden rounded-full bg-borde/70">
-          <div
-            className="h-full rounded-full bg-acento transition-all duration-500 ease-out"
-            style={{ width: `${Math.min(95, progreso)}%` }}
-          />
-        </div>
-
-        {modo === 'compacto' ? (
-          <div className="flex items-center gap-2.5 px-3.5 py-2.5">
-            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-marca text-white">
-              <LoaderCircle size={12} className="animate-spin" aria-hidden />
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="flex items-center gap-1.5 truncate text-xs font-semibold text-marca">
-                <IconoActual size={12} className="shrink-0 text-acento-texto" aria-hidden />
-                <span className="truncate">{pasoActual.titulo}</span>
-              </p>
-              <p className="truncate text-[11px] text-tenue">{pasoActual.detalle}</p>
-            </div>
-            <span className="shrink-0 text-[11px] font-semibold text-tenue">
-              {activo + 1}/{pasos.length}
-            </span>
-          </div>
-        ) : (
-          <ol className="relative space-y-2.5 px-3.5 pt-3 pb-3.5">
-            {pasos.map((p, i) => {
-              const hecho = i < activo;
-              const enCurso = i === activo;
-              const Icono = ICONOS_PASO[p.icono];
-              return (
-                <li
-                  key={p.titulo}
-                  style={{ animationDelay: `${i * 55}ms` }}
-                  className="anim-entrar relative flex items-start gap-2.5"
-                >
-                  {i < pasos.length - 1 ? (
-                    <span
-                      aria-hidden
-                      className={`absolute top-5 left-[9px] h-[calc(100%-0.25rem)] w-px transition-colors duration-300 ${
-                        hecho ? 'bg-emerald-300' : 'bg-borde'
-                      }`}
-                    />
-                  ) : null}
-                  <span
-                    className={`relative z-10 mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full transition-colors ${
-                      hecho
-                        ? 'bg-emerald-600 text-white'
-                        : enCurso
-                          ? 'bg-marca text-white shadow-2xs'
-                          : 'border border-borde bg-white text-tenue'
-                    }`}
-                  >
-                    {hecho ? (
-                      <Check size={12} aria-hidden />
-                    ) : enCurso ? (
-                      <LoaderCircle size={12} className="animate-spin" aria-hidden />
-                    ) : (
-                      <Circle size={6} aria-hidden />
-                    )}
-                  </span>
-                  <div className={`min-w-0 flex-1 transition-opacity duration-300 ${!hecho && !enCurso ? 'opacity-50' : ''}`}>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <p className={`text-xs leading-snug ${enCurso ? 'font-semibold text-marca' : 'font-medium text-texto'}`}>
-                        {p.titulo}
-                      </p>
-                      <span className="inline-flex items-center gap-1 rounded bg-white/90 px-1.5 py-0.25 text-[10px] font-semibold text-tenue ring-1 ring-borde/70">
-                        <Icono size={10} aria-hidden />
-                        {p.etiqueta}
-                      </span>
-                    </div>
-                    <p className="mt-0.5 text-[11px] leading-snug break-words text-tenue">{p.detalle}</p>
-                  </div>
-                </li>
-              );
-            })}
-          </ol>
-        )}
-      </div>
+    <li className="anim-burbuja mr-4 rounded-2xl rounded-bl-sm border border-borde bg-white p-4 text-sm shadow-xs sm:mr-6">
+      <p role="status" className="flex items-center gap-2 font-semibold">
+        <LoaderCircle size={16} className="shrink-0 animate-spin text-acento-texto" aria-hidden />
+        <span className="min-w-0 break-words">{enfoque}</span>
+      </p>
+      <ol className="mt-3 space-y-2.5">
+        {pasos.slice(0, actual + 1).map((p, i) => {
+          const Icono = i < actual ? Check : ICONOS_PASO[p.icono];
+          return (
+            <li key={p.titulo} className="anim-entrar flex items-start gap-2">
+              <Icono size={16} className={`mt-0.5 shrink-0 ${i < actual ? 'text-emerald-600' : 'text-marca'}`} aria-hidden />
+              <span className="min-w-0 flex-1 break-words">
+                <span className={i < actual ? 'text-tenue' : 'text-marca'}>{p.titulo}</span>
+                {i === actual ? <span className="block text-xs text-tenue">{p.detalle}</span> : null}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
     </li>
   );
 }
@@ -700,6 +584,7 @@ export function Compositor({
   ocupado,
   ayuda,
   lineas = 1,
+  inicial = '',
 }: {
   /** Si falla, la persona no pierde lo que escribió. */
   enviar: (texto: string) => Promise<unknown>;
@@ -707,8 +592,9 @@ export function Compositor({
   ocupado: boolean;
   ayuda: string;
   lineas?: number;
+  inicial?: string;
 }) {
-  const [texto, setTexto] = useState('');
+  const [texto, setTexto] = useState(inicial);
   const mandar = () => {
     const t = texto.trim();
     if (!t || ocupado) return;
@@ -783,7 +669,7 @@ export function Chat({
   const cache = useQueryClient();
   const fin = useRef<HTMLLIElement>(null);
   const [problema, setProblema] = useState<string | null>(null);
-  const mutationKey = ['conversar', obra.id];
+  const mutationKey = claveConversar(obra.id);
   const conversar = useMutation({
     mutationKey,
     mutationFn: (mensaje: string) => api.conversar(obra.id, mensaje),
@@ -868,10 +754,11 @@ export function Chat({
       >
         <li className="mr-4 space-y-3 sm:mr-6">
           <p className="w-fit rounded-2xl rounded-bl-sm border border-borde/70 bg-fondo/80 px-3.5 py-2.5 text-sm leading-relaxed text-marca">
-            Dime qué necesitas comprar o qué vas a construir. Busco los materiales, cotizo con los proveedores y te aviso
-            cuando haya que decidir.
+            {conEspecificacion(obra)
+              ? 'Partimos desde tu especificación técnica. Saco las partidas y te pido lo que falte, como las cantidades. Después cotizo con los proveedores.'
+              : 'Dime qué necesitas comprar o qué vas a construir. Busco los materiales, cotizo con los proveedores y te aviso cuando haya que decidir.'}
           </p>
-          {obra.mensajes.length || enviando || obra.lista.length || obra.paginas ? null : (
+          {obra.mensajes.length || enviando || obra.lista.length || conEspecificacion(obra) ? null : (
             <div className="flex flex-wrap gap-2">
               <Boton estilo="borde" onClick={() => cargar(null)}>
                 Cargar una lista
@@ -911,7 +798,13 @@ export function Chat({
           enviar={enviar}
           adjuntar={(a) => void adjuntar(a)}
           ocupado={Boolean(enviando) || !libre || subir.isPending}
-          ayuda={libre ? '20 sacos de cemento, despacho en Maipú' : 'Leyendo la especificación…'}
+          ayuda={
+            !libre
+              ? 'Leyendo la especificación…'
+              : conEspecificacion(obra)
+                ? 'Pregunta por una partida o completa una cantidad'
+                : '20 sacos de cemento, despacho en Maipú'
+          }
         />
       </div>
     </div>

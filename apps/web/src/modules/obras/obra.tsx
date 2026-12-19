@@ -1,14 +1,15 @@
-import { ArrowLeft, Check, FileText } from 'lucide-react';
+import { useIsMutating } from '@tanstack/react-query';
+import { ArrowLeft, Check, FileText, Sparkles } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { PANELES, type Carga, type Panel, type VistaObra } from '@aswo/contracts';
-import { Aviso, Cargando, Pestanas } from '../../ui/piezas';
+import { Aviso, Cargando, Esqueleto, Pestanas, TARJETA } from '../../ui/piezas';
 import { TarjetaCompra } from '../cotizaciones/compra';
 import { Solicitud } from '../cotizaciones/solicitud';
 import { VentanaCarga } from './carga';
-import { Chat } from './chat';
+import { Chat, claveConversar } from './chat';
 import { PanelEspecificacion } from './especificacion';
-import { useCotizaciones, useFlujo } from './flujo';
+import { conEspecificacion, useCotizaciones, useFlujo } from './flujo';
 import { PanelMateriales } from './materiales';
 import { PanelPedido } from './pedido';
 import { useLista, useObra } from './usar-obra';
@@ -20,8 +21,9 @@ const NOMBRES: Record<Panel, string> = {
   ofertas: 'Ofertas',
   compra: 'Compra',
 };
-/** En el orden de la compra. La especificación es opcional y va aparte. */
+/** En el orden de la compra. Sin documento, la especificación es opcional y va aparte. */
 const ETAPAS = PANELES.filter((p) => p !== 'especificacion');
+const ETAPAS_CON_DOCUMENTO: Panel[] = ['especificacion', ...ETAPAS];
 
 /** Listas leídas en el inicio, por obra: se revisan al abrirla. */
 export const porRevisar = new Map<string, Carga>();
@@ -48,6 +50,24 @@ function Cotizaciones({ obra, panel }: { obra: string; panel: 'ofertas' | 'compr
   );
 }
 
+/** Mientras el agente arma la primera propuesta todavía no hay nada que mostrar al lado. */
+function Preparando() {
+  return (
+    <div className="space-y-4">
+      <div className={`${TARJETA} flex items-center gap-3 p-4`}>
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-marca text-acento">
+          <Sparkles size={20} className="animate-pulse" aria-hidden />
+        </span>
+        <div className="min-w-0">
+          <p className="font-bold">Buscando tus materiales</p>
+          <p className="text-sm text-tenue">El agente te los propone en la conversación y aquí armas tu lista.</p>
+        </div>
+      </div>
+      <Esqueleto filas={5} texto="Buscando tus materiales" />
+    </div>
+  );
+}
+
 function Mesa({ obra }: { obra: VistaObra }) {
   const { paso, hechas } = useFlujo(obra);
   const { agregar, guardar } = useLista(obra.id);
@@ -56,6 +76,8 @@ function Mesa({ obra }: { obra: VistaObra }) {
   const [vista, setVista] = useState<'chat' | 'resultados'>('chat');
   // undefined = ventana cerrada; null = abierta sin nada leído.
   const [carga, setCarga] = useState<Carga | null | undefined>(() => porRevisar.get(obra.id));
+  const pensando = useIsMutating({ mutationKey: claveConversar(obra.id) }) > 0;
+  const documento = conEspecificacion(obra);
   const pedido = PANELES.find((p) => p === consulta.get('ver'));
   const panel = pedido ?? paso?.panel ?? 'materiales';
   const ver = (p: Panel) => setConsulta({ ver: p }, { replace: true });
@@ -123,7 +145,11 @@ function Mesa({ obra }: { obra: VistaObra }) {
                   obra.lista.length
                     ? `${obra.lista.length} ${obra.lista.length === 1 ? 'material' : 'materiales'}`
                     : 'Sin materiales aún',
-                  obra.paginas ? `Especificación (${obra.paginas} págs.)` : 'Compra directa sin especificación',
+                  obra.paginas
+                    ? `Especificación (${obra.paginas} págs.)`
+                    : documento
+                      ? 'Desde una especificación'
+                      : 'Compra directa sin especificación',
                 ].join(' · ')}
               </p>
             </div>
@@ -132,7 +158,7 @@ function Mesa({ obra }: { obra: VistaObra }) {
             aria-label="Etapas de la compra"
             className="-mx-3 flex items-center gap-1 overflow-x-auto px-3 [scrollbar-width:none] md:-mx-5 md:px-5"
           >
-            {ETAPAS.map((p, i) => (
+            {(documento ? ETAPAS_CON_DOCUMENTO : ETAPAS).map((p, i) => (
               <button
                 key={p}
                 type="button"
@@ -156,26 +182,34 @@ function Mesa({ obra }: { obra: VistaObra }) {
                 {NOMBRES[p]}
               </button>
             ))}
-            <button
-              type="button"
-              aria-current={panel === 'especificacion' ? 'step' : undefined}
-              onClick={() => abrir('especificacion')}
-              className={`ml-auto my-1.5 inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold whitespace-nowrap transition-colors ${
-                panel === 'especificacion'
-                  ? 'border-acento bg-acento-fondo text-marca'
-                  : 'border-borde bg-suave/70 text-texto hover:border-marca/30 hover:bg-suave'
-              }`}
-            >
-              <FileText size={14} aria-hidden />
-              <span>{NOMBRES.especificacion}</span>
-              {!obra.paginas ? <span className="font-normal text-tenue">· opcional</span> : null}
-            </button>
+            {documento ? null : (
+              <button
+                type="button"
+                aria-current={panel === 'especificacion' ? 'step' : undefined}
+                onClick={() => abrir('especificacion')}
+                className={`ml-auto my-1.5 inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold whitespace-nowrap transition-colors ${
+                  panel === 'especificacion'
+                    ? 'border-acento bg-acento-fondo text-marca'
+                    : 'border-borde bg-suave/70 text-texto hover:border-marca/30 hover:bg-suave'
+                }`}
+              >
+                <FileText size={14} aria-hidden />
+                <span>{NOMBRES.especificacion}</span>
+                <span className="font-normal text-tenue">· opcional</span>
+              </button>
+            )}
           </nav>
         </header>
         <div key={panel} className="seguro-abajo @container relative min-h-0 flex-1 overflow-y-auto p-3 sm:p-4 lg:p-6">
           <div className="anim-entrar mx-auto max-w-4xl space-y-4">
             {panel === 'materiales' ? (
-              <PanelMateriales obra={obra} cargar={() => setCarga(null)} seguir={() => ver('pedido')} />
+              <>
+                {pensando && !obra.lista.length ? <Preparando /> : null}
+                {/* Se oculta sin desmontar: no se pierde lo buscado en el catálogo. */}
+                <div className={pensando && !obra.lista.length ? 'hidden' : ''}>
+                  <PanelMateriales obra={obra} cargar={() => setCarga(null)} seguir={() => ver('pedido')} />
+                </div>
+              </>
             ) : panel === 'especificacion' ? (
               <PanelEspecificacion obra={obra} />
             ) : panel === 'pedido' ? (
@@ -211,7 +245,7 @@ export function PaginaObra() {
   if (obra) return <Mesa key={id} obra={obra} />;
   return (
     <main className="mx-auto w-full max-w-3xl space-y-4 p-4">
-      {error ? <Aviso error={error} /> : <Cargando />}
+      {error ? <Aviso error={error} /> : <Esqueleto filas={5} />}
       <Link to="/obras" className="inline-flex min-h-11 items-center font-semibold underline">
         Volver a tus compras
       </Link>

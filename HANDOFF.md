@@ -6,7 +6,9 @@ Estado al 19 de diciembre de 2026. Rama de trabajo `feat/agente-abastecimiento`;
 
 **Obra sin partidas.** Una obra parte eligiendo materiales (catálogo, a mano o recomendados por el agente) y no pide ficha ni partidas. La especificación técnica es opcional y se puede subir después.
 
-**Interfaz agéntica.** La pantalla principal es una conversación a la izquierda y los resultados a la derecha, con etapas: Materiales · Pedido · Ofertas · Compra, y Especificación como opcional (`?ver=`). En el celular se alterna entre Chat y Resultados. El agente puede cambiar el panel de la derecha con su respuesta. Al pie del chat hay una tarjeta con el siguiente paso, calculada por código (`apps/web/src/modules/obras/flujo.ts`), sin IA. La entrada del chat es una sola función `enviar(texto)`, lista para conectar voz.
+**Punto de partida.** En `/obras` la persona elige desde dónde parte (`?desde=`): especificación técnica, o lista de materiales o proyecto. La licitación se muestra deshabilitada. Cada camino pide y recomienda datos distintos (`modules/obras/caminos.tsx`). Si hay documento, la especificación pasa a ser la primera etapa.
+
+**Interfaz agéntica.** Dentro de una compra, la pantalla es una conversación a la izquierda y los resultados a la derecha, con etapas: Materiales · Pedido · Ofertas · Compra, y Especificación como opcional (`?ver=`). En el celular se alterna entre Chat y Resultados. El agente puede cambiar el panel de la derecha con su respuesta. Al pie del chat hay una tarjeta con el siguiente paso, calculada por código (`apps/web/src/modules/obras/flujo.ts`), sin IA. La entrada del chat es una sola función `enviar(texto)`, lista para conectar voz.
 
 **Inicio (`/obras`).** Mismo esquema: se escribe o adjunta a la izquierda y se crea un "Pedido del dd-mm-aaaa"; a la derecha, la lista de pedidos con su etapa.
 
@@ -29,7 +31,7 @@ Estado al 19 de diciembre de 2026. Rama de trabajo `feat/agente-abastecimiento`;
 
 - Diseño adaptable para celular, tablet y PC, e instalación como app (`apps/web/src/lib/pwa.tsx`).
 - Catálogo con imágenes y detalle de cada producto; recomendaciones compactas en el chat.
-- Línea de pensamiento del agente, detallada o compacta (`modules/obras/pensamiento.ts`).
+- Línea de pensamiento del agente mientras responde (`modules/obras/pensamiento.ts`).
 - Mapa de ferreterías con distancias y mejores opciones (`modules/obras/mapa-ferreterias.tsx`, `cotizacion/domain/ubicaciones-santiago.ts`).
 - Guardia de permisos del agente: lista cerrada de acciones, los pedidos peligrosos se rechazan sin llamar a la IA (`agente/domain/guardia.ts`).
 - Si la persona pide agregar materiales, quedan en su lista sin elegirlos uno por uno.
