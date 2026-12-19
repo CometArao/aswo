@@ -264,8 +264,8 @@ test('OpenCode: los errores son claros y no muestran la clave', async () => {
 
 test('recomienda productos del catálogo en una obra sin especificación', async () => {
   const producto = { tienda: 'easy' as const, marca: null, categoria: null, unidad: 'saco', precioAl: '2026-12-01' };
-  const sinFoto = { url: null, imagen: null, grupo: null };
-  await catalogo.cargar([{ ...producto, ...sinFoto, sku: '1', nombre: 'Cemento especial', precio: 4990 }]);
+  const conFoto = { url: null, imagen: 'https://img.aswo.test/cemento.jpg', grupo: null };
+  await catalogo.cargar([{ ...producto, ...conFoto, sku: '1', nombre: 'Cemento especial', precio: 4990 }]);
   const material = { nombre: 'Cemento', busqueda: 'cemento', motivo: 'Para el radier.', cantidad: null };
   const sugerencia = (m: object) => ({
     ...RESPUESTA,
@@ -390,7 +390,9 @@ test('la respuesta no puede decir que borró, dar permisos, escribir SQL ni clav
 
 test('cuando la persona pide agregar materiales, quedan en su lista sin elegirlos', async () => {
   const producto = { tienda: 'easy' as const, marca: null, categoria: null, unidad: 'saco', precioAl: '2026-12-01' };
-  await catalogo.cargar([{ ...producto, url: null, imagen: null, grupo: null, sku: '9', nombre: 'Cemento 25 kg', precio: 5290 }]);
+  await catalogo.cargar([
+    { ...producto, url: null, imagen: 'https://img.aswo.test/cemento.jpg', grupo: null, sku: '9', nombre: 'Cemento 25 kg', precio: 5290 },
+  ]);
   const pide = {
     ...RESPUESTA,
     tipo: 'materiales',

@@ -9,7 +9,13 @@ import { abrirDb } from '../src/shared/db.ts';
 const db = await abrirDb();
 after(() => db.cerrar());
 const catalogo = new Catalogo(new CatalogoSql(db));
-const producto = (sku: string, nombre: string, precio: number | null, tienda: ProductoNuevo['tienda'] = 'easy') => ({
+const producto = (
+  sku: string,
+  nombre: string,
+  precio: number | null,
+  tienda: ProductoNuevo['tienda'] = 'easy',
+  imagen: string | null = 'https://img.aswo.test/producto.jpg',
+) => ({
   tienda,
   sku,
   nombre,
@@ -19,7 +25,7 @@ const producto = (sku: string, nombre: string, precio: number | null, tienda: Pr
   precio,
   precioAl: '2026-11-23',
   url: null,
-  imagen: null,
+  imagen,
   grupo: null,
 });
 const nombres = async (q: string, tienda?: ProductoNuevo['tienda']) =>
@@ -49,6 +55,17 @@ test('entiende medidas pegadas y ofrece parecidos si nada coincide completo', as
   const { parecidos, productos } = await catalogo.buscar({ q: 'Plancha OSB 11,1 mm', pagina: 1 });
   assert.equal(parecidos, true);
   assert.deepEqual(productos.map((p) => p.sku), ['1', '2']);
+  await catalogo.cargar([producto('1', 'Plancha OSB 11,1 mm', 15000)]);
+});
+
+test('oculta productos sin imagen aunque sigan guardados en la base de datos', async () => {
+  await catalogo.cargar([
+    producto('10', 'Cemento con foto 25 kg', 5390, 'easy', 'https://img.aswo.test/cemento.jpg'),
+    producto('11', 'Cemento sin foto 25 kg', 4990, 'imperial', null),
+  ]);
+  assert.deepEqual(await nombres('cemento'), ['Cemento con foto 25 kg']);
+  const totalEnDb = await db.sql<{ n: number }>('select count(*)::int as n from productos', []);
+  assert.equal(totalEnDb[0]!.n, 2);
   await catalogo.cargar([producto('1', 'Plancha OSB 11,1 mm', 15000)]);
 });
 

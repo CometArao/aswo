@@ -5,6 +5,8 @@ import { palabras } from '../domain/busqueda.ts';
 
 const LOTE = 1000;
 const COLUMNAS = 'tienda, sku, nombre, marca, categoria, unidad, precio, precio_al, url, imagen, grupo, busqueda';
+/** Los productos sin imagen válida siguen en la BD, pero ocultos para el catálogo y el agente. */
+const CON_IMAGEN = "imagen is not null and btrim(imagen) <> '' and imagen ~* '^https?://'";
 
 export class CatalogoSql implements RepositorioCatalogo {
   readonly #db: Db;
@@ -25,7 +27,7 @@ export class CatalogoSql implements RepositorioCatalogo {
        cross join lateral (
          select count(*) as tiene from unnest($5::text[]) p where vector @@ to_tsquery('simple', p)
        ) c
-       where vector @@ to_tsquery('simple', $1) and ($2::text is null or tienda = $2) and tiene >= $6
+       where vector @@ to_tsquery('simple', $1) and ($2::text is null or tienda = $2) and tiene >= $6 and ${CON_IMAGEN}
        -- Si el nombre parte con lo buscado, es el material y no un accesorio para usarlo.
        order by tiene desc, precio is null,
          to_tsvector('simple', split_part(busqueda, ' ', 1)) @@ to_tsquery('simple', $7) desc,
@@ -40,7 +42,7 @@ export class CatalogoSql implements RepositorioCatalogo {
       `select id::int, tienda, sku, nombre, marca, categoria, unidad, precio,
               to_char(precio_al, 'YYYY-MM-DD') as "precioAl", url, imagen, grupo
        from productos
-       where id = any($1::bigint[])`,
+       where id = any($1::bigint[]) and ${CON_IMAGEN}`,
       [ids],
     );
   }
