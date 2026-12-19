@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { PasoAgente, Panel, Propuesta, Recomendado } from './agente.ts';
+import type { CambioHecho, PasoAgente, Panel, Propuesta, Recomendado } from './agente.ts';
 import type { AnalisisEett, ProgresoLectura } from './analisis-eett.ts';
 import type { Cubicacion } from './cubicacion.ts';
 import { CLAVES_OBRA, CLAVES_PARTIDA, type Avance, type Ficha, type Nivel } from './ficha.ts';
@@ -57,6 +57,10 @@ export interface Mensaje {
   recomendados: Recomendado[];
   /** Materiales que el agente sumó a la lista porque la persona lo pidió. */
   agregados: string[];
+  /** Lo que cambió en la lista porque la persona lo pidió. */
+  cambios: CambioHecho[];
+  /** Lo que pidió cambiar y no se pudo, con el motivo. */
+  sinCambiar: string[];
   /** Datos del pedido que el agente anotó en este turno. */
   anotado: CambioPedido | null;
   panel: Panel | null;

@@ -18,6 +18,7 @@ import {
   ShieldCheck,
   ShoppingBag,
   Sparkles,
+  Undo2,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -25,6 +26,7 @@ import {
   CAMPOS_PARTIDA,
   FORMAS_PAGO,
   type AgenteEnCurso,
+  type CambioHecho,
   type Campo,
   type CambioPedido,
   type Carga,
@@ -48,7 +50,7 @@ import { listaPegada } from './carga';
 import { conEspecificacion, type Lugar, type Paso } from './flujo';
 import { pasosEjecutados, pasosEnCurso, type IconoPaso } from './pensamiento';
 import { useSugeridos } from './sugeridos';
-import { useCambiarObra, usePedido } from './usar-obra';
+import { useCambiarObra, useLista, usePedido } from './usar-obra';
 
 /** Mensajes escritos en el inicio, por obra: salen al abrir la conversación. */
 export const porEnviar = new Map<string, string>();
@@ -62,6 +64,8 @@ const DE_PERSONA: Mensaje = {
   propuestaId: null,
   recomendados: [],
   agregados: [],
+  cambios: [],
+  sinCambiar: [],
   anotado: null,
   panel: null,
   hito: null,
@@ -594,6 +598,9 @@ function Burbuja({
         </div>
       </div>
       {m.anotado ? <Anotado datos={m.anotado} /> : null}
+      {m.cambios.length || m.sinCambiar.length ? (
+        <Cambiado obra={obra} cambios={m.cambios} sinCambiar={m.sinCambiar} ultimo={ultimo} />
+      ) : null}
       {m.agregados.length ? (
         <p className="mt-2 w-fit rounded-xl bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
           <strong>Agregado a tu lista:</strong> {m.agregados.join(', ')}. Puedes cambiar cantidades o quitarlos en
@@ -612,6 +619,72 @@ function Burbuja({
         </button>
       ) : null}
     </li>
+  );
+}
+
+const VISIBLES = 6;
+
+/** Lo que el agente cambió en la lista porque se lo pidieron. Se puede deshacer mientras siga tal cual. */
+function Cambiado({
+  obra,
+  cambios,
+  sinCambiar,
+  ultimo,
+}: {
+  obra: VistaObra;
+  cambios: CambioHecho[];
+  sinCambiar: string[];
+  ultimo: boolean;
+}) {
+  const { guardar, quitar, error } = useLista(obra.id);
+  const enLista = new Map(obra.lista.map((l) => [l.clave, l]));
+  const vigente = cambios.every(({ antes, despues }) =>
+    despues ? enLista.get(despues.clave)?.cantidad === despues.cantidad : !enLista.has(antes.clave),
+  );
+  const deshacer = () => {
+    for (const { antes, despues } of cambios) if (despues && despues.clave !== antes.clave) quitar(despues.clave);
+    guardar(...cambios.map((c) => c.antes));
+  };
+  return (
+    <div className="mt-2 w-fit max-w-full rounded-xl bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+      {cambios.length ? <p className="font-bold">Cambié tu lista</p> : null}
+      <ul className="space-y-0.5">
+        {cambios.slice(0, VISIBLES).map(({ antes, despues }) => (
+          <li key={antes.clave} className="break-words">
+            {!despues ? (
+              <>
+                Quité <strong>{antes.nombre}</strong>
+              </>
+            ) : despues.clave === antes.clave ? (
+              <>
+                <strong>{antes.nombre}</strong>: {numero(antes.cantidad)} → {numero(despues.cantidad)} {despues.unidad}
+              </>
+            ) : (
+              <>
+                {antes.nombre} → <strong>{despues.nombre}</strong> ({numero(despues.cantidad)} {despues.unidad})
+              </>
+            )}
+          </li>
+        ))}
+        {cambios.length > VISIBLES ? <li>y {cambios.length - VISIBLES} más</li> : null}
+        {sinCambiar.map((t) => (
+          <li key={t} className="text-acento-texto">
+            {t}
+          </li>
+        ))}
+      </ul>
+      <Aviso error={error} />
+      {ultimo && cambios.length && vigente ? (
+        <button
+          type="button"
+          onClick={deshacer}
+          className="mt-1 inline-flex min-h-11 items-center gap-1.5 font-semibold underline underline-offset-2 md:min-h-8"
+        >
+          <Undo2 size={13} aria-hidden />
+          Deshacer
+        </button>
+      ) : null}
+    </div>
   );
 }
 

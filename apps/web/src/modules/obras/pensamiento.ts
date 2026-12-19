@@ -132,6 +132,14 @@ export function pasosEjecutados(m: Mensaje, tienePropuesta: boolean): PasoPensam
       etiqueta: 'Pedido',
     });
   }
+  if (m.cambios.length) {
+    pasos.push({
+      titulo: `Cambió ${plural(m.cambios.length, 'material', 'materiales')} de tu lista`,
+      detalle: m.cambios.map((c) => c.antes.nombre).join(', '),
+      icono: 'catalogo',
+      etiqueta: 'Lista',
+    });
+  }
   if (m.agregados?.length) {
     pasos.push({
       titulo: `Sumó ${plural(m.agregados.length, 'material', 'materiales')} a tu lista`,

@@ -6,6 +6,7 @@ import {
   PEDIDO_VACIO,
   type AnalisisEett,
   type AprobarCubicacion,
+  type CambioHecho,
   type CambioParametroPlano,
   type CambioPedido,
   type DatoPersona,
@@ -47,6 +48,7 @@ import {
   fichaVacia,
   sumarPartida,
 } from '../domain/ficha.ts';
+import { cambiarLista, claveDe, type CambioPedidoLista } from '../domain/cambios-lista.ts';
 import { cambiarParametro, leerPlanos, lineasDesdePlanos, vistaPlanos, type PlanosGuardados } from '../domain/planos.ts';
 
 /** Al mejorar la lectura se sube la versión, para no reutilizar resultados de la anterior. */
@@ -63,6 +65,8 @@ export interface TurnoGuardado extends Turno {
   recomendados?: Recomendado[];
   /** Materiales que se sumaron a la lista porque la persona lo pidió. */
   agregados?: string[];
+  cambios?: CambioHecho[];
+  sinCambiar?: string[];
   /** Cuándo lo escribió el agente sin que nadie le preguntara. */
   avisado?: string;
   pasos?: PasoAgente[];
@@ -345,19 +349,24 @@ export class Obras {
         { ...herramientasDeObra(obra, this.#catalogo), ...consultas },
         avanza,
       );
-      if (respuesta.materiales.length) avanza({ pasos, ahora: 'productos', consulta: null });
-      return { r: respuesta, pasos, recomendados: await this.#recomendados(respuesta) };
+      if (respuesta.materiales.length || respuesta.cambios.some((c) => c.accion === 'reemplazar')) avanza({ pasos, ahora: 'productos', consulta: null });
+      const [recomendados, pedidos] = await Promise.all([
+        this.#recomendados(respuesta),
+        this.#cambiosPedidos(respuesta, obra.lista),
+      ]);
+      return { r: respuesta, pasos, recomendados, pedidos };
     };
-    const { r, pasos, recomendados } = await responder().finally(() => this.#enCurso.delete(clave));
+    const { r, pasos, recomendados, pedidos } = await responder().finally(() => this.#enCurso.delete(clave));
     const propuesta: Propuesta | null = r.propuesta
       ? { id: randomUUID(), ...r.propuesta, estado: 'pendiente', comentario: null }
       : null;
     return vista(
       await this.#cambiar(quien, id, (o) => {
         // La persona pidió agregarlos (revisar-respuesta.ts lo comprueba): no tiene que elegirlos uno por uno.
-        const nuevas = r.agregar ? lineasPedidas(recomendados, o.lista) : [];
-        const lista = [...o.lista, ...nuevas].slice(0, MAX_MATERIALES);
-        const agregados = lista.slice(o.lista.length).map((l) => l.nombre);
+        const cambio = cambiarLista(o.lista, pedidos);
+        const nuevas = r.agregar ? lineasPedidas(recomendados, cambio.lista) : [];
+        const lista = [...cambio.lista, ...nuevas].slice(0, MAX_MATERIALES);
+        const agregados = lista.slice(cambio.lista.length).map((l) => l.nombre);
         return {
           ...(r.nombre && SIN_NOMBRE.test(o.nombre) ? conNombre(o, r.nombre.trim()) : o),
           pedido: { ...o.pedido, ...anotadoEn(r) },
@@ -365,7 +374,16 @@ export class Obras {
           turnos: [
             ...o.turnos,
             pregunta,
-            { rol: 'agente', texto: JSON.stringify(r), propuestaId: propuesta?.id ?? null, recomendados, agregados, pasos },
+            {
+              rol: 'agente',
+              texto: JSON.stringify(r),
+              propuestaId: propuesta?.id ?? null,
+              recomendados,
+              agregados,
+              cambios: cambio.hechos,
+              sinCambiar: cambio.sinCambiar,
+              pasos,
+            },
           ],
           propuestas: propuesta ? [...o.propuestas, propuesta] : o.propuestas,
         };
@@ -387,6 +405,7 @@ export class Obras {
       propuesta: null,
       materiales: [],
       agregar: false,
+      cambios: [],
       pedido: null,
       nombre: null,
       panel,
@@ -398,6 +417,21 @@ export class Obras {
   /** Deja en la conversación algo que hizo la persona al cotizar, comprar, pagar o recibir. */
   async anotar(quien: { empresa: { id: string } }, id: string, hito: Hito, texto: string, panel: Panel): Promise<void> {
     await this.#repo.actualizar(quien.empresa.id, id, (o) => conHito(o, hito, texto, panel));
+  }
+
+  /** Los cambios a la lista, con el producto del catálogo en los reemplazos. */
+  #cambiosPedidos({ cambios }: RespuestaIA, lista: LineaLista[]): Promise<CambioPedidoLista[]> {
+    return Promise.all(
+      cambios.map(async (c) => {
+        const hallados =
+          c.accion === 'reemplazar' && c.busqueda
+            ? await this.#catalogo.buscar({ q: c.busqueda, pagina: 1, ...(c.tienda ? { tienda: c.tienda } : {}) })
+            : null;
+        // Uno apenas parecido no reemplaza lo que la persona ya eligió.
+        const producto = hallados && !hallados.parecidos ? (hallados.productos[0] ?? null) : null;
+        return { ...c, clave: claveDe(lista, c), producto };
+      }),
+    );
   }
 
   /** La IA dice qué buscar; los productos y sus precios salen del catálogo. */
@@ -770,7 +804,7 @@ const conNombre = (o: Obra, nombre: string): Obra => ({
 function aMensaje(t: TurnoGuardado): Mensaje {
   if (t.rol === 'persona') {
     const rol = t.aviso ? 'aviso' : 'persona';
-    return { rol, texto: t.texto, citas: [], propuestaId: null, recomendados: [], agregados: [], anotado: null, panel: t.panel ?? null, hito: t.hito ?? null, avisado: null, pasos: [] };
+    return { rol, texto: t.texto, citas: [], propuestaId: null, recomendados: [], agregados: [], cambios: [], sinCambiar: [], anotado: null, panel: t.panel ?? null, hito: t.hito ?? null, avisado: null, pasos: [] };
   }
   // El turno del agente se guarda como lo respondió, para que la IA vea su propio formato.
   const r = JSON.parse(t.texto) as RespuestaIA;
@@ -781,6 +815,8 @@ function aMensaje(t: TurnoGuardado): Mensaje {
     propuestaId: t.propuestaId ?? null,
     recomendados: t.recomendados ?? [],
     agregados: t.agregados ?? [],
+    cambios: t.cambios ?? [],
+    sinCambiar: t.sinCambiar ?? [],
     anotado: anotadoEn(r),
     // Los turnos antiguos no lo traen.
     panel: r.panel ?? null,

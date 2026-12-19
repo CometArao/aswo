@@ -1,10 +1,30 @@
 import { z } from 'zod';
-import type { Producto } from './catalogo.ts';
+import { TIENDAS, type Producto } from './catalogo.ts';
 import { CLAVES_OBRA, CLAVES_PARTIDA, type Valor } from './ficha.ts';
+import type { LineaLista } from './lista.ts';
 
 /** Lo que se puede mostrar al lado de la conversación. */
 export const PANELES = ['materiales', 'especificacion', 'pedido', 'ofertas', 'compra'] as const;
 export type Panel = (typeof PANELES)[number];
+
+/** Cambio a un material que ya está en la lista, pedido por la persona en la conversación. */
+export const CambioLista = z.object({
+  /** Número del material en la lista que recibió la IA. null = toda la lista, solo para quitar. */
+  n: z.number().int().positive().nullable(),
+  accion: z.enum(['quitar', 'fijar', 'sumar', 'restar', 'reemplazar']),
+  cantidad: z.number().positive().max(1_000_000).nullable(),
+  /** Para reemplazar: qué buscar en el catálogo, y en qué tienda si la dijo. */
+  busqueda: z.string().min(2).max(120).nullable(),
+  tienda: z.enum(TIENDAS).nullable(),
+});
+export type CambioLista = z.infer<typeof CambioLista>;
+
+/** Cómo estaba una línea y cómo quedó. Sirve para mostrarlo y para deshacerlo. */
+export interface CambioHecho {
+  antes: LineaLista;
+  /** null = se quitó. */
+  despues: LineaLista | null;
+}
 
 /** Lo que la IA debe entregar en cada turno de conversación. */
 export const RespuestaIA = z.object({
@@ -36,6 +56,8 @@ export const RespuestaIA = z.object({
     .max(10),
   /** true solo si la persona pidió agregar estos materiales: el sistema los suma a la lista. */
   agregar: z.boolean(),
+  /** Cambios a materiales que ya están en la lista. Los aplica el sistema. */
+  cambios: z.array(CambioLista).max(60).default([]),
   /** Datos de la compra que la persona acaba de decir. null en cada uno que no dijo. */
   pedido: z
     .object({

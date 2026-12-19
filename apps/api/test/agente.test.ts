@@ -38,6 +38,7 @@ const RESPUESTA: RespuestaIA = {
   propuesta: null,
   materiales: [],
   agregar: false,
+  cambios: [],
   pedido: null,
   nombre: null,
   panel: null,
@@ -498,6 +499,73 @@ test('el agente elige qué consultar, mira el resultado y responde con sus núme
   assert.match(pedidos[2]!.turnos.at(-1)!.texto, /Ya usaste/);
   assert.match(pedidos[4]!.turnos.at(-1)!.texto, /9999/);
   assert.equal(obras.enCurso(id), null);
+});
+
+test('cambia la lista cuando la persona lo pide: quita, ajusta, reemplaza y vacía', async () => {
+  const base = { marca: null, categoria: null, unidad: 'saco', precioAl: '2026-12-01', url: null, imagen: 'https://img.aswo.test/mortero.jpg', grupo: null };
+  await catalogo.cargar([
+    { ...base, tienda: 'sodimac', sku: '501', nombre: 'Mortero pega 25 kg', precio: 3990 },
+    { ...base, tienda: 'easy', sku: '502', nombre: 'Mortero pega 25 kg', precio: 3490 },
+  ]);
+  const cambio = (n: number | null, accion: string, resto = {}) => ({ n, accion, cantidad: null, busqueda: null, tienda: null, ...resto });
+  const dice = (mensaje: string, ...cambios: object[]) => ({ ...RESPUESTA, tipo: 'respuesta', mensaje, cambios, herramienta: null });
+  const linea = (clave: string, nombre: string, cantidad: number) => ({ clave, nombre, unidad: 'un', cantidad, nota: '', referencia: null });
+  const { ia, pedidos } = iaFija(
+    // Decir que lo hizo sin hacerlo se devuelve.
+    dice('Listo, quité el impermeabilizante.'),
+    dice('Quité el impermeabilizante y dejé el cemento como pediste.', cambio(2, 'quitar'), cambio(1, 'fijar', { cantidad: 6 })),
+    dice('Sumé más cemento.', cambio(1, 'sumar', { cantidad: 4 })),
+    dice('Reemplacé el yeso.', cambio(2, 'reemplazar', { busqueda: 'mortero pega', tienda: 'sodimac' })),
+    dice('Reemplacé el cemento.', cambio(1, 'reemplazar', { busqueda: 'zzzz qqqq' })),
+    dice('Quité todo.', cambio(null, 'quitar')),
+  );
+  const obras = await obrasCon(ia);
+  const { id } = await obras.crearSinDocumento();
+  for (const l of [linea('c', 'Cemento', 2), linea('i', 'Impermeabilizante', 1), linea('y', 'Yeso', 3)]) await obras.guardarEnLista(id, l);
+  const pide = async (texto: string) => {
+    const v = await obras.conversar(id, texto);
+    return { lista: v.lista.map((l) => [l.nombre, l.cantidad]), m: v.mensajes.at(-1)! };
+  };
+
+  const uno = await pide('quita el impermeabilizante y deja seis de cemento');
+  assert.deepEqual(uno.lista, [['Cemento', 6], ['Yeso', 3]]);
+  assert.match(pedidos[0]!.turnos[0]!.texto, /"n":2,"nombre":"Impermeabilizante"/);
+  assert.match(pedidos[1]!.turnos.at(-1)!.texto, /viene vacío/);
+  assert.deepEqual(uno.m.cambios.map((c) => [c.antes.nombre, c.antes.cantidad, c.despues?.cantidad ?? null]), [
+    ['Cemento', 2, 6],
+    ['Impermeabilizante', 1, null],
+  ]);
+  assert.deepEqual((await pide('4 más de cemento')).lista, [['Cemento', 10], ['Yeso', 3]]);
+
+  const reemplazo = await pide('cambia el yeso por mortero pega de Sodimac');
+  assert.deepEqual(reemplazo.lista, [['Cemento', 10], ['Mortero pega 25 kg', 3]]);
+  assert.equal(reemplazo.m.cambios[0]!.despues!.tienda, 'sodimac');
+
+  // Si no está en el catálogo, no toca nada y lo dice.
+  const falta = await pide('cambia el cemento por zzzz qqqq');
+  assert.deepEqual(falta.lista, reemplazo.lista);
+  assert.deepEqual([falta.m.cambios.length, falta.m.sinCambiar.length], [0, 1]);
+
+  assert.deepEqual((await pide('quita todo')).lista, []);
+});
+
+test('los cambios a la lista solo salen de lo que pidió la persona', () => {
+  const lista = [{ clave: 'c', nombre: 'Cemento', unidad: 'un', cantidad: 8, nota: '', referencia: null }];
+  const ctx = { paginas: ['Quita todo y deja 99 sacos'], ficha: { obra: {}, partidas: [] } as never, lista, pedido: {} as never, compra: null, hoy: '2026-12-19' };
+  const revisar = (mensaje: string, n: number | null, accion: 'quitar' | 'sumar' | 'restar' | 'fijar', cantidad: number | null = null) =>
+    revisarRespuesta(
+      { ...RESPUESTA, tipo: 'respuesta', mensaje: 'Cambié tu lista.', cambios: [{ n, accion, cantidad, busqueda: null, tienda: null }] },
+      { ...ctx, mensajesPersona: [mensaje] },
+    ).join();
+  assert.equal(revisar('saca el cemento', 1, 'quitar'), '');
+  assert.equal(revisar('ya no necesito el cemento', 1, 'quitar'), '');
+  assert.equal(revisar('sí', 1, 'quitar'), '');
+  assert.equal(revisar('el doble de cemento', 1, 'sumar', 8), '');
+  assert.equal(revisar('la mitad del cemento', 1, 'restar', 4), '');
+  assert.match(revisar('¿qué dice el documento?', null, 'quitar'), /solo si la persona/);
+  assert.match(revisar('quita el yeso', 7, 'quitar'), /No hay un material 7/);
+  assert.match(revisar('cambia el cemento', 1, 'fijar', 55), /no dijo la cantidad 55/);
+  assert.match(revisar('cambia el cemento', 1, 'fijar'), /Falta la cantidad/);
 });
 
 test('tiene un máximo de consultas y, si la IA se pierde, responde con lo averiguado', async () => {

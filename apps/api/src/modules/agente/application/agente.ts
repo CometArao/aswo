@@ -487,7 +487,7 @@ export class Agente {
       documentoSeleccionado(obra.paginas, ultimo?.texto ?? ''),
       `<ficha>\n${JSON.stringify(fichaBreve(obra.ficha))}\n</ficha>`,
       `<pendientes>\n${JSON.stringify(avanceBreve(obra.avance))}\n</pendientes>`,
-      `<lista>\n${JSON.stringify(obra.lista.map(({ nombre, cantidad, unidad }) => ({ nombre, cantidad, unidad })))}\n</lista>`,
+      `<lista>\n${JSON.stringify(obra.lista.map(({ nombre, cantidad, unidad }, i) => ({ n: i + 1, nombre, cantidad, unidad })))}\n</lista>`,
       `<pedido>\n${JSON.stringify(obra.pedido)}\n</pedido>`,
       ...(obra.planos ? [`<planos>\n${JSON.stringify(obra.planos)}\n</planos>`] : []),
       `<compra>\n${obra.compra ? JSON.stringify(obra.compra) : 'Todavía no se ha cotizado.'}\n</compra>`,

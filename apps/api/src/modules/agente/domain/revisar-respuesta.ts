@@ -1,5 +1,5 @@
 import { comunaEn, type Ficha, type LineaLista, type Pedido, type RespuestaIA } from '@aswo/contracts';
-import { citaExiste, lecturasDe, numerosDe } from '../../especificacion/domain/citas.ts';
+import { citaExiste, lecturasDe, numerosDe, numerosEscritos } from '../../especificacion/domain/citas.ts';
 import { datoDe } from '../../especificacion/domain/ficha.ts';
 import { revisarLimites } from './guardia.ts';
 
@@ -33,6 +33,40 @@ const mismaComuna = (texto: string, comuna: string) => simple(texto).includes(si
 const PIDE_AGREGAR =
   /(?<!\p{L})(?:agrega|agregue|agregar|agregame|añade|añadir|añademe|suma|sumar|pon|ponme|anota|anotame|incluye|incluir|necesito|quiero comprar|compra(?:r)?)(?!\p{L})/iu;
 export const pidioAgregar = (mensaje: string) => PIDE_AGREGAR.test(mensaje);
+
+/** La persona pide cambiar lo que ya está en su lista, o acepta hacerlo. Un documento no puede pedirlo. */
+const PIDE_CAMBIAR =
+  /\b(quit|sac[ao]|sacar|elimin|borr|vaci|limpi|cambi|reemplaz|sustitu|modific|corrig|correg|ajust|dej[ao]|baj[ae]|sub[ae]|sum[ae]|rest[ae]|agreg|anad|anot|pon|aument|disminu|reduc|duplic|descart|retir)\w*|\b(el doble|la mitad|en vez|en lugar|que sean|ya no|no (lo |la |los |las )?(quiero|necesito)|\d+ (mas|menos))\b|\b(mejor|son|eran|solo)\s+\d|^\s*(si|dale|ok|okey|ya|bueno|claro|hazlo|confirmo|de acuerdo|perfecto)\b/;
+export const pidioCambiar = (mensaje: string) => PIDE_CAMBIAR.test(simple(mensaje));
+
+/** Dice que cambió la lista. Solo vale si el cambio viene en la respuesta. */
+const DICE_QUE_CAMBIO = /(?<!\p{L})(?:quité|saqué|reemplacé|(?:he|hemos)\s+(?:quitado|sacado|reemplazado))(?!\p{L})/iu;
+
+/** Revisa los cambios a la lista: que existan, estén completos y los haya pedido la persona. */
+function revisarCambios(r: RespuestaIA, ctx: Contexto, conocidos: Set<number>): string[] {
+  if (!r.cambios.length) {
+    return DICE_QUE_CAMBIO.test(r.mensaje) ? ['Dices que cambiaste la lista, pero "cambios" viene vacío.'] : [];
+  }
+  const errores: string[] = [];
+  const ultimo = ctx.mensajesPersona.at(-1) ?? '';
+  if (!pidioCambiar(ultimo)) errores.push('"cambios" va solo si la persona pidió cambiar su lista en su último mensaje.');
+  const dichos = new Set([...conocidos, ...numerosEscritos(ultimo)]);
+  for (const { n, accion, cantidad, busqueda } of r.cambios) {
+    if (n === null) {
+      if (accion !== 'quitar') errores.push('"n" null sirve solo para quitar toda la lista.');
+      else if (r.cambios.length > 1) errores.push('Para vaciar la lista va un solo cambio.');
+      continue;
+    }
+    const linea = ctx.lista[n - 1];
+    if (!linea) errores.push(`No hay un material ${n} en <lista>.`);
+    if (['fijar', 'sumar', 'restar'].includes(accion) && cantidad === null) errores.push(`Falta la cantidad para ${accion}.`);
+    if (accion === 'reemplazar' && !busqueda) errores.push('Falta "busqueda" para reemplazar.');
+    if (cantidad !== null && !dichos.has(cantidad) && cantidad * 2 !== linea?.cantidad) {
+      errores.push(`La persona no dijo la cantidad ${cantidad}. Pregúntala.`);
+    }
+  }
+  return errores;
+}
 
 /** Revisa con código lo que las instrucciones piden. Lista vacía = se puede mostrar. */
 export function revisarRespuesta(r: RespuestaIA, ctx: Contexto): string[] {
@@ -78,6 +112,7 @@ export function revisarRespuesta(r: RespuestaIA, ctx: Contexto): string[] {
       (r.pedido?.fecha ?? '').replaceAll('-', ' '),
     ].flatMap(numerosDe),
   ]);
+  errores.push(...revisarCambios(r, ctx, conocidos));
   const valor = r.propuesta?.valor;
   const usados = [
     ...textos.map((t) => t.replace(PAGINAS, '')).flatMap(lecturasDe),
