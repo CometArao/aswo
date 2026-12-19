@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  cubicar, optimizar, puede, vistaObra, vistaProveedor,
+  cubicar, cubicarConsumo, optimizar, puede, vistaObra, vistaProveedor,
   type Caso, type Cotizacion, type ItemCubicado,
 } from '../src/index.ts';
 import { condiciones, cotizaciones, especificacion, fichas, tarifaFlete } from '../demo/datos.ts';
@@ -164,4 +164,14 @@ test('cada parte ve solo lo suyo, según quién compra', () => {
   assert.equal(puede('contratista', 'aprobar_compra', 'constructora_compra'), false);
   assert.equal(puede('constructora', 'aprobar_compra', 'constructora_compra'), true);
   assert.equal(puede('contratista', 'corregir_cubicacion', 'constructora_compra'), true);
+});
+
+test('cubica cualquier material con capas, pérdidas y envase', () => {
+  const osb = { unidad: 'm²', rendimiento: 1, capas: 2, perdidas: 0.1, envase: 'plancha', contenidoEnvase: 2.9768 };
+  const r = cubicarConsumo({ cantidad: 640, unidad: 'm²' }, osb);
+  assert.equal(r.envases, 473); // 1.408 / 2,9768 = 472,99
+  assert.equal(r.explicacion, '640 m² × 1 m²/m² × 2 capas + 10 % de pérdidas = 1.408 m²');
+  // 100 × 1,1 da 110,00000000000001: no debe sumar un envase.
+  assert.equal(cubicarConsumo({ cantidad: 100, unidad: 'm²' }, { ...osb, capas: 1, contenidoEnvase: 11 }).envases, 10);
+  assert.throws(() => cubicarConsumo({ cantidad: 0, unidad: 'm²' }, osb), RangeError);
 });

@@ -135,3 +135,42 @@ export function cubicar(
 
   return { items, alertas, completa: !alertas.some((a) => a.nivel === 'bloquea') };
 }
+
+/** Material de cualquier partida. Los datos los entrega la persona o la ficha técnica. */
+export interface Consumo {
+  /** Unidad en que se gasta: kg, m², un. */
+  unidad: string;
+  /** Cuánto se gasta por cada unidad de la partida, en una capa. */
+  rendimiento: number;
+  capas: number;
+  /** 0,1 = 10 % de pérdidas. */
+  perdidas: number;
+  /** Cómo se vende: saco, plancha, rollo. */
+  envase: string;
+  contenidoEnvase: number;
+}
+
+export interface ConsumoCubicado {
+  cantidad: number;
+  envases: number;
+  explicacion: string;
+}
+
+const preciso = (n: number) => n.toLocaleString('es-CL', { maximumFractionDigits: 4 });
+
+export function cubicarConsumo(base: { cantidad: number; unidad: string }, c: Consumo): ConsumoCubicado {
+  if (![base.cantidad, c.rendimiento, c.capas, c.contenidoEnvase].every(positivo) || !(c.perdidas >= 0)) {
+    throw new RangeError('Las cantidades deben ser mayores que cero.');
+  }
+  const cantidad = base.cantidad * c.rendimiento * c.capas * (1 + c.perdidas);
+  const envases = haciaArriba(cantidad / c.contenidoEnvase);
+  const capas = c.capas > 1 ? ` × ${preciso(c.capas)} capas` : '';
+  const perdidas = c.perdidas ? ` + ${preciso(c.perdidas * 100)} % de pérdidas` : '';
+  return {
+    cantidad,
+    envases,
+    explicacion:
+      `${preciso(base.cantidad)} ${base.unidad} × ${preciso(c.rendimiento)} ${c.unidad}/${base.unidad}` +
+      `${capas}${perdidas} = ${num(cantidad)} ${c.unidad}`,
+  };
+}
