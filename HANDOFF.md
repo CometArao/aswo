@@ -30,6 +30,7 @@ Estado al 19 de diciembre de 2026. Rama de trabajo `feat/agente-abastecimiento`;
 **Después de esa base:**
 
 - Diseño adaptable para celular, tablet y PC, e instalación como app (`apps/web/src/lib/pwa.tsx`).
+- Cotización manual en `/catalogo`, con el diseño de la PWA de ASWO: buscador, familias, más usados (según las listas reales), listado y Tu lista, que crea la compra (`modules/catalogo/pagina.tsx` y `explorador.tsx`). El mismo explorador se usa dentro de cada compra.
 - Catálogo con imágenes y detalle de cada producto; recomendaciones compactas en el chat.
 - Línea de pensamiento del agente mientras responde (`modules/obras/pensamiento.ts`).
 - Mapa de ferreterías con distancias y mejores opciones (`modules/obras/mapa-ferreterias.tsx`, `cotizacion/domain/ubicaciones-santiago.ts`).

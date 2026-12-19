@@ -1,6 +1,7 @@
 import type {
   AceptarInvitacion,
   AprobarCubicacion,
+  BuscarProductos,
   CambioPedido,
   Comparacion,
   Compra,
@@ -20,6 +21,7 @@ import type {
   Producto,
   PropuestaEnvio,
   Registro,
+  PortadaCatalogo,
   ResultadoCatalogo,
   ResumenObra,
   Usuario,
@@ -97,11 +99,12 @@ export const api = {
   responder: (id: string, propuesta: string, d: Decision) =>
     pedir<VistaObra>('POST', obra(id, `/propuestas/${propuesta}/respuesta`), d),
 
-  catalogo: (q: string, tienda: string, pagina: number) =>
+  catalogo: (f: BuscarProductos) =>
     pedir<ResultadoCatalogo>(
       'GET',
-      `/catalogo?${new URLSearchParams({ q, pagina: String(pagina), ...(tienda ? { tienda } : {}) })}`,
+      `/catalogo?${new URLSearchParams(Object.entries(f).flatMap(([k, v]) => (v ? [[k, String(v)]] : [])))}`,
     ),
+  portadaCatalogo: () => pedir<PortadaCatalogo>('GET', '/catalogo/portada'),
   productosPorId: (ids: number[]) =>
     pedir<Producto[]>('GET', `/catalogo/por-id?${new URLSearchParams({ ids: ids.join(',') })}`),
   armarEnvio: (

@@ -1,5 +1,5 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { Check, ExternalLink, Eye, Package, Plus } from 'lucide-react';
+import { ExternalLink, Package, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { NOMBRE_TIENDA, TIENDAS, type Producto } from '@aswo/contracts';
 import { api } from '../../lib/api';
@@ -161,82 +161,24 @@ export function DetalleProducto({
   );
 }
 
-/** Producto que se puede sumar a una lista o inspeccionar en detalle. */
-export function TarjetaProducto({ p, cantidad, agregar }: { p: Producto; cantidad: number; agregar: () => void }) {
-  const [viendo, setViendo] = useState(false);
-  return (
-    <>
-      <li
-        className={`group flex min-w-0 flex-col gap-2.5 rounded-2xl border bg-white p-3 text-sm shadow-xs transition-all hover:shadow-sm ${
-          cantidad ? 'border-marca ring-1 ring-marca/15' : 'border-borde hover:border-marca/35'
-        }`}
-      >
-        <button
-          type="button"
-          onClick={() => setViendo(true)}
-          aria-label={`Revisar ${p.nombre}`}
-          className="relative block w-full text-left"
-        >
-          <FotoProducto url={p.imagen} alt={p.nombre} tamano="tarjeta" />
-          <span className="absolute top-2 left-2">
-            <InsigniaTienda tienda={p.tienda} />
-          </span>
-          <span className="absolute right-2 bottom-2 flex h-7 w-7 items-center justify-center rounded-full bg-white/90 text-tenue shadow-xs ring-1 ring-borde/70 transition-colors group-hover:text-marca">
-            <Eye size={14} aria-hidden />
-          </span>
-        </button>
-        <div className="flex-1 space-y-1">
-          <button
-            type="button"
-            onClick={() => setViendo(true)}
-            className="line-clamp-2 text-left font-semibold leading-snug text-marca hover:underline"
-            title={p.nombre}
-          >
-            {p.nombre}
-          </button>
-          <p className="truncate text-xs text-tenue">
-            {[p.marca, `Cód. ${p.sku}`].filter(Boolean).join(' · ')}
-          </p>
-        </div>
-        <Precio p={p} />
-        <Boton
-          estilo={cantidad ? 'marca' : 'borde'}
-          onClick={agregar}
-          className="w-full px-2.5"
-          aria-label={cantidad ? `Sumar otro ${p.nombre}. Tienes ${numero(cantidad)}` : `Agregar ${p.nombre}`}
-        >
-          {cantidad ? <Check size={16} aria-hidden /> : <Plus size={16} aria-hidden />}
-          {cantidad ? `${numero(cantidad)} en lista` : 'Agregar'}
-        </Boton>
-      </li>
-      {viendo ? (
-        <DetalleProducto p={p} cantidad={cantidad} agregar={agregar} cerrar={() => setViendo(false)} />
-      ) : null}
-    </>
-  );
-}
-
-/** Con `elegir` sirve para escoger un producto; sin él, solo para consultar. */
+/** Para escoger un solo producto. El catálogo completo está en `explorador.tsx`. */
 export function Buscador({
   inicial = '',
   accion = 'Elegir',
   elegir,
-  enLista,
 }: {
   inicial?: string;
   accion?: string;
-  elegir?: (p: Producto) => void;
-  /** Cuántos hay en la lista. Con esto los productos se muestran en tarjetas. */
-  enLista?: (p: Producto) => number;
+  elegir: (p: Producto) => void;
 }) {
   const [texto, setTexto] = useState(inicial);
-  const [tienda, setTienda] = useState('');
+  const [tienda, setTienda] = useState<(typeof TIENDAS)[number] | ''>('');
   const [viendo, setViendo] = useState<Producto | null>(null);
   const q = useDemora(texto.trim(), 300);
   const listo = q.length >= 2;
   const { data, error, isFetching, hasNextPage, fetchNextPage, isFetchingNextPage } = useInfiniteQuery({
-    queryKey: ['catalogo', q, tienda],
-    queryFn: ({ pageParam }) => api.catalogo(q, tienda, pageParam),
+    queryKey: ['catalogo', 'elegir', q, tienda],
+    queryFn: ({ pageParam }) => api.catalogo({ q, tienda: tienda || undefined, pagina: pageParam }),
     initialPageParam: 1,
     getNextPageParam: (ultima, todas) => (ultima.hayMas ? todas.length + 1 : undefined),
     enabled: listo,
@@ -257,7 +199,7 @@ export function Buscador({
         />
         <label className="block text-sm font-semibold text-texto">
           <span className="mb-1.5 block">Tienda</span>
-          <select value={tienda} onChange={(e) => setTienda(e.target.value)} className={`${CAJA} h-12 font-normal`}>
+          <select value={tienda} onChange={(e) => setTienda(e.target.value as typeof tienda)} className={`${CAJA} h-12 font-normal`}>
             <option value="">Todas</option>
             {TIENDAS.map((t) => (
               <option key={t} value={t}>
@@ -298,14 +240,7 @@ export function Buscador({
       {productos.length && data?.pages[0]?.parecidos ? (
         <p className="text-sm text-tenue">Nada coincide con todas las palabras. Estos son parecidos:</p>
       ) : null}
-      {productos.length && enLista ? (
-        <ul className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 @xl:grid-cols-3">
-          {productos.map((p) => (
-            <TarjetaProducto key={p.id} p={p} cantidad={enLista(p)} agregar={() => elegir?.(p)} />
-          ))}
-        </ul>
-      ) : null}
-      {productos.length && !enLista ? (
+      {productos.length ? (
         <ul className="divide-y divide-borde overflow-hidden rounded-2xl border border-borde bg-white shadow-xs">
           {productos.map((p) => (
             <li key={p.id} className="group flex items-center gap-3 p-3.5 text-sm transition-colors hover:bg-suave/50">
@@ -332,33 +267,9 @@ export function Buscador({
                 </button>
                 <Precio p={p} />
               </div>
-              {elegir ? (
-                <Boton estilo="borde" onClick={() => elegir(p)} aria-label={`${accion} ${p.nombre}`}>
-                  {accion}
-                </Boton>
-              ) : (
-                <div className="flex shrink-0 items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => setViendo(p)}
-                    aria-label={`Ver detalle de ${p.nombre}`}
-                    className="flex h-10 w-10 items-center justify-center rounded-lg text-tenue hover:bg-suave hover:text-marca"
-                  >
-                    <Eye size={18} />
-                  </button>
-                  {p.url ? (
-                    <a
-                      href={p.url}
-                      target="_blank"
-                      rel="noreferrer"
-                      aria-label={`Ver ${p.nombre} en ${NOMBRE_TIENDA[p.tienda]}`}
-                      className="flex h-10 w-10 items-center justify-center rounded-lg text-tenue hover:bg-suave hover:text-marca"
-                    >
-                      <ExternalLink size={18} />
-                    </a>
-                  ) : null}
-                </div>
-              )}
+              <Boton estilo="borde" onClick={() => elegir(p)} aria-label={`${accion} ${p.nombre}`}>
+                {accion}
+              </Boton>
             </li>
           ))}
         </ul>
@@ -371,22 +282,10 @@ export function Buscador({
       {viendo ? (
         <DetalleProducto
           p={viendo}
-          agregar={elegir ? () => elegir(viendo) : undefined}
+          agregar={() => elegir(viendo)}
           cerrar={() => setViendo(null)}
         />
       ) : null}
     </div>
-  );
-}
-
-export function PaginaCatalogo() {
-  return (
-    <main className="anim-entrar mx-auto w-full max-w-4xl space-y-4 p-4 sm:p-6">
-      <div>
-        <h1 className="text-xl font-bold sm:text-2xl">Catálogo</h1>
-        <p className="text-sm text-tenue">Precios publicados por las tiendas, como referencia. No son cotizaciones.</p>
-      </div>
-      <Buscador />
-    </main>
   );
 }

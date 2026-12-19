@@ -90,3 +90,37 @@ test('lo que se escribe nunca rompe la consulta', async () => {
   assert.deepEqual(consultas("' & ! :*"), []);
   for (const q of ["o'sb", 'osb | (', '1/2"', "a':* & !b", '\\ %']) await catalogo.buscar({ q, pagina: 1 });
 });
+
+test('sin buscar, se recorre por familia, orden y uso real en las listas', async () => {
+  const en = (p: ProductoNuevo, categoria: string): ProductoNuevo => ({ ...p, categoria });
+  await catalogo.cargar([
+    en(producto('A-1', 'Cemento gris', 5000), 'Construcción'),
+    en(producto('A-2', 'Arena fina', 3000), 'Materiales de Obra'),
+    en(producto('A-3', 'Látex blanco', 9000), 'Pinturas'),
+    en(producto('A-4', 'Maceta', null), 'Jardín'),
+    en(producto('A-5', 'Cemento sin foto', 100, 'easy', null), 'Construcción'),
+  ]);
+  const ver = async (f: object) => (await catalogo.buscar({ pagina: 1, ...f })).productos.map((p) => p.sku);
+  assert.deepEqual(await ver({ orden: 'precio' }), ['A-2', 'A-1', 'A-3', 'A-4']);
+  assert.deepEqual(await ver({ orden: 'nombre', familia: 'construccion' }), ['A-2', 'A-1']);
+  assert.deepEqual(await ver({ q: 'cemento', orden: 'precio' }), ['A-1']);
+  assert.deepEqual(await ver({ q: 'cemento', familia: 'pinturas' }), []);
+  assert.deepEqual(await ver({ q: 'A-3' }), ['A-3']);
+
+  const portada = await catalogo.portada();
+  assert.equal(portada.total, 4);
+  assert.deepEqual(portada.familias, [
+    { clave: 'construccion', total: 2 },
+    { clave: 'pinturas', total: 1 },
+  ]);
+  assert.deepEqual(portada.masUsados, []);
+
+  const { id } = (await catalogo.buscar({ q: 'A-4', pagina: 1 })).productos[0]!;
+  await db.sql(
+    `with e as (insert into empresas (id, nombre) values (gen_random_uuid(), 'Prueba') returning id)
+     insert into obras (id, empresa_id, nombre, estado, paginas, ficha, descartes, turnos, propuestas, lista)
+     select gen_random_uuid(), id, 'Obra', 'lista', '[]', '{}', '[]', '[]', '[]', $1::jsonb from e`,
+    [JSON.stringify([{ clave: `p${id}` }, { clave: 'a-mano' }])],
+  );
+  assert.equal((await ver({}))[0], 'A-4');
+});

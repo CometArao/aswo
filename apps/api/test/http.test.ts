@@ -49,7 +49,7 @@ const B = await cuenta('b@prueba.cl');
 const obra = await (await pedir('POST', '/obras', { nombre: 'Escuela' }, A)).json();
 
 test('sin sesión no se ve nada', async () => {
-  for (const ruta of ['/sesion', '/equipo', '/catalogo?q=osb', '/cotizaciones', '/obras', `/obras/${obra.id}`]) {
+  for (const ruta of ['/sesion', '/equipo', '/catalogo?q=osb', '/catalogo/portada', '/cotizaciones', '/obras', `/obras/${obra.id}`]) {
     assert.equal((await pedir('GET', ruta)).status, 401, ruta);
   }
   assert.equal((await pedir('GET', '/salud')).status, 200);

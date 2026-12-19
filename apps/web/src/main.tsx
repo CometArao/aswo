@@ -5,7 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { createBrowserRouter, Navigate } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { ErrorApi } from './lib/api';
-import { PaginaCatalogo } from './modules/catalogo/buscador';
+import { PaginaCatalogo } from './modules/catalogo/pagina';
 import { PaginaCotizaciones } from './modules/cotizaciones/directa';
 import { PaginaOrden } from './modules/cotizaciones/orden';
 import { PaginaEmpresa } from './modules/cuentas/empresa';

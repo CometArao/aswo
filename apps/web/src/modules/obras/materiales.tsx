@@ -3,8 +3,8 @@ import { useState } from 'react';
 import type { VistaObra } from '@aswo/contracts';
 import { pesos } from '../../ui/formato';
 import { Aviso, Boton, Pestanas, TARJETA } from '../../ui/piezas';
-import { Buscador } from '../catalogo/buscador';
-import { AMano, deProducto, Lineas } from '../cotizaciones/lista';
+import { Explorador } from '../catalogo/explorador';
+import { AMano, Lineas } from '../cotizaciones/lista';
 import { useLista } from './usar-obra';
 
 /** Lo que se va a comprar: lo que pidió la persona, lo que eligió y lo que recomendó el agente. */
@@ -61,10 +61,7 @@ export function PanelMateriales({ obra, cargar, seguir }: { obra: VistaObra; car
 
       {/* Se oculta sin desmontar: volver no pierde la búsqueda. */}
       <div className={parte === 'catalogo' ? '' : 'hidden'}>
-        <Buscador
-          elegir={(p) => agregar(deProducto(p))}
-          enLista={(p) => lista.find((l) => l.clave === `p${p.id}`)?.cantidad ?? 0}
-        />
+        <Explorador lineas={lista} guardar={(l) => guardar(l)} quitar={quitar} />
       </div>
 
       {parte === 'lista' ? (

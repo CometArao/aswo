@@ -16,6 +16,11 @@ export class CatalogoController {
     return this.catalogo.buscar(validar(BuscarProductos, consulta));
   }
 
+  @Get('portada')
+  portada() {
+    return this.catalogo.portada();
+  }
+
   @Get('por-id')
   porIds(@Query('ids') ids?: string) {
     const lista = (ids ?? '')
