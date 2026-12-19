@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { createBrowserRouter, Navigate } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { ErrorApi } from './lib/api';
+import { PaginaCatalogo } from './modules/catalogo/buscador';
 import { PaginaEquipo } from './modules/cuentas/equipo';
 import { Ingresar, Invitacion, Registrar } from './modules/cuentas/ingreso';
 import { Privado, SoloSinSesion } from './modules/cuentas/sesion';
@@ -42,6 +43,7 @@ const rutas = createBrowserRouter([
     children: [
       { path: '/obras', element: <PaginaObras /> },
       { path: '/obras/:id', element: <PaginaObra /> },
+      { path: '/catalogo', element: <PaginaCatalogo /> },
       { path: '/equipo', element: <PaginaEquipo /> },
     ],
   },

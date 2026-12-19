@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Building2, LogOut, Users } from 'lucide-react';
+import { Building2, LogOut, Search, Users } from 'lucide-react';
 import { Link, Navigate, NavLink, Outlet, useNavigate, useOutletContext } from 'react-router';
 import type { Usuario } from '@aswo/contracts';
 import { api, ErrorApi } from '../../lib/api';
@@ -41,6 +41,7 @@ export function SoloSinSesion() {
 
 const PAGINAS = [
   { a: '/obras', texto: 'Obras', Icono: Building2 },
+  { a: '/catalogo', texto: 'Catálogo', Icono: Search },
   { a: '/equipo', texto: 'Equipo', Icono: Users },
 ];
 
@@ -70,7 +71,7 @@ export function Privado() {
       <header className="bg-marca text-white">
         <div className="mx-auto flex h-16 max-w-7xl items-center gap-2 px-4 sm:gap-6">
           <Link to="/obras" aria-label="Ir a las obras">
-            <img src={logo} alt="ASWO" className="w-24 sm:w-28" />
+            <img src={logo} alt="ASWO" className="w-20 sm:w-28" />
           </Link>
           <nav className="flex flex-1 gap-1" aria-label="Principal">
             {PAGINAS.map(({ a, texto, Icono }) => (
@@ -78,12 +79,12 @@ export function Privado() {
                 key={a}
                 to={a}
                 className={({ isActive }) =>
-                  `flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-semibold ${
+                  `flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-semibold sm:px-3 ${
                     isActive ? 'bg-white/10 text-white' : 'text-sobre-marca hover:text-white'
                   }`
                 }
               >
-                <Icono size={18} aria-hidden />
+                <Icono size={18} className="hidden sm:block" aria-hidden />
                 {texto}
               </NavLink>
             ))}

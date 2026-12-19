@@ -8,6 +8,7 @@ import type {
   MaterialesPartida,
   NuevaPartida,
   Registro,
+  ResultadoCatalogo,
   ResumenObra,
   Usuario,
   VistaObra,
@@ -73,4 +74,10 @@ export const api = {
   conversar: (id: string, mensaje: string) => pedir<VistaObra>('POST', obra(id, '/mensajes'), { mensaje }),
   responder: (id: string, propuesta: string, d: Decision) =>
     pedir<VistaObra>('POST', obra(id, `/propuestas/${propuesta}/respuesta`), d),
+
+  catalogo: (q: string, tienda: string, pagina: number) =>
+    pedir<ResultadoCatalogo>(
+      'GET',
+      `/catalogo?${new URLSearchParams({ q, pagina: String(pagina), ...(tienda ? { tienda } : {}) })}`,
+    ),
 };
