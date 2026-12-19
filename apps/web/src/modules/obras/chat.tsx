@@ -42,10 +42,10 @@ import { DetalleProducto, FotoProducto, InsigniaTienda } from '../catalogo/busca
 import { deProducto } from '../cotizaciones/lista';
 import { cuando } from '../cotizaciones/solicitud';
 import { listaPegada } from './carga';
-import { conEspecificacion, type Paso } from './flujo';
+import { conEspecificacion, type Lugar, type Paso } from './flujo';
 import { DE_HERRAMIENTA, pasosEjecutados, type IconoPaso } from './pensamiento';
 import { useSugeridos } from './sugeridos';
-import { useCambiarObra } from './usar-obra';
+import { useCambiarObra, usePedido } from './usar-obra';
 
 /** Mensajes escritos en el inicio, por obra: salen al abrir la conversación. */
 export const porEnviar = new Map<string, string>();
@@ -61,6 +61,7 @@ const DE_PERSONA: Mensaje = {
   agregados: [],
   anotado: null,
   panel: null,
+  hito: null,
   avisado: null,
   pasos: [],
 };
@@ -495,6 +496,28 @@ function Burbuja({
   ultimo?: boolean;
   mostrar: (panel: Panel) => void;
 }) {
+  if (m.hito) {
+    return (
+      <li className="anim-burbuja flex items-start gap-2 text-xs text-tenue">
+        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+          <Check size={12} aria-hidden />
+        </span>
+        <p className="min-w-0 flex-1 pt-0.5 leading-relaxed break-words">
+          {m.texto}{' '}
+          {m.panel ? (
+            <button
+              type="button"
+              onClick={() => mostrar(m.panel!)}
+              aria-label={VER[m.panel]}
+              className="font-semibold text-marca underline underline-offset-2"
+            >
+              Ver
+            </button>
+          ) : null}
+        </p>
+      </li>
+    );
+  }
   if (m.rol === 'aviso') return <li className="text-center text-xs text-tenue">{m.texto}</li>;
   if (m.rol === 'persona') {
     return (
@@ -641,21 +664,85 @@ function Compositor({
   );
 }
 
+/** Lo que toca ahora según la pantalla en que está la persona, con las opciones para avanzar. */
+function LoQueSigue({
+  obra,
+  paso,
+  lugar,
+  mostrar,
+}: {
+  obra: VistaObra;
+  paso: Paso;
+  lugar: Lugar;
+  mostrar: (panel: Panel, recomendar?: boolean) => void;
+}) {
+  const { cambiar, error } = usePedido(obra.id);
+  const recomendar = Boolean(paso.recomendar);
+  // Al lado ya está lo que toca: un botón para ir allá no haría nada.
+  const aqui = paso.panel === lugar.panel && recomendar === lugar.recomendar;
+  const { pedido: p } = obra;
+  const texto =
+    aqui && recomendar
+      ? `Aquí está mi recomendación para ${p.comuna}, ${p.fecha ? `para el ${dia(p.fecha)}` : 'lo antes posible'} y ${
+          p.pago === 'credito' ? 'a crédito' : 'al contado'
+        }. Revisa a quién se lo pido y, si te parece, aprieta «Sí, empezar».`
+      : paso.texto;
+  const otras = [
+    aqui && recomendar ? { texto: 'Cambiar los datos', panel: 'pedido' as const } : null,
+    paso.panel === 'pedido' && lugar.panel !== 'materiales' ? { texto: 'Agregar materiales', panel: 'materiales' as const } : null,
+    paso.panel === 'ofertas' && lugar.panel !== 'pedido' ? { texto: 'Ver el pedido', panel: 'pedido' as const } : null,
+    paso.panel === 'compra' && lugar.panel !== 'ofertas' ? { texto: 'Ver las ofertas', panel: 'ofertas' as const } : null,
+  ].filter((x) => x !== null);
+  return (
+    <li className="anim-burbuja mr-4 space-y-2.5 rounded-2xl border border-acento bg-acento-fondo p-3.5 text-sm shadow-xs sm:mr-6">
+      <p className="flex items-center gap-1.5 text-xs font-semibold text-acento-texto">
+        <Sparkles size={14} aria-hidden />
+        {aqui ? 'Estás aquí' : 'Lo que sigue'}
+      </p>
+      <p className="break-words">{texto}</p>
+      {paso.faltaPago ? (
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Forma de pago">
+          <span className="text-xs text-tenue">¿Cómo pagas?</span>
+          {(['contado', 'credito'] as const).map((pago) => (
+            <Boton key={pago} estilo="borde" onClick={() => cambiar({ pago })}>
+              {FORMAS_PAGO[pago]}
+            </Boton>
+          ))}
+        </div>
+      ) : null}
+      <Aviso error={error} />
+      <div className="flex flex-wrap gap-2 empty:hidden">
+        {/* En celular el panel está en otra pestaña: ahí el botón siempre sirve. */}
+        <Boton className={aqui ? 'md:hidden' : ''} onClick={() => mostrar(paso.panel, recomendar)}>
+          {paso.boton}
+        </Boton>
+        {otras.map((o) => (
+          <Boton key={o.panel} estilo="borde" onClick={() => mostrar(o.panel)}>
+            {o.texto}
+          </Boton>
+        ))}
+      </div>
+    </li>
+  );
+}
+
 const MAX_MENSAJE = 2000;
 
 /** La conversación: desde aquí se maneja toda la compra. Los resultados se ven al lado. */
 export function Chat({
   obra,
   paso,
+  lugar,
   visible,
   mostrar,
   cargar,
 }: {
   obra: VistaObra;
   paso: Paso | null;
+  lugar: Lugar;
   /** En celular se ve la conversación o los resultados. */
   visible: boolean;
-  mostrar: (panel: Panel) => void;
+  mostrar: (panel: Panel, recomendar?: boolean) => void;
   cargar: (carga: Carga | null) => void;
 }) {
   const cache = useQueryClient();
@@ -678,7 +765,8 @@ export function Chat({
     filters: { mutationKey, status: 'pending' },
     select: (m) => m.state.variables as string,
   });
-  const ultimo = obra.mensajes.at(-1);
+  // Agregar lo recomendado no cuenta como avanzar: la recomendación sigue a la vista.
+  const ultimo = obra.mensajes.findLast((m) => m.hito !== 'lista');
   const recomienda = Boolean(ultimo?.recomendados.length);
 
   const enviar = async (texto: string) => {
@@ -724,7 +812,7 @@ export function Chat({
       ? lista.scrollTop + inicio.getBoundingClientRect().top - lista.getBoundingClientRect().top - 16
       : lista.scrollHeight;
     lista.scrollTo({ top: alto });
-  }, [obra.mensajes.length, enviando, visible, recomienda, paso?.texto]);
+  }, [obra.mensajes.length, enviando, visible, recomienda, paso?.texto, lugar.panel, lugar.recomendar]);
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-white">
@@ -773,14 +861,7 @@ export function Chat({
             <LineaPensamiento obra={obra.id} />
           </>
         ) : paso ? (
-          <li className="anim-burbuja mr-4 space-y-2 rounded-2xl border border-acento bg-acento-fondo p-3.5 text-sm shadow-xs sm:mr-6">
-            <p className="flex items-center gap-1.5 text-xs font-semibold text-acento-texto">
-              <Sparkles size={14} aria-hidden />
-              Lo que sigue
-            </p>
-            <p className="break-words">{paso.texto}</p>
-            <Boton onClick={() => mostrar(paso.panel)}>{paso.boton}</Boton>
-          </li>
+          <LoQueSigue obra={obra} paso={paso} lugar={lugar} mostrar={mostrar} />
         ) : null}
         <li ref={fin} aria-hidden />
       </ul>

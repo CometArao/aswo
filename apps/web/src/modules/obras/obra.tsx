@@ -83,9 +83,14 @@ function Mesa({ obra }: { obra: VistaObra }) {
   const documento = conEspecificacion(obra);
   const pedido = PANELES.find((p) => p === consulta.get('ver'));
   const panel = pedido ?? paso?.panel ?? 'materiales';
-  const ver = (p: Panel) => setConsulta({ ver: p }, { replace: true });
-  const abrir = (p: Panel) => {
-    ver(p);
+  const recomendar = panel === 'pedido' && consulta.get('paso') === 'recomendacion';
+  // Cada pantalla queda en el historial del navegador: «atrás» vuelve a la anterior y no sale de la compra.
+  const ver = (p: Panel, recomendacion = false) => {
+    if (p === pedido && recomendacion === recomendar) return;
+    setConsulta({ ver: p, ...(recomendacion ? { paso: 'recomendacion' } : {}) });
+  };
+  const abrir = (p: Panel, recomendacion = false) => {
+    ver(p, recomendacion);
     setVista('resultados');
   };
 
@@ -121,9 +126,11 @@ function Mesa({ obra }: { obra: VistaObra }) {
         <Chat
           obra={obra}
           paso={paso}
+          // Si falta un dato, aunque la dirección diga otra cosa, lo que se ve es el formulario.
+          lugar={{ panel, recomendar: recomendar && Boolean(paso?.recomendar) }}
           visible={vista === 'chat'}
           // En tablet y PC cambia el panel del lado; en celular la persona decide cuándo dejar el chat.
-          mostrar={(p) => (window.matchMedia('(min-width: 48rem)').matches ? ver(p) : abrir(p))}
+          mostrar={(p, r) => (window.matchMedia('(min-width: 48rem)').matches ? ver(p, r) : abrir(p, r))}
           cargar={setCarga}
         />
       </section>
@@ -224,7 +231,12 @@ function Mesa({ obra }: { obra: VistaObra }) {
             ) : panel === 'especificacion' ? (
               <PanelEspecificacion obra={obra} seguir={() => ver('pedido')} />
             ) : panel === 'pedido' ? (
-              <PanelPedido obra={obra} verOfertas={() => ver('ofertas')} />
+              <PanelPedido
+                obra={obra}
+                recomendar={recomendar}
+                verRecomendacion={(r) => ver('pedido', r)}
+                verOfertas={() => ver('ofertas')}
+              />
             ) : (
               <Cotizaciones obra={obra.id} panel={panel} />
             )}

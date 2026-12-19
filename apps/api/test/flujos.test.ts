@@ -447,6 +447,26 @@ test('solo lista de materiales, al contado: de la lista a recibir el pedido', as
   assert.deepEqual([(await orden()).porPagar, (await orden()).pagado], [null, total]);
   await ana.recibir(id, obra);
   assert.equal(p.recibido, true);
+
+  // La conversación cuenta todo lo que hizo en las pantallas, en orden y sin repetir.
+  const historial = async () => (await ana.ver(obra)).mensajes.filter((m) => m.hito).map((m) => m.texto);
+  const textos = await historial();
+  assert.deepEqual(textos.slice(0, 2), [
+    'Tu lista tiene 2 materiales: Cemento 25 kg, Plancha OSB.',
+    'Tu pedido: despacho en Maipú, para el 15-01-2099, al contado.',
+  ]);
+  assert.deepEqual(textos.slice(2, 4).sort(), ['Enviaste el pedido rápido a 1 proveedor.', 'Enviaste la compra calzada a 1 proveedor.']);
+  assert.deepEqual(textos.slice(4), [
+    'Aprobaste la oferta de Ferretería Centro por $35.700 y salió la orden de compra.',
+    'Registraste un pago de $35.700 a Ferretería Centro.',
+    'Confirmaste que recibiste el pedido de Ferretería Centro.',
+  ]);
+  // Varios cambios seguidos a la lista son un solo mensaje.
+  await ana.pedir('PUT', `/obras/${obra}/lista`, { lineas: [linea('c', 'Clavos', 1)] });
+  await ana.pedir('PUT', `/obras/${obra}/lista`, { lineas: [linea('d', 'Arena', 1)] });
+  const despues = await historial();
+  assert.equal(despues.length, textos.length + 1);
+  assert.equal(despues.at(-1), 'Tu lista tiene 4 materiales: Cemento 25 kg, Plancha OSB, Clavos y 1 más.');
 });
 
 test('especificación sin plano, a crédito: lee, cubica una partida, cotiza y confirma', async () => {
@@ -563,5 +583,6 @@ test('primero el plano y después la especificación: reconoce lo mismo', async 
   await ana.subirPlanos(obra);
   const o = await ana.leida(obra);
   assert.deepEqual(codigos(o), PARTIDAS);
+  assert.ok(o.mensajes.some((m) => m.texto === 'Leí tu especificación: 5 partidas.'));
   assert.deepEqual(o.planos!.cruces.map((c) => c.partida), ['2.1.1', '2.1.2', '3.1', '3.2']);
 });

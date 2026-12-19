@@ -50,6 +50,16 @@ export interface Paso {
   panel: Panel;
   texto: string;
   boton: string;
+  /** El pedido está completo: se abre directo la recomendación. */
+  recomendar?: boolean;
+  /** Se responde con un botón en la conversación. */
+  faltaPago?: boolean;
+}
+
+/** Dónde está la persona: un panel y, en Pedido, si ya ve la recomendación. */
+export interface Lugar {
+  panel: Panel;
+  recomendar: boolean;
 }
 
 const y = (lista: string[]) => new Intl.ListFormat('es').format(lista);
@@ -138,6 +148,8 @@ function siguientePaso(
       ? `${tienes} Para cotizar falta ${y(faltan)}. Puedes decírmelo aquí o completarlo al lado.`
       : `${tienes} Confirma la ubicación, la fecha y el pago, y te recomiendo cómo pedirlo.`,
     boton: faltan.length ? 'Completar el pedido' : 'Ver la recomendación',
+    recomendar: !faltan.length,
+    faltaPago: !obra.pedido.pago,
   };
 }
 

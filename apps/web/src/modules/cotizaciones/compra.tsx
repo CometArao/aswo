@@ -145,6 +145,7 @@ export function TarjetaCompra({ obra, c }: { obra: string | null; c: SolicitudVi
     Promise.all([
       cache.invalidateQueries({ queryKey: claveCotizaciones(obra) }),
       cache.invalidateQueries({ queryKey: ['estado-orden', compra?.id] }),
+      cache.invalidateQueries({ queryKey: ['obra', obra] }),
       cache.invalidateQueries({ queryKey: ['obras'] }),
     ]);
   const reenviar = useMutation({ mutationFn: () => api.reenviarOrden(c.id), onSuccess: actualizar });

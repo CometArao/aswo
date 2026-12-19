@@ -29,6 +29,8 @@ import {
   type RecomendarEnvio,
   type Usuario,
   type VistaCotizaciones,
+  type Hito,
+  type Panel,
 } from '@aswo/contracts';
 import { ErrorNegocio } from '../../../shared/error-negocio.ts';
 import { hoyEnChile } from '../../../shared/hoy.ts';
@@ -168,7 +170,7 @@ export const INCIERTO = 'No sabemos si ASWO recibió la solicitud. Revísalo en 
 export class Cotizaciones {
   readonly #repo: RepositorioCotizaciones;
   readonly #aswo: Aswo;
-  readonly #obras: Pick<Obras, 'ver'>;
+  readonly #obras: Pick<Obras, 'ver' | 'anotar'>;
   readonly #directorio: Directorio;
   readonly #imprimir: (o: Orden) => Promise<Uint8Array>;
   readonly #enLinea: PagoEnLinea | undefined;
@@ -176,7 +178,7 @@ export class Cotizaciones {
   constructor(
     repo: RepositorioCotizaciones,
     aswo: Aswo,
-    obras: Pick<Obras, 'ver'>,
+    obras: Pick<Obras, 'ver' | 'anotar'>,
     directorio: Directorio,
     imprimir: (o: Orden) => Promise<Uint8Array>,
     enLinea?: PagoEnLinea,
@@ -424,7 +426,12 @@ export class Cotizaciones {
     if (!empresaCompleta(quien.empresa)) {
       throw new ErrorNegocio('invalido', 'Completa el RUT, el giro y la dirección de tu empresa.');
     }
-    return this.#enviar(quien, { id: obraId, nombre: obra.nombre }, items, p);
+    const c = await this.#enviar(quien, { id: obraId, nombre: obra.nombre }, items, p);
+    if (c.estado === 'enviada') {
+      const cuantos = `${c.proveedores.length} ${c.proveedores.length === 1 ? 'proveedor' : 'proveedores'}`;
+      await this.#anotar(quien, obraId, 'envio', `Enviaste ${NOMBRE_TIPO[p.tipo]} a ${cuantos}.`, 'ofertas');
+    }
+    return c;
   }
 
   async #enviar(
@@ -553,7 +560,9 @@ export class Cotizaciones {
       throw new ErrorNegocio('repetido', 'Ya hay una compra aprobada para esta cotización.');
     }
     try {
-      return await this.#ordenar(quien, c, compra);
+      const hecha = await this.#ordenar(quien, c, compra);
+      await this.#anotar(quien, c.obraId, 'compra', `Aprobaste la oferta de ${oferta.proveedor} por ${pesos(total)} y salió la orden de compra.`);
+      return hecha;
     } catch (e) {
       // Queda aprobada sin confirmar: se puede reenviar.
       if (e instanceof EnvioIncierto) return compra;
@@ -650,6 +659,8 @@ export class Cotizaciones {
       const fecha = new Date().toISOString();
       // Se registra antes de avisar: si dos revisan a la vez, avisa una sola.
       if (await this.#repo.pagar(compra.id, { tipo, monto, por, fecha, avisado: false, medio: 'fintoc_prueba' })) {
+        const texto = `Se confirmó tu pago de ${pesos(monto)} con Fintoc, en modo de prueba.`;
+        await this.#anotar({ empresa: { id: c.empresaId } }, c.obraId, 'compra', texto);
         if (await this.#avisarCobro(c.aswoId!, { ...cobro, compra, fecha })) await this.#repo.pagoAvisado(compra.id, tipo);
       }
     }
@@ -680,6 +691,7 @@ export class Cotizaciones {
     const avisado = await this.#confirmado(() => this.#aswo.informarPago(c.aswoId!, monto, comprobante));
     const pago: Pago = { ...porPagar, por: quien.nombre, fecha: new Date().toISOString(), avisado };
     if (!(await this.#repo.pagar(compra.id, pago))) throw new ErrorNegocio('repetido', 'Ese pago ya está registrado.');
+    await this.#anotar(quien, c.obraId, 'compra', `Registraste un pago de ${pesos(monto)} a ${compra.oferta.proveedor}.`);
     return pago;
   }
 
@@ -691,6 +703,7 @@ export class Cotizaciones {
     if (falta) throw new ErrorNegocio('invalido', falta);
     await this.#confirmado(() => this.#aswo.informarRecepcion(c.aswoId!, nota));
     await this.#repo.recibir(compra.id, { por: quien.nombre, fecha: new Date().toISOString(), nota });
+    await this.#anotar(quien, c.obraId, 'compra', `Confirmaste que recibiste el pedido de ${compra.oferta.proveedor}.`);
   }
 
   /** Estas acciones se pueden repetir: la duda se muestra como un error para intentar de nuevo. */
@@ -710,6 +723,7 @@ export class Cotizaciones {
     // Primero en ASWO: si no se puede anular allá, aquí sigue vigente.
     await this.#confirmado(() => this.#aswo.anularOrden(c.aswoId!));
     await this.#repo.anularCompra(compra.id, quien.nombre);
+    await this.#anotar(quien, c.obraId, 'compra', `Anulaste la compra a ${compra.oferta.proveedor}.`, 'ofertas');
   }
 
   /** Solo se llega aquí por una acción de la persona: el agente no conoce este método. */
@@ -723,6 +737,17 @@ export class Cotizaciones {
     // Primero en ASWO: si no se puede cancelar allá, aquí sigue vigente.
     await this.#confirmado(() => this.#aswo.cancelar(c.aswoId!));
     await this.#repo.cancelar(id, quien.nombre);
+    await this.#anotar(quien, c.obraId, 'envio', `Cancelaste ${c.tipo ? NOMBRE_TIPO[c.tipo] : 'una solicitud'}.`, 'ofertas');
+  }
+
+  /** Historial de la conversación. Lo hecho ya está hecho: si no se puede anotar, no se devuelve un error. */
+  async #anotar(quien: { empresa: { id: string } }, obra: string | null, hito: Hito, texto: string, panel: Panel = 'compra') {
+    if (!obra) return;
+    try {
+      await this.#obras.anotar(quien, obra, hito, texto, panel);
+    } catch (e) {
+      console.warn('No se pudo anotar en la conversación', obra, e instanceof Error ? e.message : e);
+    }
   }
 
   async #conCompra(quien: Usuario, id: string) {
@@ -748,6 +773,9 @@ export class Cotizaciones {
 /** Un pago ya informado espera la confirmación del proveedor: no se pide de nuevo. */
 export const sinPagosInformados = (e: EstadoOrden, { pagos }: Compra): EstadoOrden =>
   pagos.some((p) => p.tipo === e.porPagar?.tipo || p.tipo === 'total') ? { ...e, porPagar: null } : e;
+
+const NOMBRE_TIPO = { rapido: 'el pedido rápido', calzada: 'la compra calzada' } as const;
+const pesos = (n: number) => `$${Math.round(n).toLocaleString('es-CL')}`;
 
 /** Los mismos materiales en el mismo envío: uno como pedido rápido y otro como compra calzada. */
 function sonGemelas(a: CotizacionGuardada, b: CotizacionGuardada): boolean {

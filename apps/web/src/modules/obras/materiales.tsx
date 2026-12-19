@@ -21,7 +21,7 @@ export function PanelMateriales({ obra, cargar, seguir }: { obra: VistaObra; car
   const elegida = eleccion?.mensaje === sugerencia?.mensaje ? eleccion?.parte : undefined;
   const [aMano, setAMano] = useState(false);
   const { lista } = obra;
-  const recienSugerido = sugerencia?.mensaje === obra.mensajes.length - 1 && faltan.length > 0;
+  const recienSugerido = Boolean(sugerencia) && faltan.length > 0 && !obra.mensajes.slice(sugerencia!.mensaje + 1).some((m) => m.rol !== 'aviso');
   const parte = elegida ?? (recienSugerido ? 'sugeridos' : lista.length ? 'lista' : 'catalogo');
   const conPrecio = lista.filter((l) => l.referencia !== null);
   const totalRef = conPrecio.reduce((s, l) => s + l.referencia! * l.cantidad, 0);

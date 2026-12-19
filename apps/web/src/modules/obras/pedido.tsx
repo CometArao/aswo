@@ -450,11 +450,13 @@ function Recomendado({
   obra,
   vista,
   volver,
+  alEnviar,
   verOfertas,
 }: {
   obra: VistaObra;
   vista: VistaCotizaciones;
   volver: () => void;
+  alEnviar: () => void;
   verOfertas: () => void;
 }) {
   const cache = useQueryClient();
@@ -504,6 +506,7 @@ function Recomendado({
 
   const pendientes = (data?.planes ?? []).filter((x) => resultados[x.tipo]?.estado !== 'enviada');
   const empezar = useMutation({
+    onMutate: alEnviar,
     // Van a la vez y por separado: si una falla, la otra sale igual.
     mutationFn: (planes: PlanEnvio[]) =>
       Promise.all(
@@ -669,10 +672,23 @@ function YaPedido({ vista, verOfertas, otra }: { vista: VistaCotizaciones; verOf
   );
 }
 
-export function PanelPedido({ obra, verOfertas }: { obra: VistaObra; verOfertas: () => void }) {
+/** La recomendación tiene su propia dirección: se llega igual desde la conversación, al volver atrás o al recargar. */
+export function PanelPedido({
+  obra,
+  recomendar,
+  verRecomendacion,
+  verOfertas,
+}: {
+  obra: VistaObra;
+  recomendar: boolean;
+  verRecomendacion: (ver: boolean) => void;
+  verOfertas: () => void;
+}) {
   const { data: vista, error } = useCotizaciones(obra.id);
   const completa = empresaCompleta(useUsuario().empresa);
-  const [paso, setPaso] = useState<'inicio' | 'datos' | 'recomendado'>('inicio');
+  const [otra, setOtra] = useState(false);
+  // Al enviar ya no queda nada por pedir, pero aquí se ve cómo salió cada solicitud.
+  const [enviando, setEnviando] = useState(false);
   if (!vista) return error ? <Aviso error={error} /> : <Cargando />;
   if (!obra.lista.length && !vista.partidas.some((p) => !p.impedimento)) {
     return (
@@ -683,16 +699,23 @@ export function PanelPedido({ obra, verOfertas }: { obra: VistaObra; verOfertas:
       </p>
     );
   }
-  if (paso === 'inicio' && !porPedir(obra, vista).hay) {
-    return <YaPedido vista={vista} verOfertas={verOfertas} otra={() => setPaso('datos')} />;
+  if (!otra && !enviando && !porPedir(obra, vista).hay) {
+    return <YaPedido vista={vista} verOfertas={verOfertas} otra={() => (setOtra(true), verRecomendacion(false))} />;
   }
   // Si el agente borra un dato desde la conversación, se vuelve a preguntar.
-  if (paso === 'recomendado' && completa && !faltaEnPedido(obra.pedido).length) {
+  if (recomendar && completa && !faltaEnPedido(obra.pedido).length) {
     // Si cambia la lista, se recomienda de nuevo.
     const lista = obra.lista.map((l) => `${l.clave}:${l.cantidad}`).join();
     return (
-      <Recomendado key={lista} obra={obra} vista={vista} volver={() => setPaso('datos')} verOfertas={verOfertas} />
+      <Recomendado
+        key={lista}
+        obra={obra}
+        vista={vista}
+        volver={() => verRecomendacion(false)}
+        alEnviar={() => setEnviando(true)}
+        verOfertas={verOfertas}
+      />
     );
   }
-  return <Datos obra={obra} seguir={() => setPaso('recomendado')} />;
+  return <Datos obra={obra} seguir={() => verRecomendacion(true)} />;
 }

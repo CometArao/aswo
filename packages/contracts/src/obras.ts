@@ -46,6 +46,9 @@ export interface ResumenObra {
   aviso: string | null;
 }
 
+/** Avance que hizo la persona fuera de la conversación y que queda en su historial. */
+export type Hito = 'lista' | 'pedido' | 'documento' | 'cubicacion' | 'envio' | 'compra';
+
 export interface Mensaje {
   rol: 'persona' | 'agente' | 'aviso';
   texto: string;
@@ -57,6 +60,8 @@ export interface Mensaje {
   /** Datos del pedido que el agente anotó en este turno. */
   anotado: CambioPedido | null;
   panel: Panel | null;
+  /** Solo en los de rol «aviso». */
+  hito: Hito | null;
   /** Cuándo lo avisó el agente por su cuenta; null = es parte de la conversación. */
   avisado: string | null;
   /** Lo que consultó antes de responder. */

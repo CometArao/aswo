@@ -145,6 +145,7 @@ function Aprobacion({ obra, c, oferta, cerrar }: { obra: string | null; c: Solic
   const comprar = useMutation({
     mutationFn: () => api.comprar(c.id, { oferta: oferta.id, total: oferta.total }),
     onSuccess: async () => {
+      void cache.invalidateQueries({ queryKey: ['obra', obra] });
       await cache.invalidateQueries({ queryKey: claveCotizaciones(obra) });
       cerrar();
     },
@@ -277,6 +278,7 @@ function Cancelar({ obra, c, cerrar }: { obra: string | null; c: SolicitudVista;
     onSuccess: async () => {
       await Promise.all([
         cache.invalidateQueries({ queryKey: claveCotizaciones(obra) }),
+        cache.invalidateQueries({ queryKey: ['obra', obra] }),
         cache.invalidateQueries({ queryKey: ['obras'] }),
       ]);
       cerrar();

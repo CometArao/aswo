@@ -27,6 +27,7 @@ import {
   type ResumenObra,
   type Usuario,
   type VistaObra,
+  type Hito,
 } from '@aswo/contracts';
 import { ErrorNegocio } from '../../../shared/error-negocio.ts';
 import type { Catalogo } from '../../catalogo/application/catalogo.ts';
@@ -54,6 +55,9 @@ const claveCache = (sha256: string) => `v3:${sha256}`;
 export interface TurnoGuardado extends Turno {
   /** Registro de una decisión, no algo que la persona escribió. */
   aviso?: boolean;
+  /** Avance de la persona en las pantallas. No se le manda a la IA: ya recibe la lista, el pedido y la compra. */
+  hito?: Hito;
+  panel?: Panel;
   propuestaId?: string | null;
   recomendados?: Recomendado[];
   /** Materiales que se sumaron a la lista porque la persona lo pidió. */
@@ -185,8 +189,9 @@ export class Obras {
         lecturaProgreso: null,
         analisis: { ...cache.analisis, cacheado: true },
       };
-      await this.#repo.crear(obra);
-      return vista(obra);
+      const leida = conLectura(obra);
+      await this.#repo.crear(leida);
+      return vista(leida);
     }
 
     const paginas = archivo && !this.#extraerPdf ? await this.#paginasDe(archivo) : [];
@@ -328,7 +333,7 @@ export class Obras {
       avance: evaluar(obra.ficha),
       lista: obra.lista,
       planos: planosBreve(obra),
-      turnos: [...obra.turnos, pregunta],
+      turnos: [...obra.turnos.filter((t) => !t.hito), pregunta],
     };
     const { respuesta: r, pasos } = await this.#agente
       .conversar(id, contexto, { ...herramientasDeObra(obra, this.#catalogo), ...consultas }, (p) => this.#enCurso.set(clave, p))
@@ -380,6 +385,11 @@ export class Obras {
     await this.#repo.actualizar(empresaId, id, (o) => ({ ...o, turnos: [...o.turnos, turno] }));
   }
 
+  /** Deja en la conversación algo que hizo la persona al cotizar, comprar, pagar o recibir. */
+  async anotar(quien: { empresa: { id: string } }, id: string, hito: Hito, texto: string, panel: Panel): Promise<void> {
+    await this.#repo.actualizar(quien.empresa.id, id, (o) => conHito(o, hito, texto, panel));
+  }
+
   /** La IA dice qué buscar; los productos y sus precios salen del catálogo. */
   #recomendados({ materiales }: RespuestaIA): Promise<Recomendado[]> {
     return Promise.all(
@@ -403,7 +413,10 @@ export class Obras {
   async guardarPedido(quien: Usuario, id: string, cambio: CambioPedido): Promise<VistaObra> {
     return vista(
       existente(
-        await this.#repo.actualizar(quien.empresa.id, id, (o) => ({ ...o, pedido: { ...o.pedido, ...cambio } })),
+        await this.#repo.actualizar(quien.empresa.id, id, (o) => {
+          const nueva = { ...o, pedido: { ...o.pedido, ...cambio } };
+          return conHito(nueva, 'pedido', textoPedido(pedidoDe(nueva)), 'pedido');
+        }),
       ),
     );
   }
@@ -411,7 +424,12 @@ export class Obras {
   /** Mide los planos con código: la IA no interviene en las cantidades. Reemplaza los planos anteriores. */
   async subirPlanos(quien: Usuario, id: string, archivos: Array<{ nombre: string; texto: string }>): Promise<VistaObra> {
     const planos = leerPlanos(archivos, new Date().toISOString());
-    return vista(existente(await this.#repo.actualizar(quien.empresa.id, id, (o) => ({ ...o, planos }))));
+    const texto = `Subiste ${contar(archivos.length, 'plano', 'planos')} y medí las cantidades.`;
+    return vista(
+      existente(
+        await this.#repo.actualizar(quien.empresa.id, id, (o) => conHito({ ...o, planos }, 'documento', texto, 'especificacion')),
+      ),
+    );
   }
 
   async cambiarParametroPlano(quien: Usuario, id: string, { clave, valor }: CambioParametroPlano): Promise<VistaObra> {
@@ -441,7 +459,12 @@ export class Obras {
   /** La lista no depende del documento: se puede cambiar mientras la IA lo lee. */
   async #cambiarLista(quien: Usuario, id: string, cambio: (l: LineaLista[]) => LineaLista[]): Promise<VistaObra> {
     return vista(
-      existente(await this.#repo.actualizar(quien.empresa.id, id, (o) => ({ ...o, lista: cambio(o.lista) }))),
+      existente(
+        await this.#repo.actualizar(quien.empresa.id, id, (o) => {
+          const lista = cambio(o.lista);
+          return conHito({ ...o, lista }, 'lista', textoLista(lista), 'materiales');
+        }),
+      ),
     );
   }
 
@@ -595,15 +618,17 @@ export class Obras {
       });
 
       const { ficha, descartes } = armarFicha(paginas, lectura);
-      await this.#repo.actualizar(empresaId, id, (o) => ({
-        ...o,
-        estado: 'lista',
-        error: null,
-        ficha: conservarConfirmados(o.ficha, ficha),
-        descartes,
-        lecturaProgreso: null,
-        analisis,
-      }));
+      await this.#repo.actualizar(empresaId, id, (o) =>
+        conLectura({
+          ...o,
+          estado: 'lista',
+          error: null,
+          ficha: conservarConfirmados(o.ficha, ficha),
+          descartes,
+          lecturaProgreso: null,
+          analisis,
+        }),
+      );
 
       // Una lectura incompleta no se guarda: al subirlo de nuevo se vuelve a intentar.
       if (sha256 && sha256 !== 'sin-hash' && !analisis.sinLeer?.length) {
@@ -630,6 +655,40 @@ export class Obras {
       }),
     );
   }
+}
+
+const contar = (n: number, uno: string, varios: string) => `${n.toLocaleString('es-CL')} ${n === 1 ? uno : varios}`;
+
+/** Hitos que describen cómo quedó algo: varios cambios seguidos son uno solo. */
+const RESUMEN: ReadonlySet<Hito> = new Set(['lista', 'pedido', 'cubicacion']);
+
+/** null = no hay nada que contar. Si el último ya decía lo mismo, no se repite. */
+function conHito(o: Obra, hito: Hito, texto: string | null, panel: Panel): Obra {
+  if (!texto || (RESUMEN.has(hito) && o.turnos.findLast((t) => t.hito === hito)?.texto === texto)) return o;
+  const turno: TurnoGuardado = { rol: 'persona', aviso: true, hito, texto, panel };
+  const seguido = RESUMEN.has(hito) && o.turnos.at(-1)?.hito === hito;
+  return { ...o, turnos: [...(seguido ? o.turnos.slice(0, -1) : o.turnos), turno] };
+}
+
+const conLectura = (o: Obra): Obra =>
+  conHito(o, 'documento', `Leí tu especificación: ${contar(o.ficha.partidas.length, 'partida', 'partidas')}.`, 'especificacion');
+
+const NOMBRADOS = 3;
+function textoLista(lista: LineaLista[]): string {
+  if (!lista.length) return 'Vaciaste tu lista.';
+  const nombres = lista.slice(0, NOMBRADOS).map((l) => l.nombre).join(', ');
+  const resto = lista.length - NOMBRADOS;
+  return `Tu lista tiene ${contar(lista.length, 'material', 'materiales')}: ${nombres}${resto > 0 ? ` y ${resto} más` : ''}.`;
+}
+
+/** Sin ubicación ni pago todavía no hay nada que resumir. */
+function textoPedido(p: Pedido): string | null {
+  const partes = [
+    p.comuna ? `${p.despacho ? 'despacho en' : 'retiro en tienda cerca de'} ${p.comuna}` : '',
+    p.fecha ? `para el ${p.fecha.split('-').reverse().join('-')}` : p.comuna && p.pago ? 'lo antes posible' : '',
+    p.pago ? (p.pago === 'credito' ? 'a crédito' : 'al contado') : '',
+  ].filter(Boolean);
+  return partes.length ? `Tu pedido: ${partes.join(', ')}.` : null;
 }
 
 function existente(obra: Obra | null): Obra {
@@ -701,7 +760,7 @@ const conNombre = (o: Obra, nombre: string): Obra => ({
 function aMensaje(t: TurnoGuardado): Mensaje {
   if (t.rol === 'persona') {
     const rol = t.aviso ? 'aviso' : 'persona';
-    return { rol, texto: t.texto, citas: [], propuestaId: null, recomendados: [], agregados: [], anotado: null, panel: null, avisado: null, pasos: [] };
+    return { rol, texto: t.texto, citas: [], propuestaId: null, recomendados: [], agregados: [], anotado: null, panel: t.panel ?? null, hito: t.hito ?? null, avisado: null, pasos: [] };
   }
   // El turno del agente se guarda como lo respondió, para que la IA vea su propio formato.
   const r = JSON.parse(t.texto) as RespuestaIA;
@@ -715,6 +774,7 @@ function aMensaje(t: TurnoGuardado): Mensaje {
     anotado: anotadoEn(r),
     // Los turnos antiguos no lo traen.
     panel: r.panel ?? null,
+    hito: null,
     avisado: t.avisado ?? null,
     pasos: t.pasos ?? [],
   };
