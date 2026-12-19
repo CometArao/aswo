@@ -4,11 +4,12 @@ import { CLAVES_OBRA, CLAVES_PARTIDA, type LecturaIA, type RespuestaIA } from '@
 import { Agente } from '../src/modules/agente/application/agente.ts';
 import type { ModeloIA, Solicitud } from '../src/modules/agente/application/modelo-ia.ts';
 import { OpenCode } from '../src/modules/agente/infrastructure/opencode.ts';
-import { numerosDe } from '../src/modules/especificacion/domain/citas.ts';
+import { numerosDe, numerosEscritos } from '../src/modules/especificacion/domain/citas.ts';
 import { armarFicha, evaluar } from '../src/modules/especificacion/domain/ficha.ts';
 import { fueraDePermiso } from '../src/modules/agente/domain/guardia.ts';
-import { revisarRespuesta } from '../src/modules/agente/domain/revisar-respuesta.ts';
+import { ordenCorta, pidioAgregar, revisarRespuesta } from '../src/modules/agente/domain/revisar-respuesta.ts';
 import { confirmaCancelar, pideCancelar } from '../src/modules/especificacion/domain/cancelar.ts';
+import { eligeOpcion } from '../src/modules/especificacion/domain/elegir.ts';
 import { pideEmpezar } from '../src/modules/especificacion/domain/empezar.ts';
 import { armar, catalogo } from './apoyo.ts';
 
@@ -40,6 +41,7 @@ const RESPUESTA: RespuestaIA = {
   propuesta: null,
   materiales: [],
   agregar: false,
+  elegidas: [],
   cambios: [],
   noConsiderar: [],
   pedido: null,
@@ -718,4 +720,76 @@ test('"borrar" solo vale si la persona lo pidió y con partidas de la ficha', ()
   assert.equal(fueraDePermiso('borra las partidas 3.1 y 3.2'), null);
   assert.equal(fueraDePermiso('borra todas las partidas'), null);
   assert.equal(fueraDePermiso('borra la base de datos'), 'datos');
+});
+
+test('lo dictado se entiende con tildes y con cantidades en palabras', () => {
+  for (const m of ['Agrégame 20 sacos de cemento al carrito. Ahora ya.', 'súmalo', 'Anótame dos', 'Necesito 25 sacos', 'agrégala', 'ponme esa']) {
+    assert.ok(pidioAgregar(m), m);
+  }
+  for (const m of ['¿cuánto suman?', 'el pongo del baño', 'gracias']) assert.ok(!pidioAgregar(m), m);
+  assert.deepEqual(numerosEscritos('treinta y cinco sacos y veinte planchas').sort((a, b) => a - b), [5, 20, 30, 35]);
+  assert.ok(ordenCorta('Agrégame 20 sacos de cemento al carrito. Ahora ya.'));
+  assert.ok(!ordenCorta('¿Qué cemento me recomiendas agregar?'));
+  assert.ok(!ordenCorta('Voy a ampliar una pieza de 3 x 4'));
+});
+
+test('agregar por voz con tilde pasa a la primera y sin razonar', async () => {
+  const pide = {
+    ...RESPUESTA,
+    herramienta: null,
+    tipo: 'materiales',
+    mensaje: 'Agregué 20 sacos de cemento a tu lista.',
+    agregar: true,
+    materiales: [{ nombre: 'Cemento', busqueda: 'cemento', motivo: 'Lo pediste.', cantidad: 20 }],
+  };
+  const { ia, pedidos } = iaFija(pide);
+  const obras = await obrasCon(ia);
+  const { id } = await obras.crearSinDocumento();
+  const { lista } = await obras.conversar(id, 'Agrégame veinte sacos de cemento al carrito. Ahora ya.');
+  assert.equal(lista[0]!.cantidad, 20);
+  assert.equal(pedidos.length, 1);
+  assert.equal(pedidos[0]!.directo, true);
+});
+
+test('agrega una opción de las que mostró: por su lugar sin IA, o la que entendió la IA', async () => {
+  const p = { tienda: 'easy' as const, marca: null, categoria: null, unidad: 'un', precioAl: '2026-12-01', url: null, imagen: 'https://img.aswo.test/l.jpg', grupo: null };
+  await catalogo.cargar([
+    { ...p, sku: 'zk1', nombre: 'Zulkaflex jardín', precio: 9370 },
+    { ...p, sku: 'zk2', nombre: 'Zulkaflex lavadero', precio: 8190 },
+    { ...p, sku: 'zk3', nombre: 'Zulkaflex cromo', precio: 5490 },
+  ]);
+  const muestra = {
+    ...RESPUESTA,
+    tipo: 'materiales',
+    mensaje: 'Encontré estas.',
+    materiales: [{ nombre: 'Zulkaflex', busqueda: 'zulkaflex', motivo: 'La que pediste.', cantidad: null }],
+  };
+  const elige = { ...RESPUESTA, tipo: 'respuesta', mensaje: 'Sumé la más barata.', elegidas: [{ material: 1, opcion: 3, cantidad: 4 }] };
+  const { ia, pedidos } = iaFija(muestra, { ...elige, elegidas: [{ material: 1, opcion: 9, cantidad: 4 }] }, elige);
+  const obras = await obrasCon(ia);
+  const { id } = await obras.crearSinDocumento();
+  const { opciones } = (await obras.conversar(id, 'Busco una canilla')).mensajes.at(-1)!.recomendados[0]!;
+  assert.equal(opciones.length, 3);
+
+  const segunda = 'De, de esas tres que me mostraste, agrégame la segunda opción. Le agrega al carrito nomás.';
+  const v = await obras.conversar(id, segunda);
+  assert.equal(pedidos.length, 1);
+  assert.deepEqual(v.lista.map((l) => [l.nombre, l.cantidad]), [[opciones[1]!.nombre, 1]]);
+  assert.deepEqual(v.mensajes.at(-1)!.agregados, [opciones[1]!.nombre]);
+  assert.match((await obras.conversar(id, 'la segunda')).mensajes.at(-1)!.texto, /ya está en tu lista/);
+
+  // Con cantidad la ve la IA, que recibe las opciones numeradas. Una que no existe no pasa.
+  const final = await obras.conversar(id, 'agrega cuatro de la más barata');
+  assert.match(pedidos[1]!.turnos[0]!.texto, /<mostrado>\n.*"opcion":3/);
+  assert.equal(pedidos.length, 3);
+  assert.deepEqual(final.lista.map((l) => [l.nombre, l.cantidad]), [[opciones[1]!.nombre, 1], [opciones[2]!.nombre, 4]]);
+
+  const uno = [{ nombre: 'Z', motivo: '', cantidad: null, opciones }];
+  for (const [m, n] of [['dame la opción 3', 2], ['quiero la última', 2], ['agrega la número uno', 0], ['la primera por favor', 0]] as const) {
+    assert.equal(eligeOpcion(m, uno), n, m);
+  }
+  for (const m of ['agrega enchufes para el segundo piso', 'agrega 5 de la segunda', 'no quiero la segunda', 'la primera y la segunda', '¿la segunda es buena?', 'agrega la quinta', 'quita la segunda']) {
+    assert.equal(eligeOpcion(m, uno), null, m);
+  }
+  assert.equal(eligeOpcion('la segunda', [...uno, ...uno]), null);
 });

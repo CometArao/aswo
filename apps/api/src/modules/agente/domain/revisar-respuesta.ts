@@ -1,4 +1,4 @@
-import { comunaEn, estaDescartado, type Ficha, type LineaLista, type Pedido, type RespuestaIA } from '@aswo/contracts';
+import { comunaEn, estaDescartado, type Ficha, type LineaLista, type Pedido, type Recomendado, type RespuestaIA } from '@aswo/contracts';
 import { citaExiste, lecturasDe, numerosDe, numerosEscritos } from '../../especificacion/domain/citas.ts';
 import { datoDe } from '../../especificacion/domain/ficha.ts';
 import { revisarLimites } from './guardia.ts';
@@ -10,6 +10,8 @@ export interface Contexto {
   lista: LineaLista[];
   /** Lo que la persona no quiere que le recomienden. */
   descartados?: string[];
+  /** Las opciones que la persona tiene a la vista. */
+  mostrados?: Recomendado[];
   pedido: Pedido;
   /** Cotizaciones y compra de la obra, si ya hay. */
   compra: object | null;
@@ -33,8 +35,22 @@ const mismaComuna = (texto: string, comuna: string) => simple(texto).includes(si
 
 /** La persona pide que se sumen a su lista, no solo una recomendación. */
 const PIDE_AGREGAR =
-  /(?<!\p{L})(?:agrega|agregue|agregar|agregame|añade|añadir|añademe|suma|sumar|pon|ponme|anota|anotame|incluye|incluir|necesito|quiero comprar|compra(?:r)?)(?!\p{L})/iu;
-export const pidioAgregar = (mensaje: string) => PIDE_AGREGAR.test(mensaje);
+  /\b(?:agreg(?:a|o|ue|ues|uen|uemos|ar)|anad(?:e|i|a|as|ir|amos)|sum(?:a|e|es|ar|emos)|pon(?:e|er|ga|gas|gan|gamos)?|anot(?:a|e|es|ar|emos)|incluy(?:e|a|as)|incluir|compr(?:a|e|es|ar))(?:me|le|nos)?(?:lo|la|los|las)?\b|\b(?:necesito|necesitamos|quiero comprar)\b/;
+/** Sin tildes: lo que se dicta llega como «agrégame» y «súmalo». */
+export const pidioAgregar = (mensaje: string) => PIDE_AGREGAR.test(simple(mensaje));
+
+const PIDE_ELEGIR = /\b(?:elij|escoj|eleg|prefier|llev|quier|dame|quedo|es[ao]s?|est[ae]s?|opcion|primer|segund|tercer|cuart|ultim|si|dale|ok)\w*/;
+const pidioElegir = (mensaje: string) => pidioAgregar(mensaje) || pidioCambiar(mensaje) || PIDE_ELEGIR.test(simple(mensaje));
+
+/** Orden corta sobre la lista: no necesita que la IA razone, solo que la cumpla. */
+export const ordenCorta = (mensaje: string) => {
+  const t = simple(mensaje);
+  return (
+    t.length <= 160 &&
+    !/[?¿]|partida|especificac|documento|plano|barat|precio|compar|cuant|recom|suger|falta/.test(t) &&
+    (/\b(?:agreg|anad|anot|sum[ae]|pon|quit|sac[ao](?!s)|elimin|cambi|incluy)\w*/.test(t) || /\b(?:necesito|quiero|compra\w*)\s+(?:\w+\s+)?\d/.test(t))
+  );
+};
 
 /** La persona pide cambiar lo que ya está en su lista, o acepta hacerlo. Un documento no puede pedirlo. */
 const PIDE_CAMBIAR =
@@ -100,6 +116,15 @@ export function revisarRespuesta(r: RespuestaIA, ctx: Contexto): string[] {
     errores.push('"agregar" va en true solo si la persona pidió agregar o comprar materiales en su último mensaje.');
   }
 
+  if (r.elegidas.length && !pidioElegir(ctx.mensajesPersona.at(-1) ?? '')) {
+    errores.push('"elegidas" va solo si en su último mensaje la persona eligió una opción de <mostrado>.');
+  }
+  for (const { material, opcion } of r.elegidas) {
+    if (!ctx.mostrados?.[material - 1]?.opciones[opcion - 1]) {
+      errores.push(`No existe la opción ${opcion} del material ${material} en <mostrado>.`);
+    }
+  }
+
   // Si lo pide de nuevo, vuelve a servir.
   const vetados = pidioAgregar(ctx.mensajesPersona.at(-1) ?? '')
     ? []
@@ -134,12 +159,13 @@ export function revisarRespuesta(r: RespuestaIA, ctx: Contexto): string[] {
       // La fecha que se anota se puede repetir en el mensaje.
       (r.pedido?.fecha ?? '').replaceAll('-', ' '),
     ].flatMap(numerosDe),
+    ...ctx.mensajesPersona.flatMap(numerosEscritos),
   ]);
   errores.push(...revisarCambios(r, ctx, conocidos));
   const valor = r.propuesta?.valor;
   const usados = [
     ...textos.map((t) => t.replace(PAGINAS, '')).flatMap(lecturasDe),
-    ...r.materiales.flatMap((m) => (m.cantidad ? [[m.cantidad]] : [])),
+    ...[...r.materiales, ...r.elegidas].flatMap((m) => (m.cantidad ? [[m.cantidad]] : [])),
     ...lecturasDe(r.pedido?.calle ?? ''),
     ...(typeof valor === 'number' ? [[valor]] : lecturasDe(valor ?? '')),
   ];

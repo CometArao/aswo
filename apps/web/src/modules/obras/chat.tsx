@@ -1121,6 +1121,15 @@ export function Chat({
       </ul>
       <div className="space-y-2 border-t border-borde px-3 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         <Aviso error={problema ?? conversar.error ?? subir.error} />
+        {/* Lo dictado no queda escrito en ninguna parte: sin esto habría que decirlo todo de nuevo. */}
+        {conversar.isError && !problema && !enviando ? (
+          <div className="flex items-center justify-between gap-3 text-sm">
+            <p className="min-w-0 truncate text-tenue">«{conversar.variables}»</p>
+            <Boton estilo="borde" onClick={() => void enviar(conversar.variables).catch(() => undefined)}>
+              Reintentar
+            </Boton>
+          </div>
+        ) : null}
         <Compositor
           enviar={enviar}
           voz={

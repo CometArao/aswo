@@ -4,6 +4,7 @@ import {
   empresaCompleta,
   faltaEnPedido,
   mismoMaterial,
+  estaDescartado,
   lineaDeProducto,
   MAX_MATERIALES,
   PEDIDO_VACIO,
@@ -54,6 +55,7 @@ import {
   sumarPartida,
 } from '../domain/ficha.ts';
 import { pideEmpezar } from '../domain/empezar.ts';
+import { eligeOpcion, ultimosMostrados } from '../domain/elegir.ts';
 import { cambiarLista, claveDe, type CambioPedidoLista } from '../domain/cambios-lista.ts';
 import { aplicarItemizado, leerItemizado, type HojaItemizado, type ItemizadoGuardado } from '../domain/itemizado.ts';
 import { cambiarParametro, leerPlanos, lineasDesdePlanos, vistaPlanos, type PlanosGuardados } from '../domain/planos.ts';
@@ -346,6 +348,15 @@ export class Obras {
     if (inicio) {
       return vista(await this.#cambiar(quien, id, (o) => ({ ...o, turnos: [...o.turnos, pregunta, inicio] })));
     }
+    const descartados = descartadosDe(obra);
+    // Los mismos que ve la persona, en el mismo orden.
+    const mostrados = ultimosMostrados(obra.turnos).filter((r) => !estaDescartado(r.nombre, descartados));
+    const lugar = eligeOpcion(mensaje, mostrados);
+    if (lugar !== null) {
+      const elegido = mostrados.find((r) => r.opciones.length)!;
+      const linea = lineaDeProducto(elegido.opciones[lugar]!, elegido.cantidad ?? 1);
+      return vista(await this.#cambiar(quien, id, (o) => conElegida(o, pregunta, lugar, linea)));
+    }
     const clave = `${quien.empresa.id}:${id}`;
     const contexto = {
       nombre: SIN_NOMBRE.test(obra.nombre) ? null : obra.nombre,
@@ -355,7 +366,8 @@ export class Obras {
       ficha: obra.ficha,
       avance: evaluar(obra.ficha),
       lista: obra.lista,
-      descartados: descartadosDe(obra),
+      descartados,
+      mostrados,
       planos: planosBreve(obra),
       turnos: [...obra.turnos.filter((t) => !t.hito), pregunta],
     };
@@ -388,7 +400,12 @@ export class Obras {
       await this.#cambiar(quien, id, (o) => {
         // La persona pidió agregarlos (revisar-respuesta.ts lo comprueba): no tiene que elegirlos uno por uno.
         const cambio = cambiarLista(o.lista, pedidos);
-        const nuevas = r.agregar ? lineasPedidas(recomendados, cambio.lista) : [];
+        const elegidas = r.elegidas.flatMap(({ material, opcion, cantidad }) => {
+          const m = mostrados[material - 1];
+          const p = m?.opciones[opcion - 1];
+          return p ? [{ nombre: m.nombre, motivo: m.motivo, cantidad: cantidad ?? m.cantidad, opciones: [p] }] : [];
+        });
+        const nuevas = lineasPedidas([...elegidas, ...(r.agregar ? recomendados : [])], cambio.lista);
         const lista = [...cambio.lista, ...nuevas].slice(0, MAX_MATERIALES);
         const agregados = lista.slice(cambio.lista.length).map((l) => l.nombre);
         return {
@@ -796,6 +813,7 @@ function dichoPorCodigo(mensaje: string, panel: Panel | null): TurnoGuardado {
     propuesta: null,
     materiales: [],
     agregar: false,
+    elegidas: [],
     cambios: [],
     noConsiderar: [],
     pedido: null,
@@ -804,6 +822,23 @@ function dichoPorCodigo(mensaje: string, panel: Panel | null): TurnoGuardado {
     borrar: null,
   };
   return { rol: 'agente', texto: JSON.stringify(r) };
+}
+
+/** Suma a la lista la opción que la persona eligió por su lugar, y lo cuenta. */
+function conElegida(o: Obra, pregunta: TurnoGuardado, lugar: number, linea: LineaLista): Obra {
+  const ya = o.lista.find((l) => l.clave === linea.clave);
+  const cabe = o.lista.length < MAX_MATERIALES;
+  const texto = ya
+    ? `La opción ${lugar + 1}, ${linea.nombre}, ya está en tu lista. ¿Cuántas necesitas en total?`
+    : cabe
+      ? `Listo, sumé la opción ${lugar + 1}: ${linea.nombre}. Si necesitas otra cantidad, dímela.`
+      : `Tu lista ya tiene ${MAX_MATERIALES} materiales, que es el máximo. Quita alguno para sumar este.`;
+  const nueva = !ya && cabe;
+  return {
+    ...o,
+    lista: nueva ? [...o.lista, linea] : o.lista,
+    turnos: [...o.turnos, pregunta, { ...dichoPorCodigo(texto, 'materiales'), agregados: nueva ? [linea.nombre] : [] }],
+  };
 }
 
 /** «Empieza» no pasa por la IA: envía lo que la persona está viendo, o se lo muestra primero. null = no pidió eso. */

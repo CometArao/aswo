@@ -56,6 +56,17 @@ export const RespuestaIA = z.object({
     .max(15),
   /** true solo si la persona pidió agregar estos materiales: el sistema los suma a la lista. */
   agregar: z.boolean(),
+  /** Opciones de <mostrado> que la persona eligió: van a la lista tal como las vio. */
+  elegidas: z
+    .array(
+      z.object({
+        material: z.number().int().positive(),
+        opcion: z.number().int().positive(),
+        cantidad: z.number().positive().max(1_000_000).nullable(),
+      }),
+    )
+    .max(15)
+    .default([]),
   /** Cambios a materiales que ya están en la lista. Los aplica el sistema. */
   cambios: z.array(CambioLista).max(60).default([]),
   /** Materiales que la persona dijo que no necesita: no se le vuelven a recomendar. */

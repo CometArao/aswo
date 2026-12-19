@@ -10,6 +10,7 @@ import {
   type PasoAgente,
   type Pedido,
   type ProgresoLectura,
+  type Recomendado,
 } from '@aswo/contracts';
 import { REGLAS_CONVERSACION, REGLAS_LECTURA } from '../domain/reglas.ts';
 import { LecturaBloque, LecturaGeneral, REGLAS_BLOQUE, REGLAS_GENERAL } from '../domain/lectura-corta.ts';
@@ -38,7 +39,7 @@ import {
   type Herramientas,
 } from '../domain/herramientas.ts';
 import { fueraDePermiso, rechazo } from '../domain/guardia.ts';
-import { revisarRespuesta } from '../domain/revisar-respuesta.ts';
+import { ordenCorta, revisarRespuesta } from '../domain/revisar-respuesta.ts';
 import { ErrorIA, type ModeloIA, type Turno } from './modelo-ia.ts';
 import { pedirJson } from './pedir-json.ts';
 
@@ -93,6 +94,13 @@ const fichaBreve = ({ obra, partidas }: Ficha) => {
     partidas: partidas.map((p) => ({ codigo: p.codigo, nombre: p.nombre, tipo: p.tipo, ...llenos(p.datos) })),
   };
 };
+/** Las opciones numeradas como se ven: la persona dice «la segunda» o «la de Easy». */
+const mostradoBreve = (mostrados: Recomendado[]) =>
+  mostrados.map((r, i) => ({
+    material: i + 1,
+    nombre: r.nombre,
+    opciones: r.opciones.map((p, j) => ({ opcion: j + 1, nombre: p.nombre, tienda: p.tienda, precio: p.precio })),
+  }));
 const MAX_PENDIENTES = 40;
 const avanceBreve = ({ listaPara, pendientes }: Avance) => ({
   listaPara,
@@ -470,6 +478,8 @@ export class Agente {
       lista: LineaLista[];
       /** Materiales que la persona no quiere que le recomienden. */
       descartados?: string[];
+      /** Lo último que se le mostró para elegir, en el orden de la pantalla. */
+      mostrados?: Recomendado[];
       pedido: Pedido;
       /** Lo medido en los planos, si los hay. */
       planos?: object | null;
@@ -493,6 +503,7 @@ export class Agente {
       `<pendientes>\n${JSON.stringify(avanceBreve(obra.avance))}\n</pendientes>`,
       `<lista>\n${JSON.stringify(obra.lista.map(({ nombre, cantidad, unidad }, i) => ({ n: i + 1, nombre, cantidad, unidad })))}\n</lista>`,
       ...(obra.descartados?.length ? [`<no_considerar>\n${JSON.stringify(obra.descartados)}\n</no_considerar>`] : []),
+      ...(obra.mostrados?.length ? [`<mostrado>\n${JSON.stringify(mostradoBreve(obra.mostrados))}\n</mostrado>`] : []),
       // La fecha es opcional: sin una, la pantalla ya dice «lo antes posible».
       `<pedido>\n${JSON.stringify({ ...obra.pedido, fecha: obra.pedido.fecha ?? 'lo antes posible' })}\n</pedido>`,
       ...(obra.planos ? [`<planos>\n${JSON.stringify(obra.planos)}\n</planos>`] : []),
@@ -504,7 +515,7 @@ export class Agente {
     const iniciales: Turno[] = [{ rol: 'persona', texto: contexto }, ...obra.turnos.slice(-MEMORIA)];
     const resultados: string[] = [];
     const pasos: PasoAgente[] = [];
-    const revisar = (r: RespuestaIA) => revisarRespuesta(r, { ...obra, hoy, mensajesPersona, resultados: [JSON.stringify(obra.planos ?? ''), ...resultados] });
+    const revisar = (r: RespuestaIA) => revisarRespuesta(r, { ...obra, hoy, mensajesPersona, resultados: [JSON.stringify([obra.planos ?? '', mostradoBreve(obra.mostrados ?? [])]), ...resultados] });
     const responder = async (turnos: Turno[]) => ({
       respuesta: await pedirJson(
         this.#ia,
@@ -518,13 +529,15 @@ export class Agente {
 
     const instrucciones = REGLAS_CONVERSACION + reglasHerramientas(disponibles, MAX_PASOS);
     const usados: string[] = [];
+    // «Agrégame 20 sacos» se cumple sin razonar antes. Si así no resulta, abajo se intenta razonando.
+    const directo = ordenCorta(ultimo?.texto ?? '');
     const limite = Date.now() + TOPE_PASOS_MS;
     let turnos = iniciales;
     try {
       while (pasos.length < MAX_PASOS && Date.now() < limite) {
         const { herramienta, ...respuesta } = await pedirJson(
           this.#ia,
-          { sesion, nombre: 'turno', instrucciones, turnos, formato: TurnoIA },
+          { sesion, nombre: 'turno', instrucciones, turnos, formato: TurnoIA, directo },
           (t) => (t.herramienta ? revisarUso(t.herramienta, disponibles, usados) : revisar(t)),
         );
         if (!herramienta) return { respuesta, pasos };
