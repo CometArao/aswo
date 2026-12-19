@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { after } from 'node:test';
-import type { DatoPersona, Decision, NuevaPartida, Usuario } from '@aswo/contracts';
+import type { DatoPersona, Decision, LineaLista, NuevaPartida, Usuario } from '@aswo/contracts';
 import { Agente } from '../src/modules/agente/application/agente.ts';
 import type { ModeloIA } from '../src/modules/agente/application/modelo-ia.ts';
+import { Catalogo } from '../src/modules/catalogo/application/catalogo.ts';
+import { CatalogoSql } from '../src/modules/catalogo/infrastructure/catalogo-sql.ts';
 import { CuentasSql } from '../src/modules/cuentas/infrastructure/cuentas-sql.ts';
 import { Obras } from '../src/modules/especificacion/application/obras.ts';
 import { ObrasSql } from '../src/modules/especificacion/infrastructure/obras-sql.ts';
@@ -10,6 +12,7 @@ import { abrirDb } from '../src/shared/db.ts';
 
 const db = await abrirDb();
 after(() => db.cerrar());
+export const catalogo = new Catalogo(new CatalogoSql(db));
 
 /** Obras de una empresa nueva, esperando siempre a que termine la lectura. */
 export async function armar(ia: ModeloIA, leerPdf: (a: Uint8Array) => Promise<string[]>) {
@@ -17,7 +20,7 @@ export async function armar(ia: ModeloIA, leerPdf: (a: Uint8Array) => Promise<st
   const empresa = { id: randomUUID(), nombre: 'Capo' };
   const quien: Usuario = { id, nombre: 'Ana', correo: `${id}@prueba.cl`, rol: 'dueno', empresa };
   await new CuentasSql(db).crearEmpresa(quien, 'sin-clave');
-  const obras = new Obras(new ObrasSql(db), new Agente(ia), leerPdf);
+  const obras = new Obras(new ObrasSql(db), new Agente(ia), leerPdf, catalogo);
   const leida = async (obra: string) => {
     for (;;) {
       const v = await obras.ver(quien, obra);
@@ -36,5 +39,7 @@ export async function armar(ia: ModeloIA, leerPdf: (a: Uint8Array) => Promise<st
     responder: (obra: string, propuesta: string, d: Decision) => obras.responder(quien, obra, propuesta, d),
     guardarDato: (obra: string, d: DatoPersona) => obras.guardarDato(quien, obra, d),
     sumarPartida: (obra: string, p: NuevaPartida) => obras.sumarPartida(quien, obra, p),
+    guardarEnLista: (obra: string, l: LineaLista) => obras.guardarEnLista(quien, obra, l),
+    quitarDeLista: (obra: string, clave: string) => obras.quitarDeLista(quien, obra, clave),
   };
 }

@@ -26,9 +26,12 @@ export class CatalogoSql implements RepositorioCatalogo {
          select count(*) as tiene from unnest($5::text[]) p where vector @@ to_tsquery('simple', p)
        ) c
        where vector @@ to_tsquery('simple', $1) and ($2::text is null or tienda = $2) and tiene >= $6
-       order by tiene desc, precio is null, ts_rank(vector, to_tsquery('simple', $1), 1) desc, precio, id
+       -- Si el nombre parte con lo buscado, es el material y no un accesorio para usarlo.
+       order by tiene desc, precio is null,
+         to_tsvector('simple', split_part(busqueda, ' ', 1)) @@ to_tsquery('simple', $7) desc,
+         ts_rank(vector, to_tsquery('simple', $1), 1) desc, precio, id
        limit $3 offset $4`,
-      [consultas.join(todas ? ' & ' : ' | '), f.tienda ?? null, f.limite, f.desde, consultas, f.minimo],
+      [consultas.join(todas ? ' & ' : ' | '), f.tienda ?? null, f.limite, f.desde, consultas, f.minimo, consultas.join(' | ')],
     );
   }
 

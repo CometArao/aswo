@@ -6,7 +6,7 @@ import type { ModeloIA, Solicitud } from '../src/modules/agente/application/mode
 import { OpenCode } from '../src/modules/agente/infrastructure/opencode.ts';
 import { numerosDe } from '../src/modules/especificacion/domain/citas.ts';
 import { armarFicha, evaluar } from '../src/modules/especificacion/domain/ficha.ts';
-import { armar } from './apoyo.ts';
+import { armar, catalogo } from './apoyo.ts';
 
 const PAGINAS = [
   'Obra: Escuela de prueba. Comuna: Natales.',
@@ -29,7 +29,7 @@ const LECTURA: LecturaIA = {
     },
   ],
 };
-const RESPUESTA: RespuestaIA = { tipo: 'pregunta', mensaje: '¿Quién suministra?', citas: [], propuesta: null };
+const RESPUESTA: RespuestaIA = { tipo: 'pregunta', mensaje: '¿Quién suministra?', citas: [], propuesta: null, materiales: [] };
 const PROPUESTA: RespuestaIA = {
   tipo: 'propuesta',
   mensaje: 'Propongo usar la superficie del documento.',
@@ -42,6 +42,7 @@ const PROPUESTA: RespuestaIA = {
     motivo: 'Está en la página 2.',
     efecto: 'Permite cubicar.',
   },
+  materiales: [],
 };
 
 /** IA de prueba: entrega respuestas fijas y guarda lo que se le pidió. */
@@ -247,4 +248,45 @@ test('OpenCode: los errores son claros y no muestran la clave', async () => {
     /cortada/,
   );
   await assert.rejects(con(() => new Response('no es json')).completar(s), /contenido/);
+});
+
+test('recomienda productos del catálogo en una obra sin especificación', async () => {
+  const producto = { tienda: 'easy' as const, marca: null, categoria: null, unidad: 'saco', precioAl: '2026-12-01' };
+  const sinFoto = { url: null, imagen: null, grupo: null };
+  await catalogo.cargar([{ ...producto, ...sinFoto, sku: '1', nombre: 'Cemento especial', precio: 4990 }]);
+  const material = { nombre: 'Cemento', busqueda: 'cemento', motivo: 'Para el radier.', cantidad: null };
+  const sugerencia = (m: object) => ({
+    ...RESPUESTA,
+    tipo: 'materiales',
+    mensaje: 'Para el radier, revisa esto.',
+    materiales: [{ ...material, ...m }, { ...material, nombre: 'Malla', busqueda: 'malla acma' }],
+  });
+  // La cantidad que nadie dijo no pasa la revisión y se pide de nuevo.
+  const { ia, pedidos } = iaFija(sugerencia({ cantidad: 20 }), sugerencia({}));
+  const obras = await obrasCon(ia);
+  const { id } = await obras.crearSinDocumento();
+  await obras.guardarEnLista(id, { clave: 'a', nombre: 'Arena', unidad: 'm³', cantidad: 2, nota: '', referencia: null });
+  const { recomendados } = (await obras.conversar(id, 'Quiero hacer un radier')).mensajes.at(-1)!;
+  assert.equal(pedidos.length, 2);
+  assert.match(pedidos[0]!.turnos[0]!.texto, /<lista>\n.*Arena/);
+  assert.deepEqual(
+    recomendados.map((r) => [r.nombre, r.cantidad, r.opciones.map((o) => o.precio)]),
+    [['Cemento', null, [4990]], ['Malla', null, []]],
+  );
+});
+
+test('la lista de la obra se edita por material, aunque se esté leyendo el documento', async () => {
+  let soltar = () => {};
+  const espera = new Promise<string>((ok) => (soltar = () => ok(JSON.stringify(LECTURA))));
+  const obras = await obrasCon({ completar: () => espera as Promise<never> });
+  const { id } = await obras.crearSinDocumento();
+  const linea = (clave: string, cantidad: number) => ({ clave, nombre: 'OSB', unidad: 'un', cantidad, nota: '', referencia: 1 });
+  const lectura = obras.subirDocumento(id);
+  while ((await obras.ver(id)).estado !== 'leyendo') await new Promise((r) => setTimeout(r, 5));
+  await Promise.all([obras.guardarEnLista(id, linea('a', 1)), obras.guardarEnLista(id, linea('b', 2))]);
+  await obras.guardarEnLista(id, linea('a', 5));
+  soltar();
+  const { lista } = await lectura;
+  assert.deepEqual(lista.map((l) => [l.clave, l.cantidad]).sort(), [['a', 5], ['b', 2]]);
+  assert.equal((await obras.quitarDeLista(id, 'a')).lista.length, 1);
 });

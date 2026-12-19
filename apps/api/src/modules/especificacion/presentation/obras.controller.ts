@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Inject,
   Param,
@@ -16,6 +17,7 @@ import {
   DatoPersona,
   Decision,
   DisenoAprobado,
+  LineaLista,
   MaterialesPartida,
   MensajePersona,
   NuevaObra,
@@ -103,6 +105,16 @@ export class ObrasController {
   @Post(':id/cubicaciones/aprobacion')
   aprobarCubicacion(@Quien() quien: Usuario, @Param('id', ParseUUIDPipe) id: string, @Body() cuerpo: unknown) {
     return this.obras.aprobarCubicacion(quien, id, validar(AprobarCubicacion, cuerpo));
+  }
+
+  @Put(':id/lista')
+  guardarEnLista(@Quien() quien: Usuario, @Param('id', ParseUUIDPipe) id: string, @Body() cuerpo: unknown) {
+    return this.obras.guardarEnLista(quien, id, validar(LineaLista, cuerpo));
+  }
+
+  @Delete(':id/lista/:clave')
+  quitarDeLista(@Quien() quien: Usuario, @Param('id', ParseUUIDPipe) id: string, @Param('clave') clave: string) {
+    return this.obras.quitarDeLista(quien, id, clave);
   }
 
   @Post(':id/mensajes')

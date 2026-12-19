@@ -10,6 +10,7 @@ import type {
   EstadoOrden,
   Equipo,
   Ingreso,
+  LineaLista,
   MaterialesPartida,
   NuevaPartida,
   PedirCotizacion,
@@ -81,6 +82,8 @@ export const api = {
   leerDeNuevo: (id: string) => pedir<VistaObra>('POST', obra(id, '/lectura')),
   guardarDato: (id: string, d: DatoPersona) => pedir<VistaObra>('PUT', obra(id, '/datos'), d),
   sumarPartida: (id: string, d: NuevaPartida) => pedir<VistaObra>('POST', obra(id, '/partidas'), d),
+  guardarEnLista: (id: string, d: LineaLista) => pedir<VistaObra>('PUT', obra(id, '/lista'), d),
+  quitarDeLista: (id: string, clave: string) => pedir<VistaObra>('DELETE', obra(id, `/lista/${clave}`)),
   aprobarDiseno: (id: string, partida: string) => pedir<VistaObra>('POST', obra(id, '/disenos'), { partida }),
   guardarMateriales: (id: string, d: MaterialesPartida) => pedir<VistaObra>('PUT', obra(id, '/materiales'), d),
   aprobarCubicacion: (id: string, d: AprobarCubicacion) =>

@@ -1,9 +1,10 @@
 import { z } from 'zod';
+import type { Producto } from './catalogo.ts';
 import { CLAVES_OBRA, CLAVES_PARTIDA, type Valor } from './ficha.ts';
 
 /** Lo que la IA debe entregar en cada turno de conversación. */
 export const RespuestaIA = z.object({
-  tipo: z.enum(['respuesta', 'pregunta', 'propuesta', 'fuera_de_tema']),
+  tipo: z.enum(['respuesta', 'pregunta', 'propuesta', 'materiales', 'fuera_de_tema']),
   mensaje: z.string().min(1).max(1200),
   citas: z.array(z.object({ pagina: z.number().int(), cita: z.string() })),
   propuesta: z
@@ -16,8 +17,29 @@ export const RespuestaIA = z.object({
       efecto: z.string().min(1),
     })
     .nullable(),
+  /** Materiales que recomienda. Los productos y precios los pone el catálogo, no la IA. */
+  materiales: z
+    .array(
+      z.object({
+        nombre: z.string().min(2).max(120),
+        /** Palabras con que se busca en el catálogo. */
+        busqueda: z.string().min(2).max(100),
+        motivo: z.string().min(1).max(300),
+        /** Solo si la persona o el documento la dijeron. */
+        cantidad: z.number().positive().max(1_000_000).nullable(),
+      }),
+    )
+    .max(10),
 });
 export type RespuestaIA = z.infer<typeof RespuestaIA>;
+
+export interface Recomendado {
+  nombre: string;
+  motivo: string;
+  cantidad: number | null;
+  /** Lo que se encontró en el catálogo. Vacío = no hay nada parecido. */
+  opciones: Producto[];
+}
 
 export interface Propuesta {
   id: string;

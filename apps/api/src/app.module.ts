@@ -57,8 +57,8 @@ export class SaludController {
     { provide: Cuentas, inject: [DB], useFactory: (db: Db) => new Cuentas(new CuentasSql(db)) },
     {
       provide: Obras,
-      inject: [DB],
-      useFactory: async (db: Db) => {
+      inject: [DB, Catalogo],
+      useFactory: async (db: Db, catalogo: Catalogo) => {
         const repo = new ObrasSql(db);
         await repo.cortarLecturas('La lectura se interrumpió. Intenta de nuevo.');
         const ia = new OpenCode({
@@ -66,7 +66,7 @@ export class SaludController {
           url: process.env.OPENCODE_BASE_URL,
           modelo: process.env.OPENCODE_MODEL,
         });
-        return new Obras(repo, new Agente(ia), textoDePdf);
+        return new Obras(repo, new Agente(ia), textoDePdf, catalogo);
       },
     },
     {

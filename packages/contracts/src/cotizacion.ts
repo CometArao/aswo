@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { COMUNAS } from './comunas.ts';
 import type { FerreteriaNueva } from './ferreteria.ts';
+import { MAX_MATERIALES, MaterialElegido } from './lista.ts';
 
 /** Tope de ASWO por solicitud. */
 export const MAX_PROVEEDORES_ENVIO = 15;
@@ -36,17 +37,20 @@ const revisarDestinos = ({ proveedores, nuevos }: Pick<Envio, 'proveedores' | 'n
   if (problema) ctx.addIssue({ code: 'custom', message: problema });
 };
 
-/** Desde una obra: solo partidas con la cubicación aprobada. */
+/** Desde una obra: materiales de su lista, partidas con la cubicación aprobada o las dos cosas. */
 export const PedirCotizacion = z
   .object({
     ...ENVIO,
     partidas: z
       .array(z.object({ partida: z.string(), huella: z.string() }))
-      .min(1, 'Elige al menos una partida.')
-      .max(300),
+      .max(MAX_MATERIALES),
+    /** La cantidad es la que la persona tenía a la vista: si cambió, no se envía. */
+    materiales: z.array(z.object({ clave: z.string(), cantidad: z.number() })).max(MAX_MATERIALES),
   })
   .superRefine(revisarDestinos)
-  .refine((p) => new Set(p.partidas.map((x) => x.partida)).size === p.partidas.length, 'Hay una partida repetida.');
+  .refine((p) => new Set(p.partidas.map((x) => x.partida)).size === p.partidas.length, 'Hay una partida repetida.')
+  .refine((p) => new Set(p.materiales.map((x) => x.clave)).size === p.materiales.length, 'Hay un material repetido.')
+  .refine((p) => p.partidas.length + p.materiales.length > 0, 'Elige al menos un material.');
 export type PedirCotizacion = z.infer<typeof PedirCotizacion>;
 
 /** Materiales elegidos a mano, sin una especificación detrás. */
@@ -55,16 +59,9 @@ export const PedirDirecta = z
     ...ENVIO,
     nombre: z.string().trim().min(3, 'Ponle un nombre a la cotización.').max(120),
     items: z
-      .array(
-        z.object({
-          nombre: z.string().trim().min(2, 'Escribe el nombre del material.').max(200),
-          unidad: z.string().trim().min(1, 'Falta la unidad de un material.').max(20, 'La unidad tiene máximo 20 letras.'),
-          cantidad: z.number('Revisa las cantidades.').positive('Las cantidades deben ser mayores que cero.').max(1_000_000),
-          nota: z.string().trim().max(1000),
-        }),
-      )
+      .array(MaterialElegido)
       .min(1, 'Agrega al menos un material.')
-      .max(300, 'Máximo 300 materiales.'),
+      .max(MAX_MATERIALES, `Máximo ${MAX_MATERIALES} materiales.`),
   })
   .superRefine(revisarDestinos);
 export type PedirDirecta = z.infer<typeof PedirDirecta>;
@@ -100,7 +97,7 @@ export interface Proveedor {
 }
 
 export interface ItemCotizado {
-  /** null = material elegido a mano, sin obra. */
+  /** null = material elegido por la persona, sin especificación. */
   partida: string | null;
   nombre: string;
   unidad: string;

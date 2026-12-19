@@ -1,7 +1,8 @@
 import { z } from 'zod';
-import type { Propuesta } from './agente.ts';
+import type { Propuesta, Recomendado } from './agente.ts';
 import type { Cubicacion } from './cubicacion.ts';
 import { CLAVES_OBRA, CLAVES_PARTIDA, type Avance, type Ficha, type Nivel } from './ficha.ts';
+import type { LineaLista } from './lista.ts';
 
 export const NuevaObra = z.object({
   nombre: z.string().trim().min(3, 'Escribe el nombre de la obra.').max(120, 'Máximo 120 letras.'),
@@ -32,6 +33,8 @@ export interface ResumenObra {
   estado: EstadoObra;
   creada: string;
   partidas: number;
+  /** Materiales en la lista de la obra. */
+  materiales: number;
   listaPara: Nivel | null;
   pendientes: number;
 }
@@ -41,6 +44,7 @@ export interface Mensaje {
   texto: string;
   citas: Array<{ pagina: number; cita: string }>;
   propuestaId: string | null;
+  recomendados: Recomendado[];
 }
 
 export interface VistaObra {
@@ -59,4 +63,6 @@ export interface VistaObra {
   mensajes: Mensaje[];
   /** Datos que la IA informó y no se pudieron comprobar. */
   descartes: string[];
+  /** Materiales elegidos. No dependen de la ficha. */
+  lista: LineaLista[];
 }

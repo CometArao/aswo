@@ -1,21 +1,25 @@
 import { randomUUID } from 'node:crypto';
-import type {
-  AprobarCubicacion,
-  DatoPersona,
-  Decision,
-  EstadoObra,
-  Ficha,
-  MaterialesPartida,
-  Mensaje,
-  NuevaPartida,
-  Partida,
-  Propuesta,
-  RespuestaIA,
-  ResumenObra,
-  Usuario,
-  VistaObra,
+import {
+  MAX_MATERIALES,
+  type AprobarCubicacion,
+  type DatoPersona,
+  type Decision,
+  type EstadoObra,
+  type Ficha,
+  type LineaLista,
+  type MaterialesPartida,
+  type Mensaje,
+  type NuevaPartida,
+  type Partida,
+  type Propuesta,
+  type Recomendado,
+  type RespuestaIA,
+  type ResumenObra,
+  type Usuario,
+  type VistaObra,
 } from '@aswo/contracts';
 import { ErrorNegocio } from '../../../shared/error-negocio.ts';
+import type { Catalogo } from '../../catalogo/application/catalogo.ts';
 import type { Agente } from '../../agente/application/agente.ts';
 import { ErrorIA, type Turno } from '../../agente/application/modelo-ia.ts';
 import { cubicacionVacia, verCubicacion, type CubicacionGuardada } from '../../cubicacion/domain/cubicacion.ts';
@@ -34,6 +38,7 @@ export interface TurnoGuardado extends Turno {
   /** Registro de una decisión, no algo que la persona escribió. */
   aviso?: boolean;
   propuestaId?: string | null;
+  recomendados?: Recomendado[];
 }
 
 export interface Obra {
@@ -51,12 +56,13 @@ export interface Obra {
   propuestas: Propuesta[];
   /** Por código de partida. */
   cubicaciones: Record<string, CubicacionGuardada>;
+  lista: LineaLista[];
 }
 
 /** Puerto. Toda lectura pide la empresa: una obra ajena es igual a una que no existe. */
 export interface RepositorioObras {
   crear(obra: Obra): Promise<void>;
-  listar(empresaId: string): Promise<Array<Pick<Obra, 'id' | 'nombre' | 'estado' | 'creada' | 'ficha'>>>;
+  listar(empresaId: string): Promise<Array<Pick<Obra, 'id' | 'nombre' | 'estado' | 'creada' | 'ficha' | 'lista'>>>;
   buscar(empresaId: string, id: string): Promise<Obra | null>;
   /** Bloquea la obra mientras la cambia, para que dos cambios a la vez no se pisen. */
   actualizar(empresaId: string, id: string, cambio: (obra: Obra) => Obra): Promise<Obra | null>;
@@ -66,23 +72,28 @@ export interface RepositorioObras {
 
 type LeerPdf = (archivo: Uint8Array) => Promise<string[]>;
 
+/** Productos del catálogo que se muestran por cada material recomendado. */
+const OPCIONES = 3;
+
 const ESTADO_DE = { aceptar: 'aceptada', rechazar: 'rechazada', pedir_cambios: 'con_cambios' } as const;
 
 export class Obras {
   readonly #repo: RepositorioObras;
   readonly #agente: Agente;
   readonly #leerPdf: LeerPdf;
+  readonly #catalogo: Pick<Catalogo, 'buscar'>;
 
-  constructor(repo: RepositorioObras, agente: Agente, leerPdf: LeerPdf) {
+  constructor(repo: RepositorioObras, agente: Agente, leerPdf: LeerPdf, catalogo: Pick<Catalogo, 'buscar'>) {
     this.#repo = repo;
     this.#agente = agente;
     this.#leerPdf = leerPdf;
+    this.#catalogo = catalogo;
   }
 
   async listar(quien: Usuario): Promise<ResumenObra[]> {
-    return (await this.#repo.listar(quien.empresa.id)).map(({ ficha, ...o }) => {
+    return (await this.#repo.listar(quien.empresa.id)).map(({ ficha, lista, ...o }) => {
       const { listaPara, pendientes } = evaluar(ficha);
-      return { ...o, partidas: ficha.partidas.length, listaPara, pendientes: pendientes.length };
+      return { ...o, partidas: ficha.partidas.length, materiales: lista.length, listaPara, pendientes: pendientes.length };
     });
   }
 
@@ -104,6 +115,7 @@ export class Obras {
       turnos: [],
       propuestas: [],
       cubicaciones: {},
+      lista: [],
     };
     await this.#repo.crear(obra);
     if (archivo) void this.#leer(obra);
@@ -143,21 +155,53 @@ export class Obras {
       paginas: obra.paginas,
       ficha: obra.ficha,
       avance: evaluar(obra.ficha),
+      lista: obra.lista,
       turnos: [...obra.turnos, pregunta],
     });
     const propuesta: Propuesta | null = r.propuesta
       ? { id: randomUUID(), ...r.propuesta, estado: 'pendiente', comentario: null }
       : null;
+    const recomendados = await this.#recomendados(r);
     return vista(
       await this.#cambiar(quien, id, (o) => ({
         ...o,
         turnos: [
           ...o.turnos,
           pregunta,
-          { rol: 'agente', texto: JSON.stringify(r), propuestaId: propuesta?.id ?? null },
+          { rol: 'agente', texto: JSON.stringify(r), propuestaId: propuesta?.id ?? null, recomendados },
         ],
         propuestas: propuesta ? [...o.propuestas, propuesta] : o.propuestas,
       })),
+    );
+  }
+
+  /** La IA dice qué buscar; los productos y sus precios salen del catálogo. */
+  #recomendados({ materiales }: RespuestaIA): Promise<Recomendado[]> {
+    return Promise.all(
+      materiales.map(async ({ busqueda, ...m }) => ({
+        ...m,
+        opciones: (await this.#catalogo.buscar({ q: busqueda, pagina: 1 })).productos.slice(0, OPCIONES),
+      })),
+    );
+  }
+
+  /** Agrega el material o cambia el que tiene la misma clave. */
+  guardarEnLista(quien: Usuario, id: string, linea: LineaLista): Promise<VistaObra> {
+    return this.#cambiarLista(quien, id, (lista) => {
+      if (lista.some((l) => l.clave === linea.clave)) return lista.map((l) => (l.clave === linea.clave ? linea : l));
+      if (lista.length >= MAX_MATERIALES) throw new ErrorNegocio('invalido', `Máximo ${MAX_MATERIALES} materiales.`);
+      return [...lista, linea];
+    });
+  }
+
+  quitarDeLista(quien: Usuario, id: string, clave: string): Promise<VistaObra> {
+    return this.#cambiarLista(quien, id, (lista) => lista.filter((l) => l.clave !== clave));
+  }
+
+  /** La lista no depende del documento: se puede cambiar mientras la IA lo lee. */
+  async #cambiarLista(quien: Usuario, id: string, cambio: (l: LineaLista[]) => LineaLista[]): Promise<VistaObra> {
+    return vista(
+      existente(await this.#repo.actualizar(quien.empresa.id, id, (o) => ({ ...o, lista: cambio(o.lista) }))),
     );
   }
 
@@ -304,10 +348,16 @@ const cubicacionDe = (o: Obra, codigo: string): CubicacionGuardada | undefined =
   Object.hasOwn(o.cubicaciones, codigo) ? o.cubicaciones[codigo] : undefined;
 
 function aMensaje(t: TurnoGuardado): Mensaje {
-  if (t.rol === 'persona') return { rol: t.aviso ? 'aviso' : 'persona', texto: t.texto, citas: [], propuestaId: null };
+  if (t.rol === 'persona') return { rol: t.aviso ? 'aviso' : 'persona', texto: t.texto, citas: [], propuestaId: null, recomendados: [] };
   // El turno del agente se guarda como lo respondió, para que la IA vea su propio formato.
   const r = JSON.parse(t.texto) as RespuestaIA;
-  return { rol: 'agente', texto: r.mensaje, citas: r.citas, propuestaId: t.propuestaId ?? null };
+  return {
+    rol: 'agente',
+    texto: r.mensaje,
+    citas: r.citas,
+    propuestaId: t.propuestaId ?? null,
+    recomendados: t.recomendados ?? [],
+  };
 }
 
 const vista = (o: Obra): VistaObra => {
@@ -325,5 +375,6 @@ const vista = (o: Obra): VistaObra => {
     propuestas: o.propuestas,
     mensajes: o.turnos.map(aMensaje),
     descartes: o.descartes,
+    lista: o.lista,
   };
 };

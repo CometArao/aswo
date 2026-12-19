@@ -1,9 +1,9 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { ExternalLink, Package } from 'lucide-react';
+import { Check, ExternalLink, Package, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { TIENDAS, type Producto } from '@aswo/contracts';
 import { api } from '../../lib/api';
-import { pesos, useDemora } from '../../ui/formato';
+import { numero, pesos, useDemora } from '../../ui/formato';
 import { Aviso, Boton, CAJA, Campo, Cargando } from '../../ui/piezas';
 
 export const NOMBRE_TIENDA: Record<(typeof TIENDAS)[number], string> = {
@@ -17,10 +17,30 @@ export const NOMBRE_TIENDA: Record<(typeof TIENDAS)[number], string> = {
 export const mes = (fecha: string) =>
   new Date(`${fecha}T12:00:00`).toLocaleDateString('es-CL', { month: 'short', year: 'numeric' });
 
-function Foto({ url }: { url: string | null }) {
+/** Para empezar sin escribir: búsquedas de obra que el catálogo responde bien. */
+const FRECUENTES = [
+  'Cemento',
+  'Fierro',
+  'Pino',
+  'OSB',
+  'Yeso cartón',
+  'Aislante',
+  'Techo',
+  'Cerámica',
+  'Pintura',
+  'PVC',
+  'Cable',
+  'Tornillos',
+];
+
+function Foto({ url, grande = false }: { url: string | null; grande?: boolean }) {
   const [falla, setFalla] = useState(false);
   return (
-    <span className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-borde bg-white text-tenue">
+    <span
+      className={`flex shrink-0 items-center justify-center overflow-hidden bg-white text-tenue ${
+        grande ? 'h-28 w-full' : 'h-14 w-14 rounded-lg border border-borde'
+      }`}
+    >
       {url && !falla ? (
         <img
           src={url}
@@ -31,9 +51,46 @@ function Foto({ url }: { url: string | null }) {
           className="h-full w-full object-contain"
         />
       ) : (
-        <Package size={22} aria-hidden />
+        <Package size={grande ? 32 : 22} aria-hidden />
       )}
     </span>
+  );
+}
+
+function Precio({ p }: { p: Producto }) {
+  return p.precio ? (
+    <p>
+      <strong>{pesos(p.precio)}</strong> <span className="text-xs text-tenue">con IVA, {mes(p.precioAl)}</span>
+    </p>
+  ) : (
+    <p className="text-tenue">Sin precio</p>
+  );
+}
+
+/** Producto que se puede sumar a una lista. */
+export function TarjetaProducto({ p, cantidad, agregar }: { p: Producto; cantidad: number; agregar: () => void }) {
+  return (
+    <li
+      className={`flex min-w-0 flex-col gap-2 rounded-xl border bg-white p-3 text-sm ${cantidad ? 'border-marca' : 'border-borde'}`}
+    >
+      <Foto url={p.imagen} grande />
+      <div className="flex-1">
+        <p className="line-clamp-3 font-semibold break-words" title={p.nombre}>
+          {p.nombre}
+        </p>
+        <p className="text-xs text-tenue">{[NOMBRE_TIENDA[p.tienda], p.marca].filter(Boolean).join(' · ')}</p>
+      </div>
+      <Precio p={p} />
+      <Boton
+        estilo={cantidad ? 'marca' : 'borde'}
+        onClick={agregar}
+        className="w-full px-2"
+        aria-label={cantidad ? `Sumar otro ${p.nombre}. Tienes ${numero(cantidad)}` : `Agregar ${p.nombre}`}
+      >
+        {cantidad ? <Check size={16} aria-hidden /> : <Plus size={16} aria-hidden />}
+        {cantidad ? `${numero(cantidad)} en tu lista` : 'Agregar'}
+      </Boton>
+    </li>
   );
 }
 
@@ -42,10 +99,13 @@ export function Buscador({
   inicial = '',
   accion = 'Elegir',
   elegir,
+  enLista,
 }: {
   inicial?: string;
   accion?: string;
   elegir?: (p: Producto) => void;
+  /** Cuántos hay en la lista. Con esto los productos se muestran en tarjetas. */
+  enLista?: (p: Producto) => number;
 }) {
   const [texto, setTexto] = useState(inicial);
   const [tienda, setTienda] = useState('');
@@ -84,6 +144,24 @@ export function Buscador({
           </select>
         </label>
       </div>
+      {enLista ? (
+        <ul className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0" aria-label="Búsquedas frecuentes">
+          {FRECUENTES.map((f) => (
+            <li key={f}>
+              <button
+                type="button"
+                aria-pressed={texto === f}
+                onClick={() => setTexto(f)}
+                className={`min-h-11 rounded-full border px-4 text-sm font-semibold whitespace-nowrap ${
+                  texto === f ? 'border-marca bg-marca text-white' : 'border-borde bg-white hover:bg-suave'
+                }`}
+              >
+                {f}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
       <Aviso error={error} />
       {isFetching && !data ? <Cargando texto="Buscando…" /> : null}
       {listo && data && !productos.length ? (
@@ -92,7 +170,14 @@ export function Buscador({
       {productos.length && data?.pages[0]?.parecidos ? (
         <p className="text-sm text-tenue">Nada coincide con todas las palabras. Estos son parecidos.</p>
       ) : null}
-      {productos.length ? (
+      {productos.length && enLista ? (
+        <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          {productos.map((p) => (
+            <TarjetaProducto key={p.id} p={p} cantidad={enLista(p)} agregar={() => elegir?.(p)} />
+          ))}
+        </ul>
+      ) : null}
+      {productos.length && !enLista ? (
         <ul className="divide-y divide-borde rounded-xl border border-borde bg-white">
           {productos.map((p) => (
             <li key={p.id} className="flex items-center gap-3 p-3 text-sm">
@@ -100,14 +185,7 @@ export function Buscador({
               <div className="min-w-0 flex-1">
                 <p className="font-semibold break-words">{p.nombre}</p>
                 <p className="text-xs text-tenue">{[NOMBRE_TIENDA[p.tienda], p.marca].filter(Boolean).join(' · ')}</p>
-                {p.precio ? (
-                  <p>
-                    <strong>{pesos(p.precio)}</strong>{' '}
-                    <span className="text-xs text-tenue">con IVA, {mes(p.precioAl)}</span>
-                  </p>
-                ) : (
-                  <p className="text-tenue">Sin precio</p>
-                )}
+                <Precio p={p} />
               </div>
               {elegir ? (
                 <Boton estilo="borde" onClick={() => elegir(p)} aria-label={`${accion} ${p.nombre}`}>

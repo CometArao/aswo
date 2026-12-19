@@ -52,6 +52,12 @@ test('entiende medidas pegadas y ofrece parecidos si nada coincide completo', as
   await catalogo.cargar([producto('1', 'Plancha OSB 11,1 mm', 15000)]);
 });
 
+test('primero el material y después sus accesorios', async () => {
+  await catalogo.cargar([producto('1', 'Serrucho para yeso cartón', 900), producto('2', 'Yeso cartón 10 mm', 6490)]);
+  assert.deepEqual(await nombres('yeso cartón'), ['Yeso cartón 10 mm', 'Serrucho para yeso cartón']);
+  await catalogo.cargar([producto('1', 'Plancha OSB 11,1 mm', 15000)]);
+});
+
 test('una carga nueva actualiza, quita lo que ya no está y conserva los id', async () => {
   const antes = (await catalogo.buscar({ q: 'osb', tienda: 'easy', pagina: 1 })).productos[0]!;
   await catalogo.cargar([producto('1', 'Plancha OSB 11,1 mm', 16000)]);

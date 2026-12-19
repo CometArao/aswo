@@ -7,11 +7,15 @@ import {
   type Decision,
   type Mensaje,
   type Propuesta,
+  type Recomendado,
   type VistaObra,
 } from '@aswo/contracts';
 import { api } from '../../lib/api';
+import { numero } from '../../ui/formato';
 import { Aviso, Boton, CAJA } from '../../ui/piezas';
-import { useCambiarObra } from './usar-obra';
+import { TarjetaProducto } from '../catalogo/buscador';
+import { deProducto } from '../cotizaciones/lista';
+import { useCambiarObra, useLista } from './usar-obra';
 
 const CAMPOS: Record<string, Campo> = { ...CAMPOS_OBRA, ...CAMPOS_PARTIDA };
 const RESULTADO = { aceptada: 'Aceptada', rechazada: 'Rechazada', con_cambios: 'Pediste cambios' };
@@ -89,6 +93,40 @@ function TarjetaPropuesta({ obra, p }: { obra: string; p: Propuesta }) {
   );
 }
 
+/** El agente sugiere; los productos y precios son del catálogo y la persona elige. */
+function Recomendados({ obra, recomendados }: { obra: VistaObra; recomendados: Recomendado[] }) {
+  const { agregar, error } = useLista(obra.id);
+  const enLista = (id: number) => obra.lista.find((l) => l.clave === `p${id}`)?.cantidad ?? 0;
+  return (
+    <div className="mt-2 space-y-3">
+      {recomendados.map((r, i) => (
+        <section key={i} className="rounded-xl border border-borde p-3 text-sm">
+          <h3 className="font-bold break-words">
+            {r.nombre}
+            {r.cantidad ? <span className="font-normal text-tenue"> · {numero(r.cantidad)}</span> : null}
+          </h3>
+          <p className="break-words text-tenue">{r.motivo}</p>
+          {r.opciones.length ? (
+            <ul className="mt-2 grid grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] gap-2">
+              {r.opciones.map((p) => (
+                <TarjetaProducto
+                  key={p.id}
+                  p={p}
+                  cantidad={enLista(p.id)}
+                  agregar={() => agregar(deProducto(p, enLista(p.id) ? 1 : (r.cantidad ?? 1)))}
+                />
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-2 text-acento-texto">No está en el catálogo. Puedes agregarlo a mano.</p>
+          )}
+        </section>
+      ))}
+      <Aviso error={error} />
+    </div>
+  );
+}
+
 function Burbuja({ m, obra }: { m: Mensaje; obra: VistaObra }) {
   if (m.rol === 'aviso') return <li className="text-center text-xs text-tenue">{m.texto}</li>;
   if (m.rol === 'persona') {
@@ -100,7 +138,7 @@ function Burbuja({ m, obra }: { m: Mensaje; obra: VistaObra }) {
   }
   const propuesta = obra.propuestas.find((p) => p.id === m.propuestaId);
   return (
-    <li className="mr-6">
+    <li className={m.recomendados.length ? '' : 'mr-6'}>
       <div className="w-fit rounded-2xl rounded-bl-sm bg-fondo px-3.5 py-2.5 text-sm break-words whitespace-pre-line">
         {m.texto}
         {m.citas.map((c, i) => (
@@ -110,21 +148,32 @@ function Burbuja({ m, obra }: { m: Mensaje; obra: VistaObra }) {
         ))}
       </div>
       {propuesta ? <TarjetaPropuesta obra={obra.id} p={propuesta} /> : null}
+      {m.recomendados.length ? <Recomendados obra={obra} recomendados={m.recomendados} /> : null}
     </li>
   );
 }
 
-export function PanelAgente({ obra }: { obra: VistaObra }) {
+export function PanelAgente({ obra, visible = true }: { obra: VistaObra; visible?: boolean }) {
   const [texto, setTexto] = useState('');
   const fin = useRef<HTMLLIElement>(null);
+  const recomienda = Boolean(obra.mensajes.at(-1)?.recomendados.length);
   const conversar = useCambiarObra(obra.id, (mensaje: string) => api.conversar(obra.id, mensaje));
 
   useEffect(() => {
     // Solo se mueve la conversación, no la página completa.
     const lista = fin.current?.parentElement;
-    lista?.scrollTo({ top: lista.scrollHeight });
-  }, [obra.mensajes.length, conversar.isPending]);
+    if (!lista) return;
+    // Una recomendación es larga: se muestra desde el principio.
+    const ultimo = recomienda && !conversar.isPending ? fin.current?.previousElementSibling : null;
+    const alto = ultimo ? ultimo.getBoundingClientRect().top - lista.getBoundingClientRect().top - 16 : lista.scrollHeight;
+    lista.scrollTo({ top: ultimo ? lista.scrollTop + alto : alto });
+  }, [obra.mensajes.length, conversar.isPending, visible, recomienda]);
 
+  const conFicha = obra.paginas > 0 || obra.ficha.partidas.length > 0;
+  const ideas = [
+    conFicha ? '¿Qué dato falta primero?' : `¿Qué materiales necesito para «${obra.nombre}»?`,
+    ...(obra.lista.length ? ['¿Qué le falta a mi lista?'] : []),
+  ];
   const enviar = (mensaje: string) => {
     if (!mensaje.trim() || conversar.isPending) return;
     setTexto('');
@@ -141,10 +190,16 @@ export function PanelAgente({ obra }: { obra: VistaObra }) {
       <ul className="flex flex-1 flex-col gap-3 overflow-y-auto p-4" aria-live="polite">
         {obra.mensajes.length === 0 && !conversar.isPending ? (
           <li className="m-auto max-w-xs space-y-3 text-center text-sm text-tenue">
-            <p>Te ayudo a completar la ficha. Propongo con respaldo y tú decides.</p>
-            <Boton estilo="borde" onClick={() => enviar('¿Qué dato falta primero?')}>
-              ¿Qué dato falta primero?
-            </Boton>
+            <p>
+              {conFicha
+                ? 'Te ayudo a completar la ficha y a elegir materiales. Propongo con respaldo y tú decides.'
+                : 'Cuéntame qué vas a construir y te recomiendo materiales del catálogo. Tú eliges cuáles y cuántos.'}
+            </p>
+            {ideas.map((i) => (
+              <Boton key={i} estilo="borde" className="py-2" onClick={() => enviar(i)}>
+                {i}
+              </Boton>
+            ))}
           </li>
         ) : null}
         {obra.mensajes.map((m, i) => (
@@ -152,7 +207,7 @@ export function PanelAgente({ obra }: { obra: VistaObra }) {
         ))}
         {conversar.isPending ? (
           <>
-            <Burbuja m={{ rol: 'persona', texto: conversar.variables, citas: [], propuestaId: null }} obra={obra} />
+            <Burbuja m={{ rol: 'persona', texto: conversar.variables, citas: [], propuestaId: null, recomendados: [] }} obra={obra} />
             <li className="flex items-center gap-2 text-sm text-tenue">
               <LoaderCircle size={16} className="animate-spin" aria-hidden /> Revisando…
             </li>
@@ -181,7 +236,7 @@ export function PanelAgente({ obra }: { obra: VistaObra }) {
             rows={1}
             maxLength={2000}
             aria-label="Mensaje para el agente"
-            placeholder="Escribe tu pregunta o un dato"
+            placeholder={conFicha ? 'Escribe tu pregunta o un dato' : 'Voy a ampliar una pieza de madera'}
             className={`${CAJA} field-sizing-content max-h-32 min-h-11 resize-none py-2.5`}
           />
           <Boton type="submit" disabled={!texto.trim() || conversar.isPending} aria-label="Enviar" className="w-11 px-0">

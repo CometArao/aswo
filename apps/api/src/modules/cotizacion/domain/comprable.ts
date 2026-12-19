@@ -1,8 +1,13 @@
 import type { Cotizacion, VistaObra } from '@aswo/contracts';
 import { cotizables } from './cotizables.ts';
 
-/** Se compra solo si la obra tiene todos sus datos y sigue pidiendo lo mismo que se cotizó. */
-export function impedimentoCompra({ items }: Pick<Cotizacion, 'items'>, obra: VistaObra): string | null {
+/**
+ * Lo que sale de la especificación se compra solo si la obra tiene todos sus datos y sigue
+ * pidiendo lo mismo. Lo que eligió una persona no depende de la ficha.
+ */
+export function impedimentoCompra(c: Pick<Cotizacion, 'items'>, obra: VistaObra): string | null {
+  const items = c.items.filter((i) => i.partida !== null);
+  if (!items.length) return null;
   const codigos = [...new Set(items.flatMap((i) => i.partida ?? []))];
   const faltan = obra.avance.pendientes.filter((p) => p.partida === null || codigos.includes(p.partida));
   if (faltan.length) return faltan.map((f) => f.mensaje).join(' ');

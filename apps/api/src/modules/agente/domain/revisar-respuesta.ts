@@ -1,10 +1,12 @@
-import type { Ficha, RespuestaIA } from '@aswo/contracts';
+import type { Ficha, LineaLista, RespuestaIA } from '@aswo/contracts';
 import { citaExiste, numerosDe } from '../../especificacion/domain/citas.ts';
 import { datoDe } from '../../especificacion/domain/ficha.ts';
 
 export interface Contexto {
   paginas: string[];
   ficha: Ficha;
+  /** Materiales que la persona ya eligió. */
+  lista: LineaLista[];
   /** Lo que la persona ha escrito en la conversación. */
   mensajesPersona: string[];
 }
@@ -26,7 +28,12 @@ export function revisarRespuesta(r: RespuestaIA, ctx: Contexto): string[] {
     }
   }
 
-  const textos = [r.mensaje, r.propuesta?.motivo ?? '', r.propuesta?.efecto ?? ''];
+  const textos = [
+    r.mensaje,
+    r.propuesta?.motivo ?? '',
+    r.propuesta?.efecto ?? '',
+    ...r.materiales.flatMap((m) => [m.nombre, m.busqueda, m.motivo]),
+  ];
   if (textos.some((t) => ACCION_FALSA.test(t))) {
     errores.push('No puedes decir que aprobaste, compraste, pagaste, enviaste o confirmaste algo.');
   }
@@ -35,9 +42,11 @@ export function revisarRespuesta(r: RespuestaIA, ctx: Contexto): string[] {
   const valores = grupos.flatMap((g) => Object.values(g)).flatMap((d) => ('valor' in d ? [d.valor] : []));
   const conocidos = new Set([
     ...valores.filter((v) => typeof v === 'number'),
+    ...ctx.lista.map((l) => l.cantidad),
     ...[
       ...valores.filter((v) => typeof v === 'string'),
       ...ctx.ficha.partidas.map((p) => `${p.codigo} ${p.nombre}`),
+      ...ctx.lista.map((l) => l.nombre),
       ...ctx.mensajesPersona,
       ...ctx.paginas,
     ].flatMap(numerosDe),
@@ -45,6 +54,7 @@ export function revisarRespuesta(r: RespuestaIA, ctx: Contexto): string[] {
   const valor = r.propuesta?.valor;
   const usados = [
     ...textos.map((t) => t.replace(PAGINAS, '')).flatMap(numerosDe),
+    ...r.materiales.flatMap((m) => m.cantidad ?? []),
     ...(typeof valor === 'number' ? [valor] : numerosDe(valor ?? '')),
   ];
   const inventados = [...new Set(usados.filter((n) => !conocidos.has(n)))];
@@ -52,6 +62,9 @@ export function revisarRespuesta(r: RespuestaIA, ctx: Contexto): string[] {
 
   if ((r.tipo === 'propuesta') !== (r.propuesta !== null)) {
     errores.push('"propuesta" debe venir solo cuando el tipo es "propuesta".');
+  }
+  if ((r.tipo === 'materiales') !== r.materiales.length > 0) {
+    errores.push('"materiales" debe traer elementos solo cuando el tipo es "materiales".');
   }
   if (r.propuesta) {
     const actual = datoDe(ctx.ficha, r.propuesta.partida, r.propuesta.campo);

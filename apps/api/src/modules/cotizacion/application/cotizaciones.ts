@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   COMUNAS,
+  MAX_MATERIALES,
   numeroOrden,
   type ArmarEnvio,
   type Comparacion,
@@ -26,8 +27,6 @@ import { impedimentoCompra } from '../domain/comprable.ts';
 import { cotizables } from '../domain/cotizables.ts';
 import type { Punto } from '../domain/distancia.ts';
 import { recomendar } from '../domain/recomendar.ts';
-
-const MAX_ITEMS = 300;
 
 export type Solicitud = Omit<Envio, 'id' | 'nuevos'> & Pick<Cotizacion, 'items'> & { obra: string };
 
@@ -149,7 +148,14 @@ export class Cotizaciones {
   async pedir(quien: Usuario, obraId: string, p: PedirCotizacion): Promise<Cotizacion> {
     const obra = await this.#obras.ver(quien, obraId);
     const partidas = cotizables(obra);
-    const items = p.partidas.flatMap(({ partida, huella }) => {
+    const elegidos = p.materiales.map(({ clave, cantidad }): ItemCotizado => {
+      const l = obra.lista.find((x) => x.clave === clave);
+      if (l?.cantidad !== cantidad) {
+        throw new ErrorNegocio('ocupado', 'La lista de materiales cambió. Revísala antes de enviar.');
+      }
+      return { partida: null, nombre: l.nombre, unidad: l.unidad, cantidad, nota: l.nota };
+    });
+    const aprobados = p.partidas.flatMap(({ partida, huella }) => {
       const actual = partidas.find((x) => x.partida === partida);
       if (!actual) throw new ErrorNegocio('no_existe', `No existe la partida ${partida}.`);
       if (actual.impedimento) throw new ErrorNegocio('invalido', `${partida}: ${actual.impedimento}`);
@@ -158,7 +164,10 @@ export class Cotizaciones {
       }
       return actual.items;
     });
-    if (items.length > MAX_ITEMS) throw new ErrorNegocio('invalido', `Máximo ${MAX_ITEMS} materiales por solicitud.`);
+    const items = [...elegidos, ...aprobados];
+    if (items.length > MAX_MATERIALES) {
+      throw new ErrorNegocio('invalido', `Máximo ${MAX_MATERIALES} materiales por solicitud.`);
+    }
     return this.#enviar(quien, { id: obraId, nombre: obra.nombre }, items, p);
   }
 

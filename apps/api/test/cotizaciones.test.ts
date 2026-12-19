@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, test } from 'node:test';
-import type { PedirCotizacion, Usuario } from '@aswo/contracts';
+import { PedirCotizacion, type Usuario } from '@aswo/contracts';
 import { Agente } from '../src/modules/agente/application/agente.ts';
 import { Cotizaciones } from '../src/modules/cotizacion/application/cotizaciones.ts';
 import { AswoPartner } from '../src/modules/cotizacion/infrastructure/aswo-partner.ts';
@@ -121,7 +121,9 @@ after(async () => {
   await db.cerrar();
 });
 
-const obras = new Obras(new ObrasSql(db), new Agente({ completar: () => Promise.reject(new Error()) }), async () => []);
+const obras = new Obras(new ObrasSql(db), new Agente({ completar: () => Promise.reject(new Error()) }), async () => [], {
+  buscar: () => Promise.reject(new Error()),
+});
 const url = `http://127.0.0.1:${(aswo.address() as AddressInfo).port}`;
 const directorio = new FerreteriasSql(db);
 const con = (clave?: string) => new Cotizaciones(new CotizacionesSql(db), new AswoPartner({ clave, url }), obras, directorio, ordenPdf);
@@ -174,6 +176,7 @@ const partida = async () => (await cotizaciones.listar(ana, obra)).partidas[0]!;
 const pedido = async (cambios: Partial<PedirCotizacion> = {}): Promise<PedirCotizacion> => ({
   id: randomUUID(),
   partidas: [{ partida: 'C1', huella: (await partida()).huella }],
+  materiales: [],
   proveedores: [PRACTICA],
   nuevos: [],
   direccion: null,
@@ -348,4 +351,32 @@ test('la orden llega a ASWO una vez, se puede reenviar si hubo dudas y se anula 
   const total = ordenes.length;
   await cotizaciones.reenviarOrden(ana, id);
   assert.equal(ordenes.length, total);
+});
+
+test('una obra sin partidas cotiza y compra su lista, sin pedir la ficha', async () => {
+  alCrear = 201;
+  alOrdenar = 200;
+  const { id } = await obras.crear(ana, 'Ampliación');
+  const linea = { clave: 'p1', nombre: 'OSB', unidad: 'plancha', cantidad: 4, nota: 'Easy', referencia: 9990 };
+  await obras.guardarEnLista(ana, id, linea);
+  const p = async (cantidad: number) => pedido({ partidas: [], materiales: [{ clave: 'p1', cantidad }] });
+  await assert.rejects(cotizaciones.pedir(ana, id, await p(3)), /lista de materiales cambió/);
+  const c = await cotizaciones.pedir(ana, id, await p(4));
+  assert.equal(c.estado, 'enviada');
+  const [enviado] = recibidas.at(-1)!.items as Array<Record<string, unknown>>;
+  assert.deepEqual([enviado!.name, enviado!.unit, enviado!.quantity], ['OSB', 'plancha', 4]);
+  // Cambiar la lista después no bloquea lo que ya se cotizó.
+  await obras.guardarEnLista(ana, id, { ...linea, cantidad: 9 });
+  assert.equal((await cotizaciones.listar(ana, id)).cotizaciones[0]!.impedimento, null);
+  assert.ok((await cotizaciones.comprar(ana, c.id, { oferta: 'of1', total: 4760 })).enviada);
+});
+
+test('una solicitud puede llevar partidas y materiales de la lista, pero no ir vacía', async () => {
+  const linea = { clave: 'p2', nombre: 'Clavos', unidad: 'caja', cantidad: 2, nota: '', referencia: null };
+  await obras.guardarEnLista(ana, obra, linea);
+  const mixto = await pedido({ materiales: [{ clave: 'p2', cantidad: 2 }] });
+  const c = await cotizaciones.pedir(ana, obra, mixto);
+  assert.deepEqual(c.items.map((i) => [i.partida, i.nombre]), [[null, 'Clavos'], ['C1', 'OSB']]);
+  assert.equal((await cotizaciones.listar(ana, obra)).cotizaciones[0]!.impedimento, null);
+  assert.ok(!PedirCotizacion.safeParse({ ...mixto, partidas: [], materiales: [] }).success);
 });

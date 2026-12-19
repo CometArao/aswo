@@ -8,6 +8,11 @@ Repositorio del equipo **ASWO** en el Hack 2026 CChC (18 al 20 de diciembre de 2
 
 Un agente de abastecimiento para contratistas. Lee la especificación técnica de una obra, detecta qué falta y ayuda a completarla hasta tener una compra lista para aprobar. **La IA propone, el código calcula y la persona aprueba.**
 
+Una obra puede partir de dos formas, y se pueden combinar:
+
+- **Eligiendo los materiales:** del catálogo, a mano o con recomendaciones del agente según lo que se quiere construir. No pide ficha ni partidas.
+- **Con una especificación técnica:** el agente la lee, prepara la ficha y sigue hasta la cubicación.
+
 ## Cómo partir
 
 Requiere Node 22.14 o superior y pnpm 11.
@@ -69,14 +74,14 @@ El catálogo y las ferreterías se cargan una vez, desde un computador con el mi
 
 Pon la clave de la API de integraciones en `apps/api/.env` como `ASWO_API_KEY`. La usa solo el servidor. Con una clave de prueba, las solicitudes llegan únicamente a ferreterías de práctica.
 
-Se puede cotizar una obra o una lista de materiales elegidos del catálogo. En los dos casos el agente arma el envío con reglas fijas, sin gastar IA:
+Se puede cotizar una obra o una lista suelta de materiales. En los dos casos el agente arma el envío con reglas fijas, sin gastar IA:
 
 - **Registrados en ASWO:** los que despachan a la comuna o no informan su zona.
 - **Nuevos:** ferreterías a menos de 50 km, tomadas de OpenStreetMap y del correo que publican en su sitio. Al aprobar el envío se registran en ASWO y reciben la solicitud por correo. La clave necesita los permisos `suppliers:write` y `requests:send_real`.
 
 Con las respuestas recomienda una oferta: primero que no falte nada, después que llegue a tiempo y después el precio.
 
-De una obra solo se envían cantidades aprobadas. Nada sale sin que una persona lo apruebe, y un reintento no manda la solicitud dos veces. La compra también la aprueba una persona y guarda una copia de la oferta. ASWO le envía la orden de compra en PDF al proveedor, que la acepta o rechaza en su enlace; mientras no suba la factura se puede anular. La clave necesita el permiso `orders:write`.
+De la especificación solo se envían cantidades aprobadas; de la lista, las que eligió la persona. Nada sale sin que una persona lo apruebe, y un reintento no manda la solicitud dos veces. La compra también la aprueba una persona y guarda una copia de la oferta. ASWO le envía la orden de compra en PDF al proveedor, que la acepta o rechaza en su enlace; mientras no suba la factura se puede anular. La clave necesita el permiso `orders:write`.
 
 Todas las empresas registradas aquí cotizan con la misma cuenta de ASWO.
 
@@ -89,7 +94,8 @@ Cada empresa ve solo sus obras. Quien la registra es el dueño e invita al resto
 Las reglas están escritas en `agente/domain/reglas.ts`, y además el código revisa cada respuesta antes de mostrarla:
 
 - Cada cita debe existir en la página indicada del PDF.
-- Los números deben venir del documento, de la ficha o de la persona.
+- Los números deben venir del documento, de la ficha, de la lista de materiales o de la persona.
+- Cuando recomienda materiales solo dice qué buscar. Los productos y precios salen del catálogo, y la persona elige cuáles agregar.
 - No puede afirmar que aprobó, compró, pagó o envió algo.
 - No puede cambiar un material especificado: eso corresponde a arquitectura o ingeniería.
 - Si una respuesta falla, se le pide corregir una vez. Si insiste, se avisa y no se muestra.
