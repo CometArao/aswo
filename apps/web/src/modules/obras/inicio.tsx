@@ -1,15 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BellRing, ChevronRight } from 'lucide-react';
-import { useState } from 'react';
+import { BellRing, ChevronRight, CloudUpload } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import type { Carga, ResumenObra } from '@aswo/contracts';
-import { api } from '../../lib/api';
+import type { Carga, ResumenObra, VistaObra } from '@aswo/contracts';
+import { api, edicion, ErrorApi } from '../../lib/api';
+import { cola, dejarPendiente, usePendientes, usePendientesDe } from '../../lib/pendientes';
+import { hayInternet, useInternet } from '../../lib/red';
 import { leerPlanilla } from '../../lib/planilla';
 import { dia } from '../../ui/formato';
 import { Aviso, Esqueleto } from '../../ui/piezas';
 import { useDirectas } from '../cotizaciones/directa';
 import { useUsuario } from '../cuentas/sesion';
 import { listaPegada } from './carga';
+import { claveCotizaciones } from './flujo';
+import { PdfEnEspera } from './lectura-local';
 import { planosFallidos } from './planos';
 import { DesdeEspecificacion, DesdeMateriales, ElegirCamino, esCamino, type Camino } from './caminos';
 import { porEnviar } from './chat';
@@ -48,6 +52,53 @@ const nombreDe = ({ nombre }: Entrada) => {
   return limpio.length >= 3 ? limpio : `Pedido del ${new Date().toLocaleDateString('es-CL')}`;
 };
 
+/** Deja la compra en este equipo: se crea sola cuando vuelve internet. */
+const esperarInternet = (e: Entrada, intentos: number, creado: string) =>
+  dejarPendiente(
+    {
+      tipo: 'compra',
+      obra: null,
+      nombre: nombreDe(e),
+      pdf: e.pdf ?? null,
+      planos: e.planos ?? [],
+      mensaje: e.mensaje ?? null,
+      lista: e.lista ?? null,
+      comuna: e.comuna ?? null,
+    },
+    { intentos, creado },
+  );
+
+/** Las compras empezadas sin internet, con lo que ya se puede ver de ellas. */
+function PorCrear() {
+  const compras = usePendientesDe('compra', null);
+  const { ahora } = usePendientes();
+  return compras.map((c) => {
+    const quitar = () => {
+      if (window.confirm(`¿Quitar «${c.nombre}»? Todavía no se ha enviado.`)) void cola.quitar(c.id);
+    };
+    return (
+      <article key={c.id} className="space-y-3 rounded-xl border border-acento bg-acento-fondo p-4 text-sm">
+        <div className="flex items-start gap-3">
+          <CloudUpload size={20} className="mt-0.5 shrink-0 text-acento-texto" aria-hidden />
+          <div className="min-w-0 flex-1">
+            <p className="truncate font-semibold">{c.nombre}</p>
+            <p className="text-texto">{ahora === c.id ? 'Creando la compra…' : 'Se crea cuando vuelva internet.'}</p>
+            {c.mensaje ? <p className="mt-1 line-clamp-3 break-words text-tenue">{c.mensaje}</p> : null}
+            {c.lista ? <p className="mt-1 text-tenue">Lista con {c.lista.materiales.length} materiales.</p> : null}
+            {c.planos.length ? <p className="mt-1 text-tenue">Planos: {c.planos.map((p) => p.name).join(', ')}.</p> : null}
+          </div>
+          {ahora === c.id ? null : (
+            <button type="button" onClick={quitar} className="min-h-11 shrink-0 font-semibold underline underline-offset-2">
+              Quitar
+            </button>
+          )}
+        </div>
+        {c.pdf ? <PdfEnEspera id={c.id} archivo={c.pdf} /> : null}
+      </article>
+    );
+  });
+}
+
 /** Primero se elige desde dónde partir: cada camino pide y recomienda datos distintos. */
 export function PaginaInicio() {
   const ir = useNavigate();
@@ -63,9 +114,31 @@ export function PaginaInicio() {
     refetchInterval: (q) => (q.state.data?.some((o) => o.estado === 'leyendo') ? 4000 : 30_000),
   });
   const { data: directas } = useDirectas();
+  const internet = useInternet();
+  // Las últimas compras quedan en este equipo aunque no se abran: en la obra puede no haber señal.
+  const ultimas = obras.data?.slice(0, 5).map((o) => o.id).join();
+  useEffect(() => {
+    if (!internet || !ultimas) return;
+    for (const id of ultimas.split(',')) {
+      void cache.prefetchQuery({ queryKey: ['obra', id], queryFn: () => api.obra(id), staleTime: 60_000 });
+      void cache.prefetchQuery({ queryKey: claveCotizaciones(id), queryFn: () => api.cotizaciones(id), staleTime: 60_000 });
+    }
+  }, [internet, ultimas, cache]);
   const empezar = useMutation({
     mutationFn: async (e: Entrada) => {
-      let obra = await api.crearObra(nombreDe(e), e.pdf ?? null);
+      const creado = new Date().toISOString();
+      if (!hayInternet()) {
+        await esperarInternet(e, 0, creado);
+        return null;
+      }
+      let obra: VistaObra;
+      try {
+        obra = await api.crearObra(nombreDe(e), e.pdf ?? null);
+      } catch (error) {
+        if (!(error instanceof ErrorApi && error.estado === 0)) throw error;
+        await esperarInternet(e, 1, creado);
+        return null;
+      }
       // La obra ya existe: si los planos no se pueden medir, se avisa en la obra y se pueden subir de nuevo.
       if (e.planos?.length) {
         const creada = obra;
@@ -75,9 +148,10 @@ export function PaginaInicio() {
         });
       }
       // Si la comuna no se guarda, se pide más adelante en el pedido.
-      return e.comuna ? api.guardarPedido(obra.id, { comuna: e.comuna }).catch(() => obra) : obra;
+      return e.comuna ? api.editar(edicion.pedido(obra.id, { comuna: e.comuna })).catch(() => obra) : obra;
     },
     onSuccess: (obra, { mensaje, lista }) => {
+      if (!obra) return setConsulta({});
       if (mensaje) porEnviar.set(obra.id, mensaje);
       if (lista) porRevisar.set(obra.id, lista);
       cache.setQueryData(['obra', obra.id], obra);
@@ -143,7 +217,8 @@ export function PaginaInicio() {
         {/* Con un camino elegido, la pantalla es solo para completarlo. */}
         <section aria-label="Tus compras" className={camino ? 'hidden' : 'space-y-4'}>
           <h2 className="text-lg font-bold">Tus compras</h2>
-          <Aviso error={obras.error} />
+          <PorCrear />
+          <Aviso error={obras.data ? null : obras.error} />
           {obras.isPending ? <Esqueleto filas={3} /> : null}
           {obras.data?.length === 0 ? (
             <p className="rounded-xl border border-dashed border-borde bg-white p-8 text-center text-sm text-tenue sm:p-10">

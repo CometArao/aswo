@@ -5,6 +5,9 @@ import { createRoot } from 'react-dom/client';
 import { createBrowserRouter, Navigate } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { ErrorApi } from './lib/api';
+import { mantenerCopia } from './lib/copia';
+import { iniciarPendientes } from './lib/pendientes';
+import { hayInternet } from './lib/red';
 import { PaginaCatalogo } from './modules/catalogo/pagina';
 import { PaginaCotizaciones } from './modules/cotizaciones/directa';
 import { PaginaOrden } from './modules/cotizaciones/orden';
@@ -25,9 +28,14 @@ const cache: QueryClient = new QueryClient({
   mutationCache: new MutationCache({ onError: siVencio }),
   defaultOptions: {
     queries: {
+      // Sin internet falla al tiro y se ve lo guardado: en pausa quedaría cargando para siempre.
+      networkMode: 'always',
+      refetchOnReconnect: true,
       // Reintentar solo sirve si falló la conexión o el servidor.
-      retry: (veces, e) => veces < 2 && !(e instanceof ErrorApi && e.estado >= 400 && e.estado < 500),
+      retry: (veces, e) => hayInternet() && veces < 2 && !(e instanceof ErrorApi && e.estado >= 400 && e.estado < 500),
     },
+    // En pausa, aprobar o pagar saldrían solos al volver la señal. Lo que sí espera está en lib/pendientes.ts.
+    mutations: { networkMode: 'always' },
   },
 });
 
@@ -53,6 +61,12 @@ const rutas = createBrowserRouter([
     ],
   },
   { path: '*', element: <Navigate to="/obras" replace /> },
+]);
+
+// La copia de este equipo se lee antes de dibujar. Si el navegador no responde, se abre igual.
+await Promise.race([
+  mantenerCopia(cache).then(() => iniciarPendientes(cache)),
+  new Promise((ok) => setTimeout(ok, 2_000)),
 ]);
 
 createRoot(document.getElementById('root')!).render(

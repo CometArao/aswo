@@ -1,5 +1,5 @@
 import type { LecturaIA } from '@aswo/contracts';
-import type { PartidaChunk } from './chunker.ts';
+import type { PartidaChunk } from '@aswo/core';
 import { citar, type Linea } from './lineas.ts';
 
 type DatoPartida = LecturaIA['partidas'][number]['datos'][number];

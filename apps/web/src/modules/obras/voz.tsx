@@ -3,6 +3,7 @@ import { LoaderCircle, Mic, Square, Volume2, VolumeX } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Mensaje } from '@aswo/contracts';
 import { api } from '../../lib/api';
+import { hayInternet } from '../../lib/red';
 
 const MAX_SEGUNDOS = 60;
 const CLAVE_ESCUCHAR = 'aswo:respuestas-con-voz';
@@ -126,6 +127,7 @@ export function BotonMicrofono({
 
   const empezar = async () => {
     alFallar(null);
+    if (!hayInternet()) return alFallar('Para escucharte necesito internet. Escríbeme y te respondo cuando vuelva.');
     let flujo: MediaStream;
     try {
       flujo = await navigator.mediaDevices.getUserMedia({ audio: true });

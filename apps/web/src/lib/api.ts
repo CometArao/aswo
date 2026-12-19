@@ -32,6 +32,7 @@ import type {
   VistaCotizaciones,
   VistaObra,
 } from '@aswo/contracts';
+import { anotarConexion, hayInternet, revisarRed } from './red';
 
 export class ErrorApi extends Error {
   readonly estado: number;
@@ -43,6 +44,16 @@ export class ErrorApi extends Error {
 }
 
 async function pedir<T>(metodo: string, ruta: string, cuerpo?: object): Promise<T> {
+  const mira = metodo === 'GET';
+  // Sin internet no se intenta: así nada importante sale solo cuando vuelve la señal.
+  if (!hayInternet()) {
+    throw new ErrorApi(
+      0,
+      mira
+        ? 'Estás sin internet y esto no está guardado en este equipo.'
+        : 'Estás sin internet: no se envió nada. Hazlo cuando vuelva la señal.',
+    );
+  }
   const esFormulario = cuerpo instanceof FormData;
   let r: Response;
   try {
@@ -52,8 +63,15 @@ async function pedir<T>(metodo: string, ruta: string, cuerpo?: object): Promise<
       ...(cuerpo ? { body: esFormulario ? cuerpo : JSON.stringify(cuerpo) } : {}),
     });
   } catch {
-    throw new ErrorApi(0, 'Sin conexión. Revisa tu internet e intenta de nuevo.');
+    void revisarRed();
+    throw new ErrorApi(
+      0,
+      mira
+        ? 'Se cortó la conexión. Revisa tu internet e intenta de nuevo.'
+        : 'Se cortó la conexión mientras se enviaba. Cuando vuelva, revisa si quedó hecho antes de repetirlo.',
+    );
   }
+  anotarConexion();
   if (r.status === 204) return undefined as T;
   const datos = await r.json().catch(() => null);
   if (r.ok) return datos as T;
@@ -64,6 +82,19 @@ async function pedir<T>(metodo: string, ruta: string, cuerpo?: object): Promise<
 }
 
 const obra = (id: string, resto = '') => `/obras/${id}${resto}`;
+
+/** Cambio a una compra que se puede repetir sin duplicar nada: por eso puede esperar a que vuelva internet. */
+export interface Edicion {
+  metodo: 'PUT' | 'DELETE';
+  ruta: string;
+  cuerpo?: object;
+}
+export const edicion = {
+  guardarEnLista: (id: string, lineas: LineaLista[]): Edicion => ({ metodo: 'PUT', ruta: obra(id, '/lista'), cuerpo: { lineas } }),
+  quitarDeLista: (id: string, clave: string): Edicion => ({ metodo: 'DELETE', ruta: obra(id, `/lista/${clave}`) }),
+  pedido: (id: string, cuerpo: CambioPedido): Edicion => ({ metodo: 'PUT', ruta: obra(id, '/pedido'), cuerpo }),
+  descartar: (id: string, cuerpo: Descarte): Edicion => ({ metodo: 'PUT', ruta: obra(id, '/descartes'), cuerpo }),
+};
 
 export const api = {
   estadoVoz: () => pedir<{ disponible: boolean }>('GET', '/voz'),
@@ -121,10 +152,7 @@ export const api = {
   pasarPlanosALista: (id: string) => pedir<VistaObra>('POST', obra(id, '/planos/lista')),
   guardarDato: (id: string, d: DatoPersona) => pedir<VistaObra>('PUT', obra(id, '/datos'), d),
   sumarPartida: (id: string, d: NuevaPartida) => pedir<VistaObra>('POST', obra(id, '/partidas'), d),
-  guardarEnLista: (id: string, lineas: LineaLista[]) => pedir<VistaObra>('PUT', obra(id, '/lista'), { lineas }),
-  guardarPedido: (id: string, d: CambioPedido) => pedir<VistaObra>('PUT', obra(id, '/pedido'), d),
-  descartar: (id: string, d: Descarte) => pedir<VistaObra>('PUT', obra(id, '/descartes'), d),
-  quitarDeLista: (id: string, clave: string) => pedir<VistaObra>('DELETE', obra(id, `/lista/${clave}`)),
+  editar: ({ metodo, ruta, cuerpo }: Edicion) => pedir<VistaObra>(metodo, ruta, cuerpo),
   aprobarDiseno: (id: string, partida: string) => pedir<VistaObra>('POST', obra(id, '/disenos'), { partida }),
   guardarMateriales: (id: string, d: MaterialesPartida) => pedir<VistaObra>('PUT', obra(id, '/materiales'), d),
   aprobarCubicacion: (id: string, d: AprobarCubicacion) =>

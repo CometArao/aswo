@@ -3,6 +3,7 @@ import { ArrowLeft, Check, ChevronRight, FileText } from 'lucide-react';
 import { Fragment, useCallback, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { PANELES, ultimoEnvio, type Carga, type Panel, type VistaObra } from '@aswo/contracts';
+import { cola, usePendientesDe } from '../../lib/pendientes';
 import { Mascota } from '../../ui/mascota';
 import { Aviso, Cargando, Esqueleto, Pestanas, TARJETA } from '../../ui/piezas';
 import { TarjetaCompra } from '../cotizaciones/compra';
@@ -79,7 +80,8 @@ function Mesa({ obra }: { obra: VistaObra }) {
   // En celular se ve una a la vez; en pantalla grande, las dos.
   const [vista, setVista] = useState<'chat' | 'resultados'>('chat');
   // undefined = ventana cerrada; null = abierta sin nada leído.
-  const [carga, setCarga] = useState<Carga | null | undefined>(() => porRevisar.get(obra.id));
+  const [porCruzar] = usePendientesDe('revisar', obra.id);
+  const [carga, setCarga] = useState<Carga | null | undefined>(() => porRevisar.get(obra.id) ?? porCruzar?.lista);
   // La persona escribió «empieza»: el panel del pedido lo envía una vez.
   const [empezarYa, setEmpezarYa] = useState(false);
   const alEmpezar = useCallback(() => setEmpezarYa(false), []);
@@ -263,6 +265,7 @@ function Mesa({ obra }: { obra: VistaObra }) {
           }}
           cerrar={() => {
             porRevisar.delete(obra.id);
+            if (porCruzar) void cola.quitar(porCruzar.id);
             setCarga(undefined);
           }}
         />

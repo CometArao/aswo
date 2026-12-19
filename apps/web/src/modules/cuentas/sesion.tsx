@@ -1,9 +1,14 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect } from 'react';
 import { Building2, LogOut, MessagesSquare, Search } from 'lucide-react';
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router';
 import type { Usuario } from '@aswo/contracts';
 import { api, ErrorApi } from '../../lib/api';
-import { AvisoSinConexion, BotonInstalar } from '../../lib/pwa';
+import { borrarCopia } from '../../lib/copia';
+import { cola, soloDe, usePendientes } from '../../lib/pendientes';
+import { BotonInstalar } from '../../lib/pwa';
+import { useInternet } from '../../lib/red';
+import { AvisoSinConexion } from '../../lib/sin-internet';
 import logo from '../../ui/logo.svg';
 import { Aviso, Boton, Cargando } from '../../ui/piezas';
 
@@ -13,8 +18,12 @@ const useSesion = () =>
   useQuery({
     queryKey: SESION,
     queryFn: () =>
-      api.sesion().catch((e: unknown) => {
-        if (e instanceof ErrorApi && e.estado === 401) return null;
+      api.sesion().catch(async (e: unknown) => {
+        if (e instanceof ErrorApi && e.estado === 401) {
+          // Lo pendiente se queda: sale cuando la misma persona vuelva a entrar.
+          await borrarCopia();
+          return null;
+        }
         throw e;
       }),
     staleTime: 5 * 60_000,
@@ -26,6 +35,8 @@ export function useEntrar() {
   const ir = useNavigate();
   return (usuario: Usuario) => {
     cache.clear();
+    void borrarCopia();
+    void soloDe(usuario.id);
     cache.setQueryData(SESION, usuario);
     void ir('/obras', { replace: true });
   };
@@ -51,8 +62,16 @@ export function Privado() {
   const ir = useNavigate();
   const { pathname } = useLocation();
   const { data: usuario, isPending, error, refetch } = useSesion();
+  const internet = useInternet();
+  const { items } = usePendientes();
+  // Lo que quedó en espera sale recién cuando se sabe quién entró.
+  const quien = usuario?.id;
+  useEffect(() => {
+    if (quien) void cola.enviar();
+  }, [quien]);
   if (isPending) return <Cargando />;
-  if (error) {
+  // Sin internet se sigue con la sesión guardada en este equipo.
+  if (error && !usuario) {
     return (
       <main className="mx-auto max-w-md space-y-4 p-6">
         <Aviso error={error} />
@@ -63,8 +82,10 @@ export function Privado() {
   if (!usuario) return <Navigate to="/ingresar" replace />;
 
   const salir = async () => {
+    if (items.length && !window.confirm('Tienes cosas en espera que no se han enviado. Si cierras la sesión, se pierden. ¿Cerrar igual?')) return;
     await api.salir();
     cache.clear();
+    await Promise.all([borrarCopia(), soloDe(null)]);
     void ir('/ingresar', { replace: true });
   };
 
@@ -111,10 +132,11 @@ export function Privado() {
           </p>
           <button
             type="button"
-            onClick={() => void salir()}
+            onClick={() => void salir().catch(() => undefined)}
+            disabled={!internet}
             aria-label="Cerrar sesión"
-            title="Cerrar sesión"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-sobre-marca hover:bg-white/10 hover:text-white"
+            title={internet ? 'Cerrar sesión' : 'Para cerrar la sesión necesitas internet'}
+            className="disabled:opacity-40 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-sobre-marca hover:bg-white/10 hover:text-white"
           >
             <LogOut size={20} />
           </button>

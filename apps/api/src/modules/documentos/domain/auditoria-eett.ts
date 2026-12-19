@@ -1,5 +1,5 @@
 import type { AlertaAuditoriaEett, PartidaEett, ResumenEjecutivoEett } from '@aswo/contracts';
-import type { PartidaChunk } from './chunker.ts';
+import type { PartidaChunk } from '@aswo/core';
 
 const unicos = (lista: string[], max = 20) => [...new Set(lista.map((x) => x.trim()).filter(Boolean))].slice(0, max);
 

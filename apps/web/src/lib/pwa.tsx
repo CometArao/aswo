@@ -1,4 +1,4 @@
-import { Download, Share, WifiOff } from 'lucide-react';
+import { Download, Share } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Boton, Ventana } from '../ui/piezas';
 
@@ -117,31 +117,5 @@ export function BotonInstalar({ compacto = false }: { compacto?: boolean }) {
         </Ventana>
       ) : null}
     </>
-  );
-}
-
-/** Avisa sin estorbar cuando el celular o la tablet pierden señal en obra. */
-export function AvisoSinConexion() {
-  const [sinRed, setSinRed] = useState(() => (typeof navigator !== 'undefined' ? !navigator.onLine : false));
-  useEffect(() => {
-    const enLinea = () => setSinRed(false);
-    const sinLinea = () => setSinRed(true);
-    window.addEventListener('online', enLinea);
-    window.addEventListener('offline', sinLinea);
-    return () => {
-      window.removeEventListener('online', enLinea);
-      window.removeEventListener('offline', sinLinea);
-    };
-  }, []);
-
-  if (!sinRed) return null;
-  return (
-    <div
-      role="status"
-      className="flex items-center justify-center gap-2 bg-acento-fondo px-3 py-1.5 text-center text-xs font-semibold text-acento-texto print:hidden"
-    >
-      <WifiOff size={14} className="shrink-0" aria-hidden />
-      <span>Sin conexión a internet. Cuando vuelva la señal podrás seguir enviando.</span>
-    </div>
   );
 }

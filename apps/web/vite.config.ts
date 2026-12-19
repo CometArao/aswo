@@ -52,8 +52,9 @@ export default defineConfig({
           },
         ],
       },
-      // Solo se guardan los archivos de la app. Los datos de las obras, nunca.
+      // Aquí van solo los archivos de la app, para abrirla sin internet. La copia de las compras la lleva lib/copia.ts.
       workbox: {
+        globPatterns: ['**/*.{js,css,html}', 'assets/*.svg', 'assets/*latin*.woff2'],
         cleanupOutdatedCaches: true,
         clientsClaim: true,
         skipWaiting: true,

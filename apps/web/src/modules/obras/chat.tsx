@@ -5,6 +5,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Clock,
   Eye,
   FileText,
   LoaderCircle,
@@ -41,6 +42,8 @@ import {
 } from '@aswo/contracts';
 import { api } from '../../lib/api';
 import { BotonEscuchar, BotonMicrofono, useRespuestasConVoz, useVozDisponible } from './voz';
+import { cola, dejarPendiente, usePendientes, usePendientesDe } from '../../lib/pendientes';
+import { hayInternet, useInternet } from '../../lib/red';
 import { leerPlanilla, TIPOS_PLANILLA } from '../../lib/planilla';
 import { dia, numero, pesos } from '../../ui/formato';
 import { Mascota, TextoHablado, useHabla } from '../../ui/mascota';
@@ -53,7 +56,7 @@ import { claveCotizaciones, conEspecificacion, type Lugar, type Paso } from './f
 import { clavePedir } from './pedido';
 import { pasosEjecutados, pasosEnCurso, type IconoPaso } from './pensamiento';
 import { Descartados, useSugeridos } from './sugeridos';
-import { useCambiarObra, useLista, usePedido } from './usar-obra';
+import { useCambiarObra, useLista, usePedido, useSubirPdf } from './usar-obra';
 
 /** Mensajes escritos en el inicio, por obra: salen al abrir la conversación. */
 export const porEnviar = new Map<string, string>();
@@ -961,12 +964,17 @@ export function Chat({
       if (panel) mostrar(panel, panel === 'pedido' && completo);
     },
   });
-  const subir = useCambiarObra(obra.id, (archivo: File) => api.subirDocumento(obra.id, archivo));
+  const { subir } = useSubirPdf(obra.id);
+  const internet = useInternet();
+  const mensajesEnEspera = usePendientesDe('mensaje', obra.id);
+  const { ahora } = usePendientes();
+  const saliendo = mensajesEnEspera.find((x) => x.id === ahora)?.texto;
   // Sale de la caché y no de `conversar`: se ve igual si el mensaje partió antes de abrir esta pantalla.
-  const [enviando] = useMutationState({
+  const [escrito] = useMutationState({
     filters: { mutationKey, status: 'pending' },
     select: (m) => m.state.variables as string,
   });
+  const enviando = escrito ?? saliendo;
   // Agregar lo recomendado no cuenta como avanzar: la recomendación sigue a la vista.
   const ultimo = obra.mensajes.findLast((m) => m.hito !== 'lista' && m.hito !== 'descarte');
   // Los que ya estaban al abrir no se dicen de nuevo.
@@ -980,6 +988,18 @@ export function Chat({
   const final = obra.mensajes.at(-1);
   const breve = final?.rol === 'agente' && (!final.panel || final.panel === lugar.panel);
 
+  /** Sin internet el mensaje espera en este equipo. Si el agente preguntó algo, la respuesta no: sería confirmar a ciegas. */
+  const decir = async (texto: string): Promise<unknown> => {
+    if (hayInternet()) return conversar.mutateAsync(texto);
+    if (final?.accion === 'confirmar_cancelar') {
+      setProblema('Estás sin internet: no se canceló nada. Respóndeme cuando vuelva la señal.');
+      throw new Error('sin internet');
+    }
+    return dejarPendiente({ tipo: 'mensaje', obra: obra.id, texto, antes: obra.mensajes.length }).catch((e: Error) => {
+      setProblema(e.message);
+      throw e;
+    });
+  };
   const enviar = async (texto: string) => {
     setProblema(null);
     const lista = listaPegada(texto);
@@ -988,7 +1008,7 @@ export function Chat({
       setProblema(`Escribe hasta ${MAX_MENSAJE.toLocaleString('es-CL')} letras por mensaje.`);
       throw new Error('largo');
     }
-    return conversar.mutateAsync(texto);
+    return decir(texto);
   };
   const adjuntar = async (archivo: File) => {
     setProblema(null);
@@ -1009,7 +1029,7 @@ export function Chat({
     const mensaje = libre ? porEnviar.get(obra.id) : undefined;
     if (!mensaje) return;
     porEnviar.delete(obra.id);
-    conversar.mutate(mensaje);
+    void decir(mensaje).catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [obra.id, libre]);
 
@@ -1023,7 +1043,7 @@ export function Chat({
       ? lista.scrollTop + inicio.getBoundingClientRect().top - lista.getBoundingClientRect().top - 16
       : lista.scrollHeight;
     lista.scrollTo({ top: alto });
-  }, [obra.mensajes.length, enviando, visible, recomienda, diciendo, paso?.texto, lugar.panel, lugar.recomendar]);
+  }, [obra.mensajes.length, mensajesEnEspera.length, enviando, visible, recomienda, diciendo, paso?.texto, lugar.panel, lugar.recomendar]);
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-white">
@@ -1034,7 +1054,11 @@ export function Chat({
         <div className="min-w-0 flex-1">
           <p className="text-sm font-bold leading-tight text-marca">Agente de abastecimiento</p>
           <p className="truncate text-xs text-tenue">
-            {enviando ? 'Razonando sobre tu pedido…' : 'Propone materiales, cotiza y tú apruebas'}
+            {enviando
+              ? 'Razonando sobre tu pedido…'
+              : internet
+                ? 'Propone materiales, cotiza y tú apruebas'
+                : 'Sin internet: te respondo cuando vuelva'}
           </p>
         </div>
       </div>
@@ -1069,13 +1093,29 @@ export function Chat({
         {obra.mensajes.map((m, i) => (
           <Burbuja key={i} m={m} obra={obra} ultimo={m === ultimo} nuevo={i >= yaDichos} mostrar={mostrar} />
         ))}
+        {mensajesEnEspera
+          .filter((x) => x.id !== ahora)
+          .map((x) => (
+            <li key={x.id} className="ml-8 flex flex-col items-end gap-1 text-sm">
+              <p className="rounded-2xl rounded-br-sm border border-dashed border-marca/40 bg-white px-3.5 py-2.5 break-words whitespace-pre-wrap">
+                {x.texto}
+              </p>
+              <span className="flex items-center gap-1.5 text-xs text-tenue">
+                <Clock size={13} aria-hidden />
+                {internet ? 'En espera de que el agente se desocupe' : 'Se envía cuando vuelva internet'}
+                <button type="button" onClick={() => void cola.quitar(x.id)} className="min-h-8 font-semibold underline">
+                  Quitar
+                </button>
+              </span>
+            </li>
+          ))}
         {enviando ? (
           <>
             <Burbuja m={{ ...DE_PERSONA, texto: enviando }} obra={obra} mostrar={mostrar} />
             <LineaPensamiento obra={obra} mensaje={enviando} />
           </>
         ) : paso && (breve || !diciendo) ? (
-          <LoQueSigue obra={obra} paso={paso} lugar={lugar} accion={final?.accion ?? null} breve={breve} preguntar={(m) => conversar.mutate(m)} mostrar={mostrar} />
+          <LoQueSigue obra={obra} paso={paso} lugar={lugar} accion={final?.accion ?? null} breve={breve} preguntar={(m) => void enviar(m).catch(() => undefined)} mostrar={mostrar} />
         ) : null}
         <li ref={fin} aria-hidden />
       </ul>

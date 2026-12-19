@@ -15,12 +15,15 @@ import {
 import { useState } from 'react';
 import type { AlertaAuditoriaEett, AnalisisEett, ProgresoLectura, VistaObra } from '@aswo/contracts';
 import { api } from '../../lib/api';
+import { cola } from '../../lib/pendientes';
+import { useInternet } from '../../lib/red';
 import { Mascota } from '../../ui/mascota';
 import { Aviso, Boton, CAJA, Pestanas, TARJETA } from '../../ui/piezas';
 import { Ficha } from './ficha';
 import { PanelItemizado } from './itemizado';
 import { PanelPlanos } from './planos';
-import { useCambiarObra } from './usar-obra';
+import { PdfEnEspera } from './lectura-local';
+import { useCambiarObra, useSubirPdf } from './usar-obra';
 
 const ETAPAS_LECTURA: Array<{ clave: ProgresoLectura['etapa']; nombre: string }> = [
   { clave: 'extrayendo', nombre: 'Extrayendo páginas del PDF' },
@@ -37,6 +40,7 @@ function TarjetaProgreso({ paginas, progreso }: { paginas: number; progreso: Pro
     ETAPAS_LECTURA.findIndex((e) => e.clave === actual),
   );
   const pct = progreso?.porcentaje ?? 12;
+  const internet = useInternet();
 
   return (
     <section className={`${TARJETA} anim-entrar space-y-4 p-5 text-sm`}>
@@ -92,7 +96,9 @@ function TarjetaProgreso({ paginas, progreso }: { paginas: number; progreso: Pro
         })}
       </ol>
       <p className="text-xs text-tenue">
-        Mientras termina, puedes seguir agregando materiales o conversando con el agente al costado.
+        {internet
+          ? 'Mientras termina, puedes seguir agregando materiales o conversando con el agente al costado.'
+          : 'Estás sin internet, pero la lectura sigue en nuestro servidor. Verás el resultado cuando vuelva la señal.'}
       </p>
     </section>
   );
@@ -313,7 +319,7 @@ function VistaAlertas({ alertas }: { alertas: AlertaAuditoriaEett[] }) {
 /** Opcional: de aquí salen materiales con su cantidad calculada, resumen ejecutivo y auditoría del PDF. */
 export function PanelEspecificacion({ obra, seguir }: { obra: VistaObra; seguir?: () => void }) {
   const leer = useCambiarObra(obra.id, () => api.leerDeNuevo(obra.id));
-  const subir = useCambiarObra(obra.id, (archivo: File) => api.subirDocumento(obra.id, archivo));
+  const { subir, enEspera } = useSubirPdf(obra.id);
   const [subvista, setSubvista] = useState<'ficha' | 'resumen' | 'partidas' | 'alertas'>('ficha');
 
   if (obra.estado === 'leyendo') {
@@ -344,7 +350,11 @@ export function PanelEspecificacion({ obra, seguir }: { obra: VistaObra; seguir?
         </div>
       ) : null}
 
-      {obra.paginas === 0 ? (
+      {obra.paginas === 0 && enEspera.length ? (
+        enEspera.map((p) => (
+          <PdfEnEspera key={p.id} id={p.id} archivo={p.archivo} quitar={() => void cola.quitar(p.id)} />
+        ))
+      ) : obra.paginas === 0 ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-borde bg-white p-4 text-sm">
           <p className="text-tenue">
             <strong className="text-texto">Sin especificación técnica.</strong> Es opcional. Soporta PDFs digitales (hasta

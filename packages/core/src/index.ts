@@ -6,3 +6,4 @@ export * from './permisos.ts';
 export * from './planos/dxf.ts';
 export * from './planos/medir.ts';
 export * from './planos/cubicar.ts';
+export * from './segmentar.ts';

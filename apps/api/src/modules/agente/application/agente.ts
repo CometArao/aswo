@@ -26,7 +26,7 @@ import {
   type BloqueCapitulo,
   type DocumentoSegmentado,
   type PartidaChunk,
-} from '../../documentos/domain/chunker.ts';
+} from '@aswo/core';
 import { datosFijos, suministroGeneral } from '../../documentos/domain/datos-fijos.ts';
 import { citar, lineasDe, numerar, type Linea } from '../../documentos/domain/lineas.ts';
 import {

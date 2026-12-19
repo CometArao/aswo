@@ -3,7 +3,7 @@ import { ChevronRight, Minus, Plus, ShoppingCart, Trash2, Upload } from 'lucide-
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { LineaLista, MAX_MATERIALES, sumarLineas } from '@aswo/contracts';
-import { api } from '../../lib/api';
+import { api, edicion } from '../../lib/api';
 import { numero, pesos } from '../../ui/formato';
 import { Aviso, Boton, TARJETA } from '../../ui/piezas';
 import { useUsuario } from '../cuentas/sesion';
@@ -57,7 +57,7 @@ export function PaginaCatalogo() {
   const revisar = useMutation({
     mutationFn: async () => {
       creada.current ??= (await api.crearObra(`Pedido del ${new Date().toLocaleDateString('es-CL')}`, null)).id;
-      return api.guardarEnLista(creada.current, lineas);
+      return api.editar(edicion.guardarEnLista(creada.current, lineas));
     },
     onSuccess: (obra) => {
       cache.setQueryData(['obra', obra.id], obra);

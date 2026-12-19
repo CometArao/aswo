@@ -1,7 +1,7 @@
 import { NOMBRE_TIENDA } from '@aswo/contracts';
 import type { Herramientas } from '../../agente/domain/herramientas.ts';
 import type { Catalogo } from '../../catalogo/application/catalogo.ts';
-import { paginasRelevantesParaChat } from '../../documentos/domain/chunker.ts';
+import { paginasRelevantesParaChat } from '@aswo/core';
 import type { Obra } from './obras.ts';
 
 const pesos = (n: number) => `$${Math.round(n).toLocaleString('es-CL')}`;

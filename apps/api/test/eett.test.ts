@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { auditarChunks, extraerResumenDeterministico } from '../src/modules/documentos/domain/auditoria-eett.ts';
-import { paginasRelevantesParaChat, segmentarDocumento } from '../src/modules/documentos/domain/chunker.ts';
+import { nombreConContexto, paginasRelevantesParaChat, segmentarDocumento } from '@aswo/core';
 import { rgbaAPng } from '../src/modules/documentos/infrastructure/png.ts';
 import { armar } from './apoyo.ts';
 
@@ -169,7 +169,6 @@ test('lee en paralelo, copia las citas por línea y repite solo lo que faltó', 
 });
 
 test('reconoce el capítulo sin espacio y nombra cada partida con su grupo si hace falta', async () => {
-  const { nombreConContexto, segmentarDocumento } = await import('../src/modules/documentos/domain/chunker.ts');
   const cuerpo = 'Se consulta la aplicación de dos manos de barniz marina sobre toda la madera expuesta, según fabricante.';
   const paginas = [
     [
