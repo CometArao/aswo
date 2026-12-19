@@ -1,5 +1,14 @@
-import { useQuery } from '@tanstack/react-query';
-import { empresaCompleta, faltaEnPedido, type EstadoOrden, type Comparacion, type Panel, type VistaCotizaciones, type VistaObra } from '@aswo/contracts';
+import { queryOptions, useQueries, useQuery } from '@tanstack/react-query';
+import {
+  empresaCompleta,
+  faltaEnPedido,
+  ultimoEnvio,
+  type Comparacion,
+  type EstadoOrden,
+  type Panel,
+  type VistaCotizaciones,
+  type VistaObra,
+} from '@aswo/contracts';
 import { api } from '../../lib/api';
 import { pesos } from '../../ui/formato';
 import { useUsuario } from '../cuentas/sesion';
@@ -13,13 +22,14 @@ export const useCotizaciones = (obra: string) =>
   useQuery({ queryKey: claveCotizaciones(obra), queryFn: () => api.cotizaciones(obra) });
 
 /** Respuestas de los proveedores. Se vuelve a preguntar mientras falte alguna. */
-export const useComparacion = (c: SolicitudVista | undefined, activa = true) =>
-  useQuery({
-    queryKey: ['comparacion', c?.id],
-    queryFn: () => api.comparar(c!.id),
-    enabled: activa && c?.estado === 'enviada',
+const respuestas = (c: SolicitudVista, activa: boolean) =>
+  queryOptions({
+    queryKey: ['comparacion', c.id],
+    queryFn: () => api.comparar(c.id),
+    enabled: activa && c.estado === 'enviada',
     refetchInterval: (q) => (q.state.data?.pendientes.length ? 30_000 : false),
   });
+export const useComparacion = (c: SolicitudVista, activa = true) => useQuery(respuestas(c, activa));
 
 /** Qué pasó con la orden después de enviarla: aceptación, factura, pago y entrega. */
 export const useOrden = (c: SolicitudVista | undefined, activa = true) =>
@@ -58,29 +68,45 @@ function pasoCompra(c: SolicitudVista, o: EstadoOrden | undefined): Omit<Paso, '
   return { texto: `La orden de compra está con ${quien}. Falta que la acepte.`, boton: 'Ver la compra' };
 }
 
+/** Entre el pedido rápido y la compra calzada: primero la oferta más completa y después la más barata. */
+function mejorOferta(comparaciones: Comparacion[]) {
+  return comparaciones
+    .flatMap(({ recomendacion: r, ofertas }) => {
+      const oferta = ofertas.find((o) => o.id === r?.oferta);
+      return r && oferta ? [{ oferta, motivos: r.motivos }] : [];
+    })
+    .sort((a, b) => a.oferta.faltan.length - b.oferta.faltan.length || a.oferta.total - b.oferta.total)[0];
+}
+
 /** Lo que toca hacer ahora. Sale de reglas fijas sobre los datos, sin IA. */
 function siguientePaso(
   obra: VistaObra,
   completa: boolean,
   vista: VistaCotizaciones,
-  ultima: SolicitudVista | undefined,
-  comparacion: Comparacion | undefined,
+  envio: SolicitudVista[],
+  comparaciones: Comparacion[],
   orden: EstadoOrden | undefined,
 ): Paso | null {
-  if (ultima?.compra) return { panel: 'compra', ...pasoCompra(ultima, orden) };
-  if (ultima) {
-    const r = comparacion?.recomendacion;
-    const oferta = comparacion?.ofertas.find((o) => o.id === r?.oferta);
-    if (r && oferta) {
+  const comprada = envio.find((c) => c.compra);
+  if (comprada) return { panel: 'compra', ...pasoCompra(comprada, orden) };
+  if (envio.length) {
+    const mejor = mejorOferta(comparaciones);
+    if (mejor) {
+      const { oferta, motivos } = mejor;
+      const respondieron = comparaciones.reduce((s, c) => s + c.ofertas.length, 0);
       return {
         panel: 'ofertas',
-        texto: `${contar(comparacion!.ofertas.length, 'proveedor respondió', 'proveedores respondieron')}. Recomiendo ${oferta.proveedor} por ${pesos(oferta.total)} con IVA. ${r.motivos.join(' ')}`,
+        texto: `${contar(respondieron, 'proveedor respondió', 'proveedores respondieron')}. Recomiendo ${oferta.proveedor} por ${pesos(oferta.total)} con IVA. ${motivos.join(' ')}`,
         boton: 'Revisar y aprobar',
       };
     }
     return {
       panel: 'ofertas',
-      texto: `La solicitud está con ${contar(ultima.proveedores.length, 'proveedor', 'proveedores')}. Comparo las ofertas apenas respondan.`,
+      texto: `Tu pedido está con ${contar(
+        envio.reduce((s, c) => s + c.proveedores.length, 0),
+        'proveedor',
+        'proveedores',
+      )}. Comparo las ofertas apenas respondan.`,
       boton: 'Ver respuestas',
     };
   }
@@ -110,24 +136,25 @@ function siguientePaso(
     panel: 'pedido',
     texto: faltan.length
       ? `${tienes} Para cotizar falta ${y(faltan)}. Puedes decírmelo aquí o completarlo al lado.`
-      : `${tienes} Ya busqué proveedores: revisa a quién se envía y apruébalo.`,
-    boton: faltan.length ? 'Completar el pedido' : 'Revisar y enviar',
+      : `${tienes} Confirma la ubicación, la fecha y el pago, y te recomiendo cómo pedirlo.`,
+    boton: faltan.length ? 'Completar el pedido' : 'Ver la recomendación',
   };
 }
 
 export function useFlujo(obra: VistaObra) {
   const { empresa } = useUsuario();
   const { data: vista } = useCotizaciones(obra.id);
-  const ultima = vista?.cotizaciones.find((c) => c.estado === 'enviada');
-  const { data: comparacion } = useComparacion(ultima, !ultima?.compra);
-  const { data: orden } = useOrden(ultima);
-  const compra = ultima?.compra;
+  const envio = ultimoEnvio(vista?.cotizaciones ?? []);
+  const comprada = envio.find((c) => c.compra);
+  const comparaciones = useQueries({ queries: envio.map((c) => respuestas(c, !comprada)) }).flatMap((q) => q.data ?? []);
+  const { data: orden } = useOrden(comprada);
+  const compra = comprada?.compra;
   return {
-    paso: vista ? siguientePaso(obra, empresaCompleta(empresa), vista, ultima, comparacion, orden) : null,
+    paso: vista ? siguientePaso(obra, empresaCompleta(empresa), vista, envio, comparaciones, orden) : null,
     hechas: {
       materiales: obra.lista.length > 0 || Boolean(vista?.partidas.some((p) => !p.impedimento)),
       especificacion: obra.avance.listaPara !== null,
-      pedido: Boolean(ultima),
+      pedido: envio.length > 0,
       ofertas: Boolean(compra),
       compra: Boolean(compra?.recibida && (compra.pagos.length || orden?.pagado)),
     } satisfies Record<Panel, boolean>,

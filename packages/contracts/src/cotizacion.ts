@@ -75,6 +75,10 @@ export const ArmarEnvio = z.object({
 });
 export type ArmarEnvio = z.infer<typeof ArmarEnvio>;
 
+/** El agente decide solo cómo pedir: la modalidad no se pregunta. */
+export const RecomendarEnvio = ArmarEnvio.omit({ tipo: true });
+export type RecomendarEnvio = z.infer<typeof RecomendarEnvio>;
+
 export type Ferreteria = FerreteriaNueva & {
   /** En línea recta desde tu obra o el centro de la comuna. */
   km: number;
@@ -106,6 +110,29 @@ export interface PropuestaEnvio {
   soloPractica: boolean;
   /** Qué se encontró, en una frase armada por código: el agente lo muestra tal cual. */
   resumen: string;
+}
+
+/** Una de las dos formas de pedir que recomienda el agente, con quienes la reciben. */
+export interface PlanEnvio {
+  tipo: TipoPedido;
+  /** Plazo para responder, en horas hábiles. */
+  horas: 4 | 24;
+  proveedores: Array<{
+    id: string;
+    nombre: string;
+    /** Solo si todavía no está en ASWO: ahí se le escribe. */
+    correo: string | null;
+    practica: boolean;
+    km: number | null;
+    comuna: string | null;
+    precioLista: PrecioLista | null;
+  }>;
+}
+
+/** Nadie recibe las dos solicitudes. Un plan sin proveedores no viene. */
+export interface RecomendacionEnvio {
+  comuna: string;
+  planes: PlanEnvio[];
 }
 
 /** De dónde sale el proveedor. */
@@ -174,6 +201,17 @@ export interface Destinatario {
   telefono?: string | null;
   /** Página donde el proveedor nuevo responde. */
   enlace?: string | null;
+}
+
+/** El pedido rápido y la compra calzada salen juntos: se reconocen porque parten casi a la vez. */
+const MISMO_ENVIO_MS = 10 * 60_000;
+export const mismoEnvio = (a: Pick<Cotizacion, 'creada'>, b: Pick<Cotizacion, 'creada'>) =>
+  Math.abs(Date.parse(a.creada) - Date.parse(b.creada)) < MISMO_ENVIO_MS;
+
+/** Las solicitudes vigentes del último envío. Reciben la lista de la más nueva a la más antigua. */
+export function ultimoEnvio<T extends Pick<Cotizacion, 'estado' | 'creada'>>(cotizaciones: T[]): T[] {
+  const vigentes = cotizaciones.filter((c) => c.estado === 'enviada');
+  return vigentes.filter((c) => mismoEnvio(c, vigentes[0]!));
 }
 
 export interface Cotizacion {

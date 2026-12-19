@@ -2,7 +2,7 @@ import { useIsMutating } from '@tanstack/react-query';
 import { ArrowLeft, Check, FileText, Sparkles } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
-import { PANELES, type Carga, type Panel, type VistaObra } from '@aswo/contracts';
+import { PANELES, ultimoEnvio, type Carga, type Panel, type VistaObra } from '@aswo/contracts';
 import { Aviso, Cargando, Esqueleto, Pestanas, TARJETA } from '../../ui/piezas';
 import { TarjetaCompra } from '../cotizaciones/compra';
 import { Solicitud } from '../cotizaciones/solicitud';
@@ -43,8 +43,11 @@ function Cotizaciones({ obra, panel }: { obra: string; panel: 'ofertas' | 'compr
       <Vacio>Cuando apruebes una oferta, aquí sigues la orden, la factura, el pago y la entrega.</Vacio>
     );
   }
+  const envio = ultimoEnvio(data.cotizaciones);
   return data.cotizaciones.length ? (
-    data.cotizaciones.map((c, i) => <Solicitud key={c.id} obra={obra} c={c} abierta={i === 0} />)
+    data.cotizaciones.map((c, i) => (
+      <Solicitud key={c.id} obra={obra} c={c} abierta={envio.length ? envio.includes(c) : i === 0} />
+    ))
   ) : (
     <Vacio>Cuando envíes el pedido, aquí comparas lo que responda cada proveedor.</Vacio>
   );
@@ -213,7 +216,7 @@ function Mesa({ obra }: { obra: VistaObra }) {
             ) : panel === 'especificacion' ? (
               <PanelEspecificacion obra={obra} />
             ) : panel === 'pedido' ? (
-              <PanelPedido obra={obra} enviada={() => ver('ofertas')} />
+              <PanelPedido obra={obra} verOfertas={() => ver('ofertas')} />
             ) : (
               <Cotizaciones obra={obra.id} panel={panel} />
             )}

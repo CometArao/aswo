@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import { COMUNAS } from './comunas.ts';
-import type { LineaLista } from './lista.ts';
 
 export const FORMAS_PAGO = { contado: 'Contado', credito: 'Crédito' } as const;
 export const TIPOS_PEDIDO = { rapido: 'Pedido rápido', calzada: 'Compra calzada' } as const;
@@ -31,36 +30,12 @@ export const faltaEnPedido = (p: Pedido): string[] =>
     p.pago ? '' : 'la forma de pago',
   ].filter(Boolean);
 
-/** Un producto del catálogo, o uno escrito a mano con su detalle, se puede despachar sin preguntar más. */
-const esExacto = (l: Pick<LineaLista, 'clave' | 'nota'>) => /^p\d+$/.test(l.clave) || l.nota.trim() !== '';
+/** Punto del mapa guardado como dirección: cualquiera lo abre y el despacho llega al terreno. */
+export const direccionDePunto = (lat: number, lon: number) =>
+  `Ubicación en el mapa: https://maps.google.com/?q=${lat.toFixed(5)},${lon.toFixed(5)}`;
 
-export interface DecisionPedido {
-  tipo: TipoPedido;
-  motivo: string;
-  /** Plazo para responder, en horas hábiles. */
-  horas: 4 | 24;
-}
-
-/**
- * Se prioriza el pedido rápido. Si falta alguna variable queda, por descarte, como compra
- * calzada: el proveedor calza el producto y el plazo con lo que se necesita.
- */
-export function decidirTipo(
-  pedido: Pedido,
-  materiales: Array<Pick<LineaLista, 'clave' | 'nombre' | 'nota'>>,
-  partidas: number,
-): DecisionPedido {
-  const inexactos = materiales.filter((m) => !esExacto(m));
-  const faltan = [
-    ...faltaEnPedido(pedido),
-    inexactos.length === 1
-      ? `el producto exacto de «${inexactos[0]!.nombre}»`
-      : inexactos.length
-        ? `el producto exacto de ${inexactos.length} materiales`
-        : '',
-    partidas ? 'calzar la especificación técnica con un producto' : '',
-  ].filter(Boolean);
-  return faltan.length
-    ? { tipo: 'calzada', motivo: `Falta ${new Intl.ListFormat('es').format(faltan)}.`, horas: 24 }
-    : { tipo: 'rapido', motivo: 'Está todo definido: productos, entrega y pago.', horas: 4 };
+/** El punto que guardó `direccionDePunto`; null = es una dirección escrita. */
+export function puntoDeDireccion(calle: string | null): { lat: number; lon: number } | null {
+  const m = calle?.match(/maps\.google\.com\/\?q=(-?\d+\.\d+),(-?\d+\.\d+)/);
+  return m ? { lat: Number(m[1]), lon: Number(m[2]) } : null;
 }

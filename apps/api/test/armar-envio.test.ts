@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Proveedor } from '@aswo/contracts';
-import { elegirRegistrados, resumirEnvio } from '../src/modules/cotizacion/domain/armar-envio.ts';
+import type { PropuestaEnvio, Proveedor } from '@aswo/contracts';
+import { elegirRegistrados, repartirEnvio, resumirEnvio } from '../src/modules/cotizacion/domain/armar-envio.ts';
 
 const base = { rubros: [], zonas: [], despacha: true, practica: false, lat: -33.45, lon: -70.65 };
 const destino = { comuna: 'Santiago', region: 'Metropolitana', despacho: true, desde: { lat: -33.45, lon: -70.65 } };
@@ -21,6 +21,36 @@ test('marca a lo más tres del reparto automático y deja lugar a la vitrina', (
     ['a0', 'a1', 'a2', 'v1'],
   );
   assert.match(resumirEnvio(r, [], 'Santiago'), /^Encontré 1 proveedor de ASWO para Santiago y 3 con precio de lista/);
+});
+
+test('reparte entre pedido rápido y compra calzada sin escribirle dos veces a nadie', () => {
+  const propuesta = (...r: Array<Partial<Proveedor> & { id: string }>) =>
+    ({
+      registrados: r.map((x) => ({ ...base, nombre: x.id, motivo: '', elegido: true, ...x })),
+      nuevos: [],
+    }) as unknown as PropuestaEnvio;
+  const planes = (p: PropuestaEnvio) => repartirEnvio(p, p).map((x) => [x.tipo, x.horas, x.proveedores.map((y) => y.id)]);
+  assert.deepEqual(
+    planes(
+      propuesta(
+        { id: 'lista', origen: 'automatica', modalidad: 'ambas' },
+        { id: 'stock', modalidad: 'inmediata' },
+        { id: 'industrial', modalidad: 'a_pedido' },
+        { id: 'mixta', modalidad: 'ambas' },
+      ),
+    ),
+    [
+      ['rapido', 4, ['lista', 'stock']],
+      ['calzada', 24, ['industrial', 'mixta']],
+    ],
+  );
+  // Con dos del mismo tipo igual salen las dos solicitudes; con uno, una sola.
+  assert.deepEqual(planes(propuesta({ id: 'a', modalidad: 'inmediata' }, { id: 'b', modalidad: 'inmediata' })), [
+    ['rapido', 4, ['a']],
+    ['calzada', 24, ['b']],
+  ]);
+  assert.deepEqual(planes(propuesta({ id: 'a', modalidad: 'a_pedido' })), [['calzada', 24, ['a']]]);
+  assert.deepEqual(planes(propuesta()), []);
 });
 
 test('crédito y pedido mínimo solo pesan si se sabe que no se cumplen', () => {

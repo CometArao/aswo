@@ -486,6 +486,19 @@ test('una obra sin partidas cotiza y compra su lista, sin pedir la ficha', async
   assert.ok((await cotizaciones.comprar(ana, c.id, { oferta: 'of1', total: 4760 })).enviada);
 });
 
+test('el pedido rápido y la compra calzada salen juntos y se compra por uno solo', async () => {
+  const { id } = await obras.crear(ana, 'Bodega');
+  await obras.guardarEnLista(ana, id, [linea]);
+  const p = { partidas: [], materiales: [{ clave: 'p1', cantidad: 4 }] };
+  const rapido = await cotizaciones.pedir(ana, id, await pedido({ ...p, tipo: 'rapido', horas: 4 }));
+  const calzada = await cotizaciones.pedir(ana, id, await pedido(p));
+  assert.match(JSON.stringify(await cotizaciones.situacion(ana, id)), /^{"solicitudes":\[.*calzada.*rapido/);
+  await cotizaciones.comprar(ana, rapido.id, { oferta: 'of1', total: 4760 });
+  const otra = (await cotizaciones.listar(ana, id)).cotizaciones.find((c) => c.id === calzada.id);
+  assert.match(otra!.impedimento!, /Ya compraste estos materiales a Práctica/);
+  await assert.rejects(cotizaciones.comprar(ana, calzada.id, { oferta: 'of1', total: 4760 }), /Ya compraste/);
+});
+
 test('una solicitud puede llevar partidas y materiales de la lista, pero no ir vacía', async () => {
   const clavos = { clave: 'p2', nombre: 'Clavos', unidad: 'caja', cantidad: 2, nota: '', referencia: null };
   await obras.guardarEnLista(ana, obra, [clavos]);

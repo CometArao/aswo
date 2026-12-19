@@ -14,9 +14,9 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import {
-  ArmarEnvio,
   ElegirOferta,
   PedirCotizacion,
+  RecomendarEnvio,
   RegistrarPago,
   RegistrarRecepcion,
   type Usuario,
@@ -37,8 +37,8 @@ export class CotizacionesController {
   }
 
   @Get('envio')
-  armar(@Quien() quien: Usuario, @Query() consulta: unknown) {
-    return this.cotizaciones.armar(validar(ArmarEnvio, consulta), quien);
+  recomendar(@Quien() quien: Usuario, @Query() consulta: unknown) {
+    return this.cotizaciones.recomendar(validar(RecomendarEnvio, consulta), quien);
   }
 
   @Get('cotizaciones')

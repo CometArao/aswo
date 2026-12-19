@@ -19,7 +19,7 @@ import type {
   Pago,
   PedirCotizacion,
   Producto,
-  PropuestaEnvio,
+  RecomendacionEnvio,
   Registro,
   PortadaCatalogo,
   ResultadoCatalogo,
@@ -107,22 +107,21 @@ export const api = {
   portadaCatalogo: () => pedir<PortadaCatalogo>('GET', '/catalogo/portada'),
   productosPorId: (ids: number[]) =>
     pedir<Producto[]>('GET', `/catalogo/por-id?${new URLSearchParams({ ids: ids.join(',') })}`),
-  armarEnvio: (
-    comuna: string,
-    despacho: boolean,
-    extra?: { lat?: number; lon?: number; tipo?: 'rapido' | 'calzada'; obra?: string; pago?: 'contado' | 'credito' },
-  ) =>
-    pedir<PropuestaEnvio>(
+  recomendarEnvio: (d: {
+    comuna: string;
+    despacho: boolean;
+    obra: string;
+    pago: 'contado' | 'credito';
+    punto: { lat: number; lon: number } | null;
+  }) =>
+    pedir<RecomendacionEnvio>(
       'GET',
       `/envio?${new URLSearchParams({
-        comuna,
-        despacho: String(despacho),
-        ...(extra?.lat !== undefined && extra?.lon !== undefined
-          ? { lat: String(extra.lat), lon: String(extra.lon) }
-          : {}),
-        ...(extra?.tipo ? { tipo: extra.tipo } : {}),
-        ...(extra?.obra ? { obra: extra.obra } : {}),
-        ...(extra?.pago ? { pago: extra.pago } : {}),
+        comuna: d.comuna,
+        despacho: String(d.despacho),
+        obra: d.obra,
+        pago: d.pago,
+        ...(d.punto ? { lat: String(d.punto.lat), lon: String(d.punto.lon) } : {}),
       })}`,
     ),
   directas: () => pedir<VistaCotizaciones['cotizaciones']>('GET', '/cotizaciones'),

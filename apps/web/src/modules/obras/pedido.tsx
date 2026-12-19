@@ -1,89 +1,48 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  ArrowLeft,
+  Banknote,
+  CalendarDays,
   ChevronDown,
-  FlaskConical,
+  CircleCheck,
+  Clock,
+  CreditCard,
+  LoaderCircle,
   LocateFixed,
   MapPin,
   Send,
   Sparkles,
-  Store,
   Truck,
   Zap,
+  type LucideIcon,
 } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   COMUNAS,
   comunaMasCercana,
-  decidirTipo,
+  direccionDePunto,
   empresaCompleta,
+  faltaEnPedido,
   FORMAS_PAGO,
-  MAX_PROVEEDORES_ENVIO,
   PedirCotizacion,
+  puntoDeDireccion,
   TIPOS_PEDIDO,
-  type LineaLista,
-  type PartidaCotizable,
-  type PropuestaEnvio,
-  type Proveedor,
+  ultimoEnvio,
+  type Cotizacion,
+  type PlanEnvio,
   type TipoPedido,
   type VistaCotizaciones,
   type VistaObra,
 } from '@aswo/contracts';
 import { api } from '../../lib/api';
-import { numero } from '../../ui/formato';
+import { dia, pesos } from '../../ui/formato';
 import { Aviso, Boton, CAJA, Campo, Cargando, CASILLA, TARJETA } from '../../ui/piezas';
 import { FormularioEmpresa } from '../cuentas/empresa';
 import { useUsuario } from '../cuentas/sesion';
 import { claveCotizaciones, useCotizaciones } from './flujo';
-import {
-  MapaFerreterias,
-  textoKm,
-  type PuntoFerreteria,
-} from './mapa-ferreterias';
 import { usePedido } from './usar-obra';
 
-type Opcion =
-  | { clase: 'aswo'; x: PropuestaEnvio['registrados'][number] }
-  | { clase: 'cercana'; x: PropuestaEnvio['nuevos'][number] };
-
-interface Grupo {
-  clave: 'practica' | 'reales';
-  titulo: string;
-  ayuda: string;
-  opciones: Opcion[];
-}
-
-const TONOS = {
-  acento: 'bg-acento-fondo text-acento-texto ring-acento/40',
-  gris: 'bg-suave text-tenue ring-borde',
-};
-
-function Etiqueta({ tono, children }: { tono: keyof typeof TONOS; children: string }) {
-  return (
-    <span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ring-1 ring-inset ${TONOS[tono]}`}>{children}</span>
-  );
-}
-
-/** Lo que ASWO ya conoce se distingue del directorio público. */
-function Confianza({ origen }: { origen: Proveedor['origen'] }) {
-  return origen === 'automatica' ? (
-    <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200">
-      Precio al instante
-    </span>
-  ) : (
-    <span className="rounded bg-sky-50 px-1.5 py-0.5 text-[11px] font-semibold text-sky-700 ring-1 ring-inset ring-sky-200">
-      Validado ASWO
-    </span>
-  );
-}
-
-/** Para reconocer lo que ya se pidió antes. */
-const firma = (x: { nombre: string; unidad: string }) => `${x.nombre}|${x.unidad}`;
-
-const alternar = (s: Set<string>, v: string) => {
-  const n = new Set(s);
-  if (!n.delete(v)) n.add(v);
-  return n;
-};
+const contar = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`;
 
 const OPCIONES = [...new Set(COMUNAS.map(([, region]) => region))].map((region) => (
   <optgroup key={region} label={region}>
@@ -93,783 +52,615 @@ const OPCIONES = [...new Set(COMUNAS.map(([, region]) => region))].map((region) 
   </optgroup>
 ));
 
-function Partidas({
-  partidas,
-  elegidas,
-  alternar,
+/** Hoy en la hora de la persona, AAAA-MM-DD. */
+const hoy = () => new Date().toLocaleDateString('en-CA');
+
+function Titulo({ titulo, children }: { titulo: string; children: ReactNode }) {
+  return (
+    <header>
+      <h2 className="text-2xl font-bold text-marca">{titulo}</h2>
+      <p className="mt-1 text-sm text-tenue">{children}</p>
+    </header>
+  );
+}
+
+/** Una de dos o tres respuestas posibles, como tarjeta. */
+function Opcion({
+  grupo,
+  activa,
+  elegir,
+  Icono,
+  titulo,
+  detalle,
 }: {
-  partidas: PartidaCotizable[];
-  elegidas: Set<string>;
-  alternar: (partida: string) => void;
+  grupo: string;
+  activa: boolean;
+  elegir: () => void;
+  Icono: LucideIcon;
+  titulo: string;
+  detalle: string;
 }) {
-  return partidas.map((p) => (
-    <label
-      key={p.partida}
-      className={`flex items-start gap-3 rounded-xl border border-borde p-3 text-sm transition-colors hover:border-marca/35 ${p.impedimento ? 'bg-suave' : ''}`}
-    >
-      <input
-        type="checkbox"
-        className={`${CASILLA} mt-0.5`}
-        disabled={p.impedimento !== null}
-        checked={!p.impedimento && elegidas.has(p.partida)}
-        onChange={() => alternar(p.partida)}
-      />
-      <span className="min-w-0 break-words">
-        <span className="font-semibold">
-          {p.partida} · {p.nombre}
-        </span>
-        {p.impedimento ? (
-          <span className="block text-acento-texto">{p.impedimento}</span>
-        ) : (
-          p.items.map((i, n) => (
-            <span key={n} className="block text-tenue">
-              {numero(i.cantidad)} × {i.unidad}, {i.nombre}
-            </span>
-          ))
-        )}
+  return (
+    <label className="flex min-h-16 cursor-pointer items-center gap-3 rounded-xl border border-borde bg-white p-3.5 transition-colors hover:border-marca/40 has-checked:border-marca has-checked:bg-marca/[0.03] has-checked:ring-2 has-checked:ring-marca/15 has-focus-visible:outline-3 has-focus-visible:outline-acento">
+      <input type="radio" name={grupo} className="sr-only" checked={activa} onChange={elegir} />
+      <span
+        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${activa ? 'bg-marca text-acento' : 'bg-suave text-marca'}`}
+      >
+        <Icono size={19} aria-hidden />
+      </span>
+      <span className="min-w-0">
+        <span className="block text-sm font-bold text-marca">{titulo}</span>
+        <span className="block text-xs text-tenue">{detalle}</span>
       </span>
     </label>
-  ));
+  );
+}
+
+function Pregunta({ n, titulo, children }: { n: number; titulo: string; children: ReactNode }) {
+  return (
+    <fieldset className={`${TARJETA} p-5`}>
+      <legend className="sr-only">{titulo}</legend>
+      <p aria-hidden className="mb-3 flex items-center gap-2.5 text-base font-bold text-marca">
+        <span className="flex h-6 w-6 items-center justify-center rounded-full bg-marca text-xs text-white">{n}</span>
+        {titulo}
+      </p>
+      <div className="space-y-3">{children}</div>
+    </fieldset>
+  );
 }
 
 function Empresa() {
   const { empresa } = useUsuario();
   const completa = empresaCompleta(empresa);
-  const [editando, setEditando] = useState(!completa);
-  return (
-    <section className={`${TARJETA} space-y-3 p-4 text-sm`}>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h3 className="text-base font-bold">Tu empresa</h3>
-          <p className="break-words text-tenue">
-            {completa
-              ? [empresa.nombre, empresa.rut, empresa.giro, empresa.direccion].join(' · ')
-              : 'El proveedor los necesita para cotizar y facturar. Se piden una sola vez.'}
-          </p>
-        </div>
-        {completa ? (
-          <Boton estilo="borde" onClick={() => setEditando(!editando)}>
-            {editando ? 'Cerrar' : 'Cambiar'}
-          </Boton>
-        ) : null}
-      </div>
-      {editando ? <FormularioEmpresa listo={() => setEditando(false)} /> : null}
-    </section>
-  );
-}
-
-/** Comuna, GPS opcional, despacho, fecha y pago. El agente completa los mismos datos desde la conversación. */
-function Entrega({
-  obra,
-  gps,
-  buscandoGps,
-  errorGps,
-  usarGps,
-  limpiarGps,
-}: {
-  obra: VistaObra;
-  gps: { lat: number; lon: number } | null;
-  buscandoGps: boolean;
-  errorGps: string | null;
-  usarGps: () => void;
-  limpiarGps: () => void;
-}) {
-  const { pedido: p } = obra;
-  const { error, cambiar } = usePedido(obra.id);
-  return (
-    <section className={`${TARJETA} space-y-3 p-4`}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-bold">Ubicación, entrega y pago</h3>
-        <button
-          type="button"
-          onClick={usarGps}
-          disabled={buscandoGps}
-          className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-borde bg-suave/70 px-3 text-xs font-semibold text-marca transition-all hover:border-marca/40 hover:bg-suave active:scale-[0.98] disabled:opacity-60"
-        >
-          <LocateFixed size={14} className={buscandoGps ? 'animate-spin' : ''} aria-hidden />
-          {buscandoGps ? 'Buscando ubicación…' : gps ? 'Actualizar mi GPS' : 'Usar mi ubicación'}
+  const [editando, setEditando] = useState(false);
+  if (completa && !editando) {
+    return (
+      <p className="text-center text-sm text-tenue">
+        Se cotiza a nombre de <strong className="text-texto">{empresa.nombre}</strong>.{' '}
+        <button type="button" onClick={() => setEditando(true)} className="font-semibold text-marca underline">
+          Cambiar
         </button>
-      </div>
-      {gps ? (
-        <p className="flex flex-wrap items-center gap-2 rounded-xl bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
-          <MapPin size={14} className="shrink-0" aria-hidden />
-          <span>Distancias calculadas desde tu ubicación GPS actual.</span>
-          <button type="button" onClick={limpiarGps} className="ml-auto font-semibold underline">
-            Usar centro de comuna
-          </button>
-        </p>
-      ) : null}
-      <Aviso error={errorGps} />
-      <label className="flex min-h-11 items-center gap-3 text-sm">
-        <input
-          type="checkbox"
-          className={CASILLA}
-          checked={p.despacho}
-          onChange={(e) => cambiar({ despacho: e.target.checked })}
-        />
-        Con despacho en obra
-      </label>
-      <div className="grid gap-3 @lg:grid-cols-2">
-        <label className="block text-sm font-semibold text-texto">
-          <span className="mb-1.5 block">Comuna</span>
-          <select
-            value={p.comuna ?? ''}
-            onChange={(e) => {
-              limpiarGps();
-              cambiar({ comuna: e.target.value || null });
-            }}
-            required
-            className={`${CAJA} h-12 font-normal`}
-          >
-            <option value="">Elige la comuna</option>
-            {OPCIONES}
-          </select>
-        </label>
-        {p.despacho ? (
-          <Campo
-            // Si el agente anota otra dirección, el campo la muestra.
-            key={p.calle}
-            etiqueta="Calle y número"
-            name="calle"
-            defaultValue={p.calle ?? ''}
-            minLength={3}
-            maxLength={250}
-            required
-            onBlur={(e) => {
-              const calle = e.target.value.trim();
-              if (calle !== (p.calle ?? '') && (!calle || calle.length >= 3)) cambiar({ calle: calle || null });
-            }}
-          />
-        ) : null}
-        <Campo
-          etiqueta="Fecha requerida (opcional)"
-          type="date"
-          value={p.fecha ?? ''}
-          onChange={(e) => cambiar({ fecha: e.target.value || null })}
-        />
-        <fieldset>
-          <legend className="mb-1.5 text-sm font-semibold text-texto">Forma de pago</legend>
-          <div className="grid grid-cols-2 gap-2">
-            {Object.entries(FORMAS_PAGO).map(([clave, nombre]) => (
-              <label
-                key={clave}
-                className="relative flex h-12 cursor-pointer items-center justify-center rounded-xl border border-borde bg-suave/70 text-sm transition-all has-checked:border-marca has-checked:bg-marca has-checked:font-semibold has-checked:text-white has-focus-visible:outline-3 has-focus-visible:outline-acento"
-              >
-                <input
-                  type="radio"
-                  name="pago"
-                  className="sr-only"
-                  required
-                  checked={p.pago === clave}
-                  onChange={() => cambiar({ pago: clave as keyof typeof FORMAS_PAGO })}
-                />
-                {nombre}
-              </label>
-            ))}
-          </div>
-        </fieldset>
-      </div>
-      <Aviso error={error} />
-    </section>
-  );
-}
-
-function Formulario({ obra, vista, enviada }: { obra: VistaObra; vista: VistaCotizaciones; enviada: () => void }) {
-  const cache = useQueryClient();
-  const { lista, pedido } = obra;
-  const { comuna, despacho } = pedido;
-  const { cambiar: cambiarPedido } = usePedido(obra.id);
-  const completa = empresaCompleta(useUsuario().empresa);
-  const [id] = useState(() => crypto.randomUUID());
-
-  // Ubicación GPS opcional para calcular distancias reales desde el terreno.
-  const [gps, setGps] = useState<{ lat: number; lon: number } | null>(null);
-  const [buscandoGps, setBuscandoGps] = useState(false);
-  const [errorGps, setErrorGps] = useState<string | null>(null);
-
-  const usarGps = () => {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      return setErrorGps('Este navegador no entrega ubicación GPS.');
-    }
-    setErrorGps(null);
-    setBuscandoGps(true);
-    navigator.geolocation.getCurrentPosition(
-      ({ coords }) => {
-        const punto = { lat: coords.latitude, lon: coords.longitude };
-        setGps(punto);
-        setBuscandoGps(false);
-        const cercana = comunaMasCercana(punto.lat, punto.lon);
-        if (cercana && cercana !== comuna) cambiarPedido({ comuna: cercana });
-      },
-      () => {
-        setBuscandoGps(false);
-        setErrorGps('No pudimos leer tu ubicación. Revisa el permiso del navegador o elige la comuna.');
-      },
-      { enableHighAccuracy: true, timeout: 10_000 },
-    );
-  };
-
-  // Lo que ya va en otra solicitud parte sin marcar.
-  const pedidos = vista.cotizaciones.filter((c) => c.estado === 'enviada').flatMap((c) => c.items);
-  const cotizados = new Set(pedidos.map(firma));
-  const listas = vista.partidas.filter((p) => !p.impedimento);
-  const [sinPartida, setSinPartida] = useState(() => new Set(pedidos.flatMap((i) => i.partida ?? [])));
-  const [cambiosLista, setCambiosLista] = useState<Record<string, boolean>>({});
-  const marcada = (l: LineaLista) => cambiosLista[l.clave] ?? !cotizados.has(firma(l));
-  const materiales = lista.filter(marcada);
-  const partidas = listas.filter((p) => !sinPartida.has(p.partida));
-  const listo = materiales.length + partidas.length > 0;
-
-  // El agente decide el tipo con reglas fijas; la persona lo puede cambiar entre inmediata y a pedido.
-  const decision = decidirTipo(pedido, materiales, partidas.length);
-  const [otroTipo, setOtroTipo] = useState<TipoPedido | null>(null);
-  const tipo = otroTipo ?? decision.tipo;
-  const [otrasHoras, setOtrasHoras] = useState<number | null>(null);
-  const horas = otrasHoras ?? (tipo === 'rapido' ? 4 : 24);
-
-  /** Lo que la persona marcó o desmarcó sobre la propuesta. */
-  const [cambios, setCambios] = useState<Record<string, boolean>>({});
-  const [correos, setCorreos] = useState<Record<string, string>>({});
-  // Si todavía no elige comuna, igualmente mostramos Santiago por defecto para explorar cobertura, sin guardar comuna hasta que elija.
-  const comunaConsulta = comuna;
-  const {
-    data: p,
-    error: falla,
-    isFetching,
-  } = useQuery({
-    // La lista y la forma de pago cambian el precio de lista y quién calza.
-    queryKey: [
-      'envio',
-      comunaConsulta,
-      despacho,
-      gps?.lat ?? null,
-      gps?.lon ?? null,
-      tipo,
-      obra.id,
-      pedido.pago,
-      lista.map((m) => `${m.clave}:${m.cantidad}`).join(','),
-    ],
-    queryFn: () =>
-      api.armarEnvio(comunaConsulta!, despacho, {
-        ...(gps ? { lat: gps.lat, lon: gps.lon } : {}),
-        tipo,
-        obra: obra.id,
-        ...(pedido.pago ? { pago: pedido.pago } : {}),
-      }),
-    enabled: comunaConsulta !== null && listo,
-    staleTime: 5 * 60_000,
-  });
-
-  const marcado = (x: { id: string; elegido: boolean }) => cambios[x.id] ?? x.elegido;
-  const registrados = p?.registrados.filter(marcado) ?? [];
-  const nuevos = (p?.soloPractica ? [] : p?.nuevos.filter(marcado)) ?? [];
-  const total = registrados.length + nuevos.length;
-  const alternarProveedor = (idProv: string, actual: boolean) => setCambios((prev) => ({ ...prev, [idProv]: !actual }));
-
-  const casilla = (x: { id: string; elegido: boolean }, disabled = false) => (
-    <input
-      type="checkbox"
-      className={`${CASILLA} mt-0.5`}
-      disabled={disabled}
-      checked={!disabled && marcado(x)}
-      onChange={(e) => setCambios({ ...cambios, [x.id]: e.target.checked })}
-    />
-  );
-
-  // Todos los puntos ubicables en el mapa (registrados de ASWO con coordenadas + cercanos/demo).
-  const puntosMapa: PuntoFerreteria[] = p
-    ? [
-        ...p.registrados
-          .filter((r) => r.lat != null && r.lon != null)
-          .map(
-            (r): PuntoFerreteria => ({
-              id: r.id,
-              nombre: r.nombre,
-              origenDatos: 'registrado',
-              comuna: r.comuna ?? null,
-              direccion: r.direccion ?? null,
-              lat: r.lat!,
-              lon: r.lon!,
-              km: r.km ?? 0,
-              modalidad: r.modalidad ?? 'ambas',
-              tiempoEstimado: r.tiempoEstimado ?? null,
-              rubros: r.rubros,
-              zonas: r.zonas,
-              despacha: r.despacha,
-              practica: r.practica,
-              mejorOpcion: Boolean(r.mejorOpcion),
-              motivo: r.motivo,
-              correo: null,
-              telefono: null,
-              elegido: marcado(r),
-              seleccionable: true,
-            }),
-          ),
-        ...p.nuevos.map(
-          (n): PuntoFerreteria => ({
-            id: n.id,
-            nombre: n.nombre,
-            origenDatos: 'nuevo',
-            comuna: n.comuna,
-            direccion: n.direccion,
-            lat: n.lat,
-            lon: n.lon,
-            km: n.km,
-            modalidad: n.modalidad ?? 'inmediata',
-            tiempoEstimado: n.tiempoEstimado ?? null,
-            rubros: n.rubros ?? [],
-            zonas: [],
-            despacha: n.despacha ?? true,
-            practica: Boolean(n.practica),
-            mejorOpcion: Boolean(n.mejorOpcion),
-            motivo: n.motivo ?? '',
-            correo: n.correo,
-            telefono: n.telefono,
-            elegido: !p.soloPractica && marcado(n),
-            seleccionable: !p.soloPractica,
-          }),
-        ),
-      ].sort((a, b) => Number(b.mejorOpcion) - Number(a.mejorOpcion) || a.km - b.km)
-    : [];
-
-  const [abiertos, setAbiertos] = useState<Record<string, boolean>>({});
-  const [verMapa, setVerMapa] = useState(false);
-
-  const opciones: Opcion[] = p
-    ? [
-        ...p.registrados.map((x): Opcion => ({ clase: 'aswo', x })),
-        ...p.nuevos.map((x): Opcion => ({ clase: 'cercana', x })),
-      ]
-    : [];
-  const bloqueada = (o: Opcion) => o.clase === 'cercana' && Boolean(p?.soloPractica);
-  const propuesta = (o: Opcion) => o.x.elegido && !bloqueada(o);
-  // Lo que propuso el agente va primero; después, lo más cerca.
-  const orden = (a: Opcion, b: Opcion) =>
-    Number(propuesta(b)) - Number(propuesta(a)) ||
-    Number(Boolean(b.x.mejorOpcion)) - Number(Boolean(a.x.mejorOpcion)) ||
-    (a.x.km ?? 9999) - (b.x.km ?? 9999);
-  const practica = opciones.filter((o) => o.x.practica).sort(orden);
-  const reales = opciones.filter((o) => !o.x.practica).sort(orden);
-  const grupos: Grupo[] = [
-    {
-      clave: 'practica' as const,
-      titulo: 'Ferreterías de práctica',
-      ayuda:
-        'Empresas ficticias de ASWO para probar el flujo completo: reciben la solicitud y respondes tú desde su enlace. No se compra ni se cobra nada real.',
-      opciones: practica,
-    },
-    {
-      clave: 'reales' as const,
-      titulo: 'Ferreterías reales',
-      ayuda: reales.some(bloqueada)
-        ? 'Empresas reales cerca de tu obra. Con la clave de prueba de ASWO, a las del directorio no se les envía nada: se muestran como referencia.'
-        : 'Empresas reales cerca de tu obra, registradas en ASWO o del directorio público.',
-      opciones: reales,
-    },
-  ].filter((g) => g.opciones.length);
-  // Lo que se puede enviar va arriba.
-  if (!p?.soloPractica) grupos.reverse();
-  const VISIBLES = 4;
-  const visibles = (g: Grupo) =>
-    abiertos[g.clave] ? g.opciones : g.opciones.slice(0, Math.max(VISIBLES, g.opciones.filter(propuesta).length));
-
-  const fila = (o: Opcion) => {
-    const { x } = o;
-    const fija = bloqueada(o);
-    const activo = !fija && marcado(x);
-    const precio = o.clase === 'aswo' ? o.x.precioLista : null;
-    // El precio va en su propia línea: no se repite en el motivo.
-    const motivo =
-      o.clase === 'aswo'
-        ? o.x.motivo
-            .split(' · ')
-            .filter((t) => !t.startsWith('Precio de lista'))
-            .join(' · ')
-        : null;
-    const sinCorreo = o.clase === 'cercana' && !o.x.correo;
-    const sello = fija ? null : x.mejorOpcion ? 'Mejor opción' : x.elegido ? 'Recomendado' : null;
-    return (
-      <div
-        key={x.id}
-        className={`rounded-lg border px-3 py-2.5 text-sm transition-colors ${
-          activo ? 'border-marca/50 bg-white' : 'border-borde bg-white'
-        } ${fija ? 'opacity-60' : ''}`}
-      >
-        <label className="flex items-start gap-3">
-          {casilla(x, fija)}
-          <span className="min-w-0 flex-1 break-words">
-            <span className="flex flex-wrap items-center gap-1.5">
-              <span className="font-semibold text-marca">{x.nombre.replace(/\s*\(Demo\)$/, '')}</span>
-              {sello ? <Etiqueta tono="acento">{sello}</Etiqueta> : null}
-              {o.clase === 'aswo' ? <Confianza origen={o.x.origen} /> : <Etiqueta tono="gris">Directorio</Etiqueta>}
-            </span>
-            <span className="mt-0.5 block text-xs text-tenue">
-              {[x.km != null ? `A ${textoKm(x.km)}` : null, x.tiempoEstimado, x.comuna].filter(Boolean).join(' · ')}
-            </span>
-            {precio ? (
-              <span className="mt-0.5 block text-xs font-semibold text-emerald-700">
-                Precio de lista ${numero(precio.total)} · {precio.cubiertos} de {precio.pedidos} materiales
-              </span>
-            ) : null}
-            {motivo ? <span className="mt-0.5 block text-xs text-tenue">{motivo}</span> : null}
-            {sinCorreo && !fija ? <span className="mt-0.5 block text-xs text-tenue">Sin correo publicado</span> : null}
-          </span>
-        </label>
-        {sinCorreo && activo ? (
-          <input
-            type="email"
-            required
-            maxLength={200}
-            aria-label={`Correo de ${x.nombre}`}
-            placeholder="Correo para cotizar"
-            value={correos[x.id] ?? ''}
-            onChange={(e) => setCorreos({ ...correos, [x.id]: e.target.value })}
-            className={`${CAJA} mt-2 h-10`}
-          />
-        ) : null}
-      </div>
-    );
-  };
-
-  const [problema, setProblema] = useState<string | null>(null);
-  const enviar = useMutation({
-    mutationFn: (d: PedirCotizacion) => api.pedirCotizacion(obra.id, d),
-    // También si falla: la solicitud pudo quedar registrada o la lista pudo cambiar.
-    onSettled: () =>
-      Promise.all([
-        cache.invalidateQueries({ queryKey: claveCotizaciones(obra.id) }),
-        cache.invalidateQueries({ queryKey: ['obra', obra.id] }),
-        cache.invalidateQueries({ queryKey: ['obras'] }),
-      ]),
-    onSuccess: enviada,
-  });
-  const alEnviar = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const f = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
-    const r = PedirCotizacion.safeParse({
-      id,
-      partidas: partidas.map(({ partida, huella }) => ({ partida, huella })),
-      materiales: materiales.map(({ clave, cantidad }) => ({ clave, cantidad })),
-      proveedores: registrados.map((x) => x.id),
-      nuevos: nuevos.map((n) => ({ id: n.id, correo: n.correo ?? correos[n.id] ?? '' })),
-      direccion: despacho ? `${f.calle?.trim()}, ${comuna}` : null,
-      fecha: pedido.fecha,
-      horas,
-      notas: f.notas || null,
-      pago: pedido.pago,
-      tipo,
-    });
-    if (r.success) enviar.mutate(r.data);
-    setProblema(r.success ? null : (r.error.issues[0]?.message ?? 'Revisa los datos.'));
-  };
-
-  return (
-    <form onSubmit={alEnviar} className="space-y-4">
-      {/* Selector visual de modalidad: Entrega inmediata (Pedido rápido) vs A pedido (Compra calzada) */}
-      <section className={`${TARJETA} space-y-3.5 p-4 text-sm`}>
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div>
-            <h3 className="text-base font-bold">Modalidad del pedido</h3>
-            <p className="text-xs text-tenue">
-              {otroTipo ? 'Modalidad elegida por ti.' : decision.motivo}
-            </p>
-          </div>
-          <label className="flex items-center gap-2 text-xs font-semibold text-texto">
-            <span>Plazo:</span>
-            <select
-              value={horas}
-              onChange={(e) => setOtrasHoras(Number(e.target.value))}
-              className="h-9 rounded-lg border border-borde bg-suave/80 px-2.5 text-xs font-semibold text-marca outline-none focus:border-marca"
-            >
-              <option value="4">4 h hábiles</option>
-              <option value="24">24 h hábiles</option>
-              <option value="48">48 h hábiles</option>
-            </select>
-          </label>
-        </div>
-
-        <div className="grid gap-2.5 @lg:grid-cols-2">
-          {(
-            [
-              {
-                clave: 'rapido' as const,
-                titulo: TIPOS_PEDIDO.rapido,
-                sub: 'Entrega inmediata · stock de ferreterías cercanas',
-                Icono: Zap,
-                badge: 'bg-emerald-50 text-emerald-800',
-              },
-              {
-                clave: 'calzada' as const,
-                titulo: TIPOS_PEDIDO.calzada,
-                sub: 'A pedido · distribuidoras, volumen o especificación',
-                Icono: Truck,
-                badge: 'bg-indigo-50 text-indigo-800',
-              },
-            ] as const
-          ).map(({ clave, titulo, sub, Icono, badge }) => {
-            const activo = tipo === clave;
-            const sugerido = decision.tipo === clave;
-            return (
-              <button
-                key={clave}
-                type="button"
-                aria-pressed={activo}
-                onClick={() => {
-                  setOtroTipo(clave === decision.tipo ? null : clave);
-                  setOtrasHoras(null);
-                }}
-                className={`flex items-start gap-3 rounded-xl border p-3.5 text-left transition-all active:scale-[0.99] ${
-                  activo
-                    ? 'border-marca bg-marca/[0.03] ring-2 ring-marca/15'
-                    : 'border-borde bg-white hover:border-marca/35 hover:bg-suave/40'
-                }`}
-              >
-                <span
-                  className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
-                    activo ? 'bg-marca text-acento' : badge
-                  }`}
-                >
-                  <Icono size={19} aria-hidden />
-                </span>
-                <span className="min-w-0 flex-1 space-y-0.5">
-                  <span className="flex flex-wrap items-center gap-1.5 font-bold text-marca">
-                    {titulo}
-                    {sugerido ? (
-                      <span className="inline-flex items-center gap-0.5 rounded-full bg-acento-fondo px-2 py-0.5 text-[10px] font-bold text-acento-texto">
-                        <Sparkles size={10} aria-hidden /> Sugerido
-                      </span>
-                    ) : null}
-                  </span>
-                  <span className="block text-xs text-tenue">{sub}</span>
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      <Entrega
-        obra={obra}
-        gps={gps}
-        buscandoGps={buscandoGps}
-        errorGps={errorGps}
-        usarGps={usarGps}
-        limpiarGps={() => setGps(null)}
-      />
-
-      <fieldset className={`${TARJETA} relative space-y-2 p-4`}>
-        <legend className="sr-only">Qué cotizar</legend>
-        <h3 className="mb-2 font-bold" aria-hidden>
-          Qué cotizar ({materiales.length + partidas.length})
-        </h3>
-        {lista.map((l) => (
-          <label
-            key={l.clave}
-            className="flex items-start gap-3 rounded-xl border border-borde p-3 text-sm transition-colors hover:border-marca/35"
-          >
-            <input
-              type="checkbox"
-              className={`${CASILLA} mt-0.5`}
-              checked={marcada(l)}
-              onChange={(e) => setCambiosLista({ ...cambiosLista, [l.clave]: e.target.checked })}
-            />
-            <span className="min-w-0 break-words">
-              <span className="font-semibold">{l.nombre}</span>
-              <span className="block text-xs text-tenue">
-                {numero(l.cantidad)} × {l.unidad}
-                {cotizados.has(firma(l)) ? ' · Ya lo cotizaste' : ''}
-              </span>
-            </span>
-          </label>
-        ))}
-        {vista.partidas.length ? (
-          <>
-            {lista.length ? <h4 className="pt-2 text-sm font-semibold">De la especificación</h4> : null}
-            <Partidas
-              partidas={vista.partidas}
-              elegidas={new Set(partidas.map((x) => x.partida))}
-              alternar={(x) => setSinPartida(alternar(sinPartida, x))}
-            />
-          </>
-        ) : null}
-        {listo ? null : <p className="text-sm text-tenue">Marca al menos un material para buscar proveedores.</p>}
-      </fieldset>
-
-      <section className={`${TARJETA} space-y-4 p-4`} aria-live="polite">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div>
-            <h3 className="flex items-center gap-2 font-bold">
-              <Sparkles size={18} className="text-acento-texto" aria-hidden />
-              Proveedores
-            </h3>
-            <p className="text-sm text-tenue">
-              {!comuna
-                ? 'Elige tu comuna o usa tu ubicación GPS para ver las ferreterías cercanas y sus distancias.'
-                : 'El agente elige por distancia, cobertura y condiciones. Nada sale sin tu aprobación.'}
-            </p>
-          </div>
-          {!comuna ? (
-            <Boton estilo="borde" onClick={usarGps} cargando={buscandoGps}>
-              <LocateFixed size={15} aria-hidden />
-              Ubicarme
-            </Boton>
-          ) : null}
-        </div>
-        <Aviso error={falla} />
-        {isFetching && !p ? <Cargando texto="Calculando distancias y buscando ferreterías…" /> : null}
-
-        {p && listo ? (
-          <>
-            {/* 1. Lo que propone el agente, en una frase. */}
-            <p className="flex gap-2 rounded-xl bg-suave/70 px-3.5 py-3 text-sm text-texto">
-              <Sparkles size={16} className="mt-0.5 shrink-0 text-acento-texto" aria-hidden />
-              <span>{p.resumen}</span>
-            </p>
-
-            <div className="flex items-baseline justify-between gap-2">
-              <h4 className="text-sm font-bold text-marca">¿A quién se envía?</h4>
-              <span className="text-xs text-tenue">
-                {total} de {MAX_PROVEEDORES_ENVIO} seleccionados
-              </span>
-            </div>
-
-            {/* 2. Un bloque por tipo: práctica y reales nunca se mezclan. */}
-            {grupos.map((g) => {
-              const vistos = visibles(g);
-              const elegidas = g.opciones.filter((o) => !bloqueada(o) && marcado(o.x)).length;
-              const demo = g.clave === 'practica';
-              return (
-                <fieldset
-                  key={g.clave}
-                  className={`space-y-2 rounded-xl p-3 ${
-                    demo ? 'border border-dashed border-violet-300 bg-violet-50/50' : 'border border-borde bg-suave/30'
-                  }`}
-                >
-                  <legend className="sr-only">{g.titulo}</legend>
-                  <div className="flex items-start gap-2.5 pb-1">
-                    <span
-                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
-                        demo ? 'bg-violet-100 text-violet-700' : 'bg-marca text-white'
-                      }`}
-                    >
-                      {demo ? <FlaskConical size={16} aria-hidden /> : <Store size={16} aria-hidden />}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="flex flex-wrap items-baseline gap-x-2 text-sm font-bold text-marca">
-                        {g.titulo}
-                        <span className="text-xs font-normal text-tenue">
-                          {elegidas} de {g.opciones.length} elegidas
-                        </span>
-                      </span>
-                      <span className="block text-xs text-tenue">{g.ayuda}</span>
-                    </span>
-                  </div>
-                  {vistos.map((o) => fila(o))}
-                  {g.opciones.length > VISIBLES && (abiertos[g.clave] || vistos.length < g.opciones.length) ? (
-                    <button
-                      type="button"
-                      onClick={() => setAbiertos({ ...abiertos, [g.clave]: !abiertos[g.clave] })}
-                      className="inline-flex items-center gap-1 px-1 text-xs font-semibold text-marca hover:underline"
-                    >
-                      <ChevronDown
-                        size={14}
-                        className={`transition-transform ${abiertos[g.clave] ? 'rotate-180' : ''}`}
-                        aria-hidden
-                      />
-                      {abiertos[g.clave] ? 'Ver menos' : `Ver ${g.opciones.length - vistos.length} más`}
-                    </button>
-                  ) : null}
-                  {!demo && g.opciones.some((o) => o.clase === 'cercana') ? (
-                    <p className="px-1 text-[11px] text-tenue">
-                      Distancias en línea recta. Directorio de{' '}
-                      <a
-                        href="https://www.openstreetmap.org/copyright"
-                        target="_blank"
-                        rel="noreferrer"
-                        className="underline"
-                      >
-                        OpenStreetMap
-                      </a>
-                      .
-                    </p>
-                  ) : null}
-                </fieldset>
-              );
-            })}
-            {grupos.length ? null : (
-              <p className="text-sm text-tenue">No encontramos proveedores para esta comuna. Prueba con otra o usa tu ubicación.</p>
-            )}
-            {p.registrados.some((r) => r.precioLista) ? (
-              <p className="text-[11px] text-tenue">El precio de lista es referencia: el definitivo llega en la cotización.</p>
-            ) : null}
-
-            {/* 3. El mapa, a pedido. */}
-            {puntosMapa.length ? (
-              <div className="rounded-xl border border-borde">
-                <button
-                  type="button"
-                  aria-expanded={verMapa}
-                  onClick={() => setVerMapa(!verMapa)}
-                  className="flex w-full items-center justify-between gap-2 px-3.5 py-3 text-left text-sm font-semibold text-marca"
-                >
-                  <span className="inline-flex items-center gap-1.5">
-                    <MapPin size={15} aria-hidden /> Ver en el mapa
-                  </span>
-                  <ChevronDown size={16} className={`transition-transform ${verMapa ? 'rotate-180' : ''}`} aria-hidden />
-                </button>
-                {verMapa ? (
-                  <div className="border-t border-borde p-2">
-                    <MapaFerreterias
-                      origen={p.origen}
-                      puntos={puntosMapa}
-                      cargando={isFetching}
-                      buscandoGps={buscandoGps}
-                      usarGps={usarGps}
-                      alternar={(pt) => alternarProveedor(pt.id, pt.elegido)}
-                    />
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-          </>
-        ) : null}
-
-        <label className="block text-sm font-semibold text-texto">
-          <span className="mb-1.5 block">Nota para los proveedores (opcional)</span>
-          <textarea name="notas" rows={2} maxLength={1800} className={`${CAJA} py-2.5 font-normal`} />
-        </label>
-        {total > MAX_PROVEEDORES_ENVIO ? <Aviso error={`Elige hasta ${MAX_PROVEEDORES_ENVIO} proveedores.`} /> : null}
-        <Aviso error={problema ?? enviar.error ?? (enviar.data?.estado === 'error' ? enviar.data.error : null)} />
-        {completa ? null : <p className="text-sm text-acento-texto">Antes de enviar, guarda los datos de tu empresa.</p>}
-        <Boton
-          type="submit"
-          cargando={enviar.isPending}
-          disabled={!listo || !completa || !total || total > MAX_PROVEEDORES_ENVIO}
-          className="w-full"
-        >
-          <Send size={16} aria-hidden />
-          {total ? `Aprobar y enviar a ${total} ${total === 1 ? 'proveedor' : 'proveedores'}` : 'Aprobar y enviar'}
-        </Boton>
-      </section>
-    </form>
-  );
-}
-
-export function PanelPedido({ obra, enviada }: { obra: VistaObra; enviada: () => void }) {
-  const { data: vista, error } = useCotizaciones(obra.id);
-  if (!vista) return error ? <Aviso error={error} /> : <Cargando />;
-  if (!obra.lista.length && !vista.partidas.length) {
-    return (
-      <p className="rounded-xl border border-dashed border-borde bg-white p-10 text-center text-sm text-tenue">
-        Primero dime qué materiales necesitas.
       </p>
     );
   }
   return (
+    <section className={`${TARJETA} space-y-3 p-5`}>
+      <div>
+        <h3 className="text-base font-bold text-marca">Datos de tu empresa</h3>
+        <p className="text-sm text-tenue">Los proveedores los necesitan para cotizar y facturar. Se piden una sola vez.</p>
+      </div>
+      <FormularioEmpresa listo={() => setEditando(false)} />
+    </section>
+  );
+}
+
+/** Ubicación, fecha y pago. El agente completa los mismos datos desde la conversación. */
+function Datos({ obra, seguir }: { obra: VistaObra; seguir: () => void }) {
+  const { pedido: p } = obra;
+  const { error, cambiar } = usePedido(obra.id);
+  const completa = empresaCompleta(useUsuario().empresa);
+  const punto = puntoDeDireccion(p.calle);
+  const [escrita, setEscrita] = useState(!punto && Boolean(p.comuna || p.calle));
+  const [conFecha, setConFecha] = useState(p.fecha !== null);
+  const [buscando, setBuscando] = useState(false);
+  const [errorGps, setErrorGps] = useState<string | null>(null);
+
+  const ubicarme = () => {
+    setEscrita(false);
+    setErrorGps(null);
+    if (!navigator.geolocation) return setErrorGps('Este navegador no entrega tu ubicación. Escribe la dirección.');
+    setBuscando(true);
+    navigator.geolocation.getCurrentPosition(
+      ({ coords: { latitude, longitude } }) => {
+        setBuscando(false);
+        cambiar({ comuna: comunaMasCercana(latitude, longitude) || null, calle: direccionDePunto(latitude, longitude) });
+      },
+      () => {
+        setBuscando(false);
+        setErrorGps('No pudimos leer tu ubicación. Revisa el permiso del navegador o escribe la dirección.');
+      },
+      { enableHighAccuracy: true, timeout: 10_000 },
+    );
+  };
+  const escribir = () => {
+    setEscrita(true);
+    setErrorGps(null);
+    if (punto) cambiar({ calle: null });
+  };
+
+  const faltan = [
+    ...faltaEnPedido(p),
+    conFecha && !p.fecha ? 'la fecha' : '',
+    completa ? '' : 'los datos de tu empresa',
+  ].filter(Boolean);
+
+  return (
     <div className="space-y-4">
+      <Titulo titulo="Tres datos y lo pido por ti">
+        Con esto busco a los proveedores y te recomiendo cómo pedir tus materiales.
+      </Titulo>
+
+      <Pregunta n={1} titulo="¿Dónde los necesitas?">
+        <div className="grid gap-3 @lg:grid-cols-2">
+          <Opcion
+            grupo="ubicacion"
+            activa={!escrita && (buscando || punto !== null)}
+            elegir={ubicarme}
+            Icono={LocateFixed}
+            titulo="Mi ubicación actual"
+            detalle="Uso el GPS de este equipo"
+          />
+          <Opcion
+            grupo="ubicacion"
+            activa={escrita}
+            elegir={escribir}
+            Icono={MapPin}
+            titulo="Una dirección específica"
+            detalle="Escribe la calle y la comuna"
+          />
+        </div>
+        {buscando ? (
+          <p role="status" className="flex items-center gap-2 text-sm text-tenue">
+            <LoaderCircle size={16} className="animate-spin" aria-hidden /> Buscando tu ubicación…
+          </p>
+        ) : punto && !escrita ? (
+          <p className="flex flex-wrap items-center gap-x-2 rounded-lg bg-emerald-50 px-3 py-2.5 text-sm text-emerald-800">
+            <CircleCheck size={16} className="shrink-0" aria-hidden />
+            <span>
+              Estás en <strong>{p.comuna}</strong>.
+            </span>
+            <button type="button" onClick={ubicarme} className="ml-auto font-semibold underline">
+              Actualizar
+            </button>
+          </p>
+        ) : null}
+        <Aviso error={errorGps} />
+        {escrita ? (
+          <div className="grid gap-3 @lg:grid-cols-2">
+            {p.despacho ? (
+              <Campo
+                // Si el agente anota otra dirección, el campo la muestra.
+                key={p.calle}
+                etiqueta="Calle y número"
+                defaultValue={p.calle ?? ''}
+                placeholder="Av. Pajaritos 1234"
+                maxLength={250}
+                onBlur={(e) => {
+                  const calle = e.target.value.trim();
+                  if (calle !== (p.calle ?? '') && (!calle || calle.length >= 3)) cambiar({ calle: calle || null });
+                }}
+              />
+            ) : null}
+            <label className="block text-sm font-semibold text-texto">
+              <span className="mb-1.5 block">Comuna</span>
+              <select
+                value={p.comuna ?? ''}
+                onChange={(e) => cambiar({ comuna: e.target.value || null })}
+                className={`${CAJA} h-12 font-normal`}
+              >
+                <option value="">Elige la comuna</option>
+                {OPCIONES}
+              </select>
+            </label>
+          </div>
+        ) : null}
+        <label className="flex min-h-11 items-center gap-3 text-sm">
+          <input
+            type="checkbox"
+            className={CASILLA}
+            checked={!p.despacho}
+            onChange={(e) => cambiar({ despacho: !e.target.checked })}
+          />
+          Los retiro yo en la ferretería
+        </label>
+      </Pregunta>
+
+      <Pregunta n={2} titulo="¿Para cuándo?">
+        <div className="grid gap-3 @lg:grid-cols-2">
+          <Opcion
+            grupo="fecha"
+            activa={!conFecha}
+            elegir={() => {
+              setConFecha(false);
+              if (p.fecha) cambiar({ fecha: null });
+            }}
+            Icono={Zap}
+            titulo="Lo antes posible"
+            detalle="Priorizo a quien entregue primero"
+          />
+          <Opcion
+            grupo="fecha"
+            activa={conFecha}
+            elegir={() => setConFecha(true)}
+            Icono={CalendarDays}
+            titulo="En una fecha"
+            detalle={p.fecha ? `A más tardar el ${dia(p.fecha)}` : 'Elige el día en que los necesitas'}
+          />
+        </div>
+        {conFecha ? (
+          <Campo
+            etiqueta="Fecha requerida"
+            type="date"
+            min={hoy()}
+            value={p.fecha ?? ''}
+            onChange={(e) => cambiar({ fecha: e.target.value || null })}
+          />
+        ) : null}
+      </Pregunta>
+
+      <Pregunta n={3} titulo="¿Cómo pagas?">
+        <div className="grid gap-3 @lg:grid-cols-2">
+          <Opcion
+            grupo="pago"
+            activa={p.pago === 'contado'}
+            elegir={() => cambiar({ pago: 'contado' })}
+            Icono={Banknote}
+            titulo={FORMAS_PAGO.contado}
+            detalle="Transfieres cuando llega la factura"
+          />
+          <Opcion
+            grupo="pago"
+            activa={p.pago === 'credito'}
+            elegir={() => cambiar({ pago: 'credito' })}
+            Icono={CreditCard}
+            titulo={FORMAS_PAGO.credito}
+            detalle="Busco proveedores que den crédito"
+          />
+        </div>
+      </Pregunta>
+
       <Empresa />
-      {/* Con otro envío empieza un formulario nuevo: así no repite el anterior. */}
-      <Formulario key={vista.cotizaciones.length} obra={obra} vista={vista} enviada={enviada} />
+      <Aviso error={error} />
+      <div className="space-y-2">
+        <Boton className="min-h-12 w-full" disabled={faltan.length > 0 || buscando} onClick={seguir}>
+          <Sparkles size={17} aria-hidden />
+          Continuar
+        </Boton>
+        {faltan.length ? (
+          <p className="text-center text-sm text-tenue">Falta {new Intl.ListFormat('es').format(faltan)}.</p>
+        ) : null}
+      </div>
     </div>
   );
+}
+
+const PLANES: Record<TipoPedido, { Icono: LucideIcon; tono: string; resumen: string; detalle: string }> = {
+  rapido: {
+    Icono: Zap,
+    tono: 'bg-marca/[0.06] text-marca',
+    resumen: 'Stock de ferreterías cercanas',
+    detalle: 'Para tener precio hoy y recibir lo que ya está en bodega.',
+  },
+  calzada: {
+    Icono: Truck,
+    tono: 'bg-acento-fondo text-acento-texto',
+    resumen: 'A pedido, con distribuidores',
+    detalle: 'Para calzar el producto, la cantidad y el plazo exactos, y mejorar el precio.',
+  },
+};
+
+type Resultado = { estado: 'enviada' } | { estado: 'error'; error: string };
+
+function Plan({ plan, enviando, resultado }: { plan: PlanEnvio; enviando: boolean; resultado: Resultado | undefined }) {
+  const { Icono, tono, resumen, detalle } = PLANES[plan.tipo];
+  const lista = plan.proveedores
+    .filter((p) => p.precioLista)
+    .sort((a, b) => b.precioLista!.cubiertos - a.precioLista!.cubiertos || a.precioLista!.total - b.precioLista!.total)[0];
+  return (
+    <article className={`${TARJETA} flex flex-col p-5 sm:p-6`}>
+      <div className="flex items-start justify-between gap-3">
+        <span className={`flex h-14 w-14 items-center justify-center rounded-full ${tono}`}>
+          <Icono size={26} aria-hidden />
+        </span>
+        {enviando ? (
+          <LoaderCircle size={20} className="animate-spin text-tenue" aria-label="Enviando" />
+        ) : resultado?.estado === 'enviada' ? (
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
+            <CircleCheck size={14} aria-hidden /> Enviado
+          </span>
+        ) : null}
+      </div>
+      <h3 className="mt-4 text-lg font-bold text-marca">{TIPOS_PEDIDO[plan.tipo]}</h3>
+      <p className="text-sm font-medium text-texto">{resumen}</p>
+      <p className="mt-2 flex-1 text-sm text-tenue">{detalle}</p>
+      <p className="mt-4 flex w-fit items-center gap-1.5 rounded-full bg-suave px-3 py-1 text-xs font-medium text-texto">
+        <Clock size={14} className="text-acento-texto" aria-hidden />
+        Responden en {plan.horas} h hábiles
+      </p>
+      {lista ? (
+        <p className="mt-3 text-sm">
+          Desde <strong>{pesos(lista.precioLista!.total)}</strong>{' '}
+          <span className="text-tenue">
+            según lista, por {lista.precioLista!.cubiertos} de {lista.precioLista!.pedidos} materiales
+          </span>
+        </p>
+      ) : null}
+      <details className="group mt-3 border-t border-borde pt-2 text-sm">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 font-semibold text-marca">
+          Se lo pido a {contar(plan.proveedores.length, 'proveedor', 'proveedores')}
+          <ChevronDown size={16} className="transition-transform group-open:rotate-180" aria-hidden />
+        </summary>
+        <ul className="space-y-1.5 pb-1">
+          {plan.proveedores.map((p) => (
+            <li key={p.id} className="flex justify-between gap-3">
+              <span className="min-w-0 break-words">{p.nombre.replace(/\s*\(Demo\)$/, '')}</span>
+              <span className="shrink-0 text-tenue">
+                {p.km !== null ? `${p.km.toLocaleString('es-CL', { maximumFractionDigits: 1 })} km` : p.comuna}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </details>
+      {resultado?.estado === 'error' ? (
+        <div className="mt-3">
+          <Aviso error={resultado.error} />
+        </div>
+      ) : null}
+    </article>
+  );
+}
+
+/** Para reconocer lo que ya se pidió antes. */
+const firma = (x: { nombre: string; unidad: string }) => `${x.nombre}|${x.unidad}`;
+
+/** Lo que falta pedir: si ya está todo pedido, se vuelve a pedir completo. */
+function porPedir(obra: VistaObra, vista: VistaCotizaciones) {
+  const listas = vista.partidas.filter((p) => !p.impedimento);
+  const items = vista.cotizaciones.filter((c) => c.estado === 'enviada').flatMap((c) => c.items);
+  const pedidos = new Set(items.map(firma));
+  const partidas = new Set(items.flatMap((i) => i.partida ?? []));
+  const nuevos = {
+    materiales: obra.lista.filter((l) => !pedidos.has(firma(l))),
+    partidas: listas.filter((p) => !partidas.has(p.partida)),
+  };
+  const hay = nuevos.materiales.length + nuevos.partidas.length > 0;
+  return { hay, ...(hay ? nuevos : { materiales: obra.lista, partidas: listas }) };
+}
+
+/** El agente recomienda las dos formas de pedir. "Empezar" es la aprobación: ahí salen ambas. */
+function Recomendado({
+  obra,
+  vista,
+  volver,
+  verOfertas,
+}: {
+  obra: VistaObra;
+  vista: VistaCotizaciones;
+  volver: () => void;
+  verOfertas: () => void;
+}) {
+  const cache = useQueryClient();
+  const { pedido: p } = obra;
+  // Se fija al entrar: al enviar cambia lo que ya está pedido.
+  const [{ materiales, partidas }] = useState(() => porPedir(obra, vista));
+  const [ids, setIds] = useState(() => ({ rapido: crypto.randomUUID(), calzada: crypto.randomUUID() }));
+  const [resultados, setResultados] = useState<Partial<Record<TipoPedido, Resultado>>>({});
+  const sinAprobar = vista.partidas.filter((x) => x.impedimento).length;
+  const total = materiales.length + partidas.length;
+  const punto = puntoDeDireccion(p.calle);
+
+  const { data, error, isFetching, refetch } = useQuery({
+    queryKey: ['envio', obra.id, p.comuna, p.despacho, p.calle, p.pago, obra.lista.map((m) => `${m.clave}:${m.cantidad}`).join()],
+    queryFn: () =>
+      api.recomendarEnvio({ comuna: p.comuna!, despacho: p.despacho, obra: obra.id, pago: p.pago!, punto }),
+    staleTime: 5 * 60_000,
+  });
+
+  const enviarPlan = async ({ tipo, horas, proveedores }: PlanEnvio): Promise<Resultado> => {
+    const r = PedirCotizacion.safeParse({
+      id: ids[tipo],
+      partidas: partidas.map(({ partida, huella }) => ({ partida, huella })),
+      materiales: materiales.map(({ clave, cantidad }) => ({ clave, cantidad })),
+      proveedores: proveedores.filter((x) => !x.correo).map((x) => x.id),
+      nuevos: proveedores.flatMap((x) => (x.correo ? [{ id: x.id, correo: x.correo }] : [])),
+      direccion: p.despacho ? `${p.calle}, ${p.comuna}` : null,
+      fecha: p.fecha,
+      horas,
+      notas: null,
+      pago: p.pago,
+      tipo,
+    });
+    if (!r.success) return { estado: 'error', error: r.error.issues[0]?.message ?? 'Revisa los datos.' };
+    try {
+      const c: Cotizacion = await api.pedirCotizacion(obra.id, r.data);
+      if (c.estado !== 'error') return { estado: 'enviada' };
+      // Quedó registrada como fallida: otro intento es otra solicitud.
+      setIds((v) => ({ ...v, [tipo]: crypto.randomUUID() }));
+      return { estado: 'error', error: c.error ?? 'No se pudo enviar.' };
+    } catch (e) {
+      return { estado: 'error', error: e instanceof Error ? e.message : 'No se pudo enviar.' };
+    }
+  };
+
+  const pendientes = (data?.planes ?? []).filter((x) => resultados[x.tipo]?.estado !== 'enviada');
+  const empezar = useMutation({
+    // Van a la vez y por separado: si una falla, la otra sale igual.
+    mutationFn: (planes: PlanEnvio[]) =>
+      Promise.all(
+        planes.map(async (x) => {
+          const r = await enviarPlan(x);
+          setResultados((v) => ({ ...v, [x.tipo]: r }));
+          return r;
+        }),
+      ),
+    onSuccess: async (r) => {
+      await Promise.all([
+        cache.invalidateQueries({ queryKey: claveCotizaciones(obra.id) }),
+        cache.invalidateQueries({ queryKey: ['obra', obra.id] }),
+        cache.invalidateQueries({ queryKey: ['obras'] }),
+      ]);
+      if (r.every((x) => x.estado === 'enviada')) verOfertas();
+    },
+  });
+
+  const regresar = (
+    <button
+      type="button"
+      onClick={volver}
+      disabled={empezar.isPending}
+      className="flex min-h-11 items-center gap-1.5 text-sm font-medium text-tenue hover:text-marca disabled:opacity-60"
+    >
+      <ArrowLeft size={16} aria-hidden /> Cambiar los datos
+    </button>
+  );
+
+  if (error) {
+    return (
+      <div className="space-y-4">
+        {regresar}
+        <Aviso error={error} />
+        <Boton estilo="borde" cargando={isFetching} onClick={() => void refetch()}>
+          Intentar de nuevo
+        </Boton>
+      </div>
+    );
+  }
+  if (!data) {
+    return (
+      <div role="status" className={`${TARJETA} flex flex-col items-center px-6 py-16 text-center`}>
+        <span className="flex h-16 w-16 items-center justify-center rounded-full bg-marca text-acento">
+          <Sparkles size={28} className="animate-pulse" aria-hidden />
+        </span>
+        <p className="mt-5 text-lg font-bold text-marca">Preparando tu pedido</p>
+        <p className="mt-1 max-w-sm text-sm text-tenue">
+          Busco quién llega a {p.comuna}, comparo precios de lista y reviso quién acepta tu forma de pago.
+        </p>
+      </div>
+    );
+  }
+  if (!data.planes.length) {
+    return (
+      <div className="space-y-4">
+        {regresar}
+        <p className={`${TARJETA} p-8 text-center text-sm text-tenue`}>
+          No encontré proveedores que lleguen a {data.comuna}. Prueba con otra ubicación o con retiro en tienda.
+        </p>
+      </div>
+    );
+  }
+
+  const ambos = data.planes.length === 2;
+  const destinatarios = pendientes.reduce((s, x) => s + x.proveedores.length, 0);
+  const fallaron = Object.values(resultados).some((r) => r.estado === 'error');
+  const salioAlguno = Object.values(resultados).some((r) => r.estado === 'enviada');
+  return (
+    <div className="space-y-4">
+      {regresar}
+      <Titulo titulo={ambos ? 'Te recomiendo pedir por las dos vías' : 'Te recomiendo este pedido'}>
+        {ambos
+          ? 'Mando las dos solicitudes a la vez, comparo lo que respondan y te digo cuál conviene.'
+          : 'Para tu ubicación y forma de pago solo hay proveedores de este tipo.'}
+      </Titulo>
+
+      <div className="grid gap-4 @2xl:grid-cols-2">
+        {data.planes.map((x) => (
+          <Plan
+            key={x.tipo}
+            plan={x}
+            enviando={empezar.isPending && resultados[x.tipo]?.estado !== 'enviada'}
+            resultado={resultados[x.tipo]}
+          />
+        ))}
+      </div>
+
+      <section className={`${TARJETA} flex flex-col gap-4 p-5 @lg:flex-row @lg:items-center @lg:justify-between`}>
+        <div className="min-w-0">
+          <p className="text-lg font-bold text-marca">{fallaron ? 'Algo no salió' : '¿Empezamos?'}</p>
+          <p className="text-sm text-tenue">
+            {fallaron
+              ? 'Puedes intentar de nuevo lo que falló: lo que ya salió no se repite.'
+              : `Pido ${contar(total, 'material', 'materiales')} a ${contar(destinatarios, 'proveedor', 'proveedores')}, ${
+                  p.despacho ? `con despacho en ${p.comuna}` : 'con retiro en tienda'
+                }, ${p.fecha ? `para el ${dia(p.fecha)}` : 'lo antes posible'}. No se compra nada sin tu aprobación.`}
+          </p>
+          {sinAprobar ? (
+            <p className="mt-1 text-sm text-acento-texto">
+              {contar(sinAprobar, 'partida de la especificación no va', 'partidas de la especificación no van')}: falta
+              revisarlas.
+            </p>
+          ) : null}
+        </div>
+        <div className="flex shrink-0 flex-wrap gap-2">
+          {salioAlguno && !empezar.isPending ? (
+            <Boton estilo="borde" className="min-h-12" onClick={verOfertas}>
+              Ver respuestas
+            </Boton>
+          ) : null}
+          <Boton
+            className="min-h-12 flex-1 px-6"
+            cargando={empezar.isPending}
+            disabled={!pendientes.length || !total}
+            onClick={() => empezar.mutate(pendientes)}
+          >
+            {empezar.isPending ? (
+              'Enviando…'
+            ) : (
+              <>
+                <Send size={17} aria-hidden />
+                {fallaron ? 'Reintentar' : 'Sí, empezar'}
+              </>
+            )}
+          </Boton>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+/** Todo lo de la lista ya está pedido: se sigue en Ofertas, o se pide otra vez. */
+function YaPedido({ vista, verOfertas, otra }: { vista: VistaCotizaciones; verOfertas: () => void; otra: () => void }) {
+  const envio = ultimoEnvio(vista.cotizaciones);
+  return (
+    <section className={`${TARJETA} p-6`}>
+      <span className="flex h-11 w-11 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+        <CircleCheck size={22} aria-hidden />
+      </span>
+      <h2 className="mt-3 text-xl font-bold text-marca">Tu pedido ya está en marcha</h2>
+      <p className="mt-1 text-sm text-tenue">Comparo las ofertas apenas respondan.</p>
+      <ul className="mt-5 space-y-2">
+        {envio.map((c) => (
+          <li key={c.id} className="rounded-xl border border-borde px-4 py-3 text-sm">
+            <span className="block font-semibold">{c.tipo ? TIPOS_PEDIDO[c.tipo] : c.nombre}</span>
+            <span className="block text-xs text-tenue">{c.proveedores.map((x) => x.nombre).join(', ')}</span>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-6 flex flex-col gap-2 @lg:flex-row">
+        <Boton className="min-h-12 flex-1" onClick={verOfertas}>
+          Ver respuestas
+        </Boton>
+        <Boton estilo="borde" className="min-h-12" onClick={otra}>
+          Pedir de nuevo
+        </Boton>
+      </div>
+    </section>
+  );
+}
+
+export function PanelPedido({ obra, verOfertas }: { obra: VistaObra; verOfertas: () => void }) {
+  const { data: vista, error } = useCotizaciones(obra.id);
+  const completa = empresaCompleta(useUsuario().empresa);
+  const [paso, setPaso] = useState<'inicio' | 'datos' | 'recomendado'>('inicio');
+  if (!vista) return error ? <Aviso error={error} /> : <Cargando />;
+  if (!obra.lista.length && !vista.partidas.some((p) => !p.impedimento)) {
+    return (
+      <p className="rounded-xl border border-dashed border-borde bg-white p-10 text-center text-sm text-tenue">
+        {vista.partidas.length
+          ? 'Primero revisa y aprueba las cantidades de la especificación, o elige materiales.'
+          : 'Primero dime qué materiales necesitas.'}
+      </p>
+    );
+  }
+  if (paso === 'inicio' && !porPedir(obra, vista).hay) {
+    return <YaPedido vista={vista} verOfertas={verOfertas} otra={() => setPaso('datos')} />;
+  }
+  // Si el agente borra un dato desde la conversación, se vuelve a preguntar.
+  if (paso === 'recomendado' && completa && !faltaEnPedido(obra.pedido).length) {
+    // Si cambia la lista, se recomienda de nuevo.
+    const lista = obra.lista.map((l) => `${l.clave}:${l.cantidad}`).join();
+    return (
+      <Recomendado key={lista} obra={obra} vista={vista} volver={() => setPaso('datos')} verOfertas={verOfertas} />
+    );
+  }
+  return <Datos obra={obra} seguir={() => setPaso('recomendado')} />;
 }

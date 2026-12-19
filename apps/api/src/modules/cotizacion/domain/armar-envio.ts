@@ -4,6 +4,7 @@ import {
   type Ferreteria,
   type FerreteriaNueva,
   type ModalidadFerreteria,
+  type PlanEnvio,
   type PropuestaEnvio,
   type Proveedor,
   type TipoPedido,
@@ -150,6 +151,69 @@ export function resumirEnvio(
   }
   if (!partes.length) return 'No encontré proveedores que cumplan las condiciones. Revisa la comuna o la forma de entrega.';
   return `Encontré ${new Intl.ListFormat('es').format(partes)}. Revisa la selección y envía cuando estés de acuerdo.`;
+}
+
+type Candidato = PlanEnvio['proveedores'][number] & { modalidad: ModalidadFerreteria; automatica: boolean };
+
+const candidatos = (p: PropuestaEnvio): Candidato[] => [
+  ...p.registrados
+    .filter((r) => r.elegido)
+    .map((r) => ({
+      id: r.id,
+      nombre: r.nombre,
+      correo: null,
+      practica: r.practica,
+      km: r.km ?? null,
+      comuna: r.comuna ?? null,
+      precioLista: r.precioLista ?? null,
+      modalidad: r.modalidad ?? ('ambas' as const),
+      automatica: r.origen === 'automatica',
+    })),
+  ...p.nuevos
+    .filter((n) => n.elegido)
+    .map((n) => ({
+      id: n.id,
+      nombre: n.nombre,
+      correo: n.correo,
+      practica: Boolean(n.practica),
+      km: n.km,
+      comuna: n.comuna,
+      precioLista: null,
+      modalidad: n.modalidad ?? ('inmediata' as const),
+      automatica: false,
+    })),
+];
+
+/**
+ * Reparte a los proveedores entre el pedido rápido y la compra calzada: nadie recibe dos veces
+ * lo mismo. Quien tiene stock o precio al instante va al rápido, quien trabaja a pedido va a la
+ * calzada y quien hace las dos cosas empareja los grupos.
+ */
+export function repartirEnvio(rapido: PropuestaEnvio, calzada: PropuestaEnvio): PlanEnvio[] {
+  const todos = [...new Map([...candidatos(rapido), ...candidatos(calzada)].map((x) => [x.id, x])).values()];
+  const grupos: Record<TipoPedido, Candidato[]> = { rapido: [], calzada: [] };
+  const flexibles: Candidato[] = [];
+  for (const x of todos) {
+    if (x.automatica || x.modalidad === 'inmediata') grupos.rapido.push(x);
+    else if (x.modalidad === 'a_pedido') grupos.calzada.push(x);
+    else flexibles.push(x);
+  }
+  for (const x of flexibles) grupos[grupos.rapido.length < grupos.calzada.length ? 'rapido' : 'calzada'].push(x);
+  // Con dos o más proveedores siempre salen las dos solicitudes.
+  if (!grupos.calzada.length && grupos.rapido.length > 1) {
+    const i = grupos.rapido.findLastIndex((x) => !x.automatica);
+    grupos.calzada.push(...grupos.rapido.splice(i < 0 ? grupos.rapido.length - 1 : i, 1));
+  } else if (!grupos.rapido.length && grupos.calzada.length > 1) {
+    grupos.rapido.push(...grupos.calzada.splice(0, 1));
+  }
+  const plan = (tipo: TipoPedido, horas: PlanEnvio['horas']): PlanEnvio => ({
+    tipo,
+    horas,
+    proveedores: grupos[tipo]
+      .slice(0, MAX_PROVEEDORES_ENVIO)
+      .map(({ modalidad: _m, automatica: _a, ...x }) => x),
+  });
+  return [plan('rapido', 4), plan('calzada', 24)].filter((p) => p.proveedores.length);
 }
 
 /** Las más cercanas y compatibles con el tipo de pedido; primero las que tienen correo. */

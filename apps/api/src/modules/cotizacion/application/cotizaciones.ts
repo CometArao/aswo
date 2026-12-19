@@ -3,7 +3,9 @@ import {
   COMUNAS,
   empresaCompleta,
   MAX_MATERIALES,
+  mismoEnvio,
   numeroOrden,
+  ultimoEnvio,
   type ArmarEnvio,
   type LineaLista,
   type Comparacion,
@@ -22,13 +24,15 @@ import {
   type PrecioLista,
   type Proveedor,
   type Recepcion,
+  type RecomendacionEnvio,
+  type RecomendarEnvio,
   type Usuario,
   type VistaCotizaciones,
 } from '@aswo/contracts';
 import { ErrorNegocio } from '../../../shared/error-negocio.ts';
 import { hoyEnChile } from '../../../shared/hoy.ts';
 import type { Obras } from '../../especificacion/application/obras.ts';
-import { elegirNuevos, elegirRegistrados, RADIO_KM, resumirEnvio, sucursalCercana } from '../domain/armar-envio.ts';
+import { elegirNuevos, elegirRegistrados, RADIO_KM, repartirEnvio, resumirEnvio, sucursalCercana } from '../domain/armar-envio.ts';
 import { FERRETERIAS_DEMO_SANTIAGO } from '../domain/ubicaciones-santiago.ts';
 import { impedimentoCompra } from '../domain/comprable.ts';
 import { cotizables } from '../domain/cotizables.ts';
@@ -197,6 +201,15 @@ export class Cotizaciones {
     };
   }
 
+  /** Las dos formas de pedir que recomienda el agente. No envía nada. */
+  async recomendar(d: RecomendarEnvio, quien: Usuario): Promise<RecomendacionEnvio> {
+    const [rapido, calzada] = await Promise.all([
+      this.armar({ ...d, tipo: 'rapido' }, quien),
+      this.armar({ ...d, tipo: 'calzada' }, quien),
+    ]);
+    return { comuna: d.comuna, planes: repartirEnvio(rapido, calzada) };
+  }
+
   /** Si este ASWO todavía no las expone, se sigue sin ellas. */
   async #automaticas(): Promise<ProveedorAutomatico[]> {
     if (!this.#aswo.automaticas) return [];
@@ -222,19 +235,25 @@ export class Cotizaciones {
 
   async listar(quien: Usuario, obraId: string): Promise<VistaCotizaciones> {
     const obra = await this.#obras.ver(quien, obraId);
+    const cotizaciones = await this.#repo.listar(quien.empresa.id, obraId);
     return {
       partidas: cotizables(obra),
-      cotizaciones: (await this.#repo.listar(quien.empresa.id, obraId)).map((c) => ({
+      cotizaciones: cotizaciones.map((c) => ({
         ...publica(c),
-        impedimento: impedimentoCompra(c, obra),
+        impedimento: yaComprado(c, cotizaciones) ?? impedimentoCompra(c, obra),
       })),
     };
   }
 
-  /** Lo que el agente puede contar de la última solicitud. Si ASWO no responde, dice lo que se sabe. */
+  /** Lo que el agente puede contar del último envío: una solicitud, o las dos mientras no haya compra. Si ASWO no responde, dice lo que se sabe. */
   async situacion(quien: Usuario, obraId: string): Promise<object | null> {
-    const c = (await this.#repo.listar(quien.empresa.id, obraId)).find((x) => x.aswoId && x.estado === 'enviada');
-    if (!c) return null;
+    const envio = ultimoEnvio((await this.#repo.listar(quien.empresa.id, obraId)).filter((x) => x.aswoId));
+    const comprada = envio.find((c) => c.compra);
+    if (comprada || envio.length < 2) return comprada || envio[0] ? this.#contar(quien, comprada ?? envio[0]!) : null;
+    return { solicitudes: await Promise.all(envio.map((c) => this.#contar(quien, c))) };
+  }
+
+  async #contar(quien: Usuario, c: CotizacionGuardada): Promise<object> {
     const [comparacion, orden] = await Promise.all([
       c.compra ? null : this.comparar(quien, c.id).catch(() => null),
       c.compra?.enviada ? this.estadoOrden(quien, c.id).catch(() => null) : null,
@@ -395,7 +414,10 @@ export class Cotizaciones {
     const c = await this.#obtener(quien, id);
     if (c.estado === 'cancelada') throw new ErrorNegocio('invalido', 'Esta solicitud está cancelada.');
     // Sin obra no hay especificación que revisar: la persona eligió los materiales.
-    const impedimento = c.obraId && impedimentoCompra(c, await this.#obras.ver(quien, c.obraId));
+    const impedimento =
+      c.obraId &&
+      (yaComprado(c, await this.#repo.listar(quien.empresa.id, c.obraId)) ??
+        impedimentoCompra(c, await this.#obras.ver(quien, c.obraId)));
     if (impedimento) throw new ErrorNegocio('invalido', impedimento);
     // Se vuelve a pedir a ASWO: el precio no puede venir de la pantalla.
     const { ofertas, items } = await this.comparar(quien, id);
@@ -538,6 +560,16 @@ export class Cotizaciones {
     const cuadro = await this.#aswo.comparar(c.aswoId);
     return { ...cuadro, recomendacion: recomendar(cuadro, c.fecha, hoyEnChile()) };
   }
+}
+
+/** El mismo envío sale como pedido rápido y como compra calzada: se compra por una sola de las dos. */
+function yaComprado(c: CotizacionGuardada, todas: CotizacionGuardada[]): string | null {
+  if (c.compra) return null;
+  const clave = (x: CotizacionGuardada) => JSON.stringify(x.items.map((i) => [i.partida, i.nombre, i.unidad]).sort());
+  const otra = todas.find((x) => x.id !== c.id && x.estado === 'enviada' && x.compra && mismoEnvio(x, c) && clave(x) === clave(c));
+  return otra
+    ? `Ya compraste estos materiales a ${otra.compra!.oferta.proveedor}. Cancela este pedido para que no sigan cotizando.`
+    : null;
 }
 
 const publica = ({ empresaId: _e, obraId: _o, aswoId: _a, ...c }: CotizacionGuardada): Cotizacion => c;

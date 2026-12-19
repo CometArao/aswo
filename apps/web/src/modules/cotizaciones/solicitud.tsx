@@ -227,15 +227,13 @@ export function Solicitud({ obra, c, abierta }: { obra: string | null; c: Solici
   return (
     <details open={vista} onToggle={(e) => setVista(e.currentTarget.open)} className={TARJETA}>
       <summary className="min-h-14 px-4 py-3">
-        <span className="font-semibold break-words">{obra ? c.proveedores.map((p) => p.nombre).join(', ') : c.nombre}</span>
-        {obra ? null : (
-          <span className="block text-sm break-words">{c.proveedores.map((p) => p.nombre).join(', ')}</span>
-        )}
+        <span className="font-semibold break-words">{obra && c.tipo ? TIPOS_PEDIDO[c.tipo] : c.nombre}</span>
+        <span className="block text-sm break-words">{c.proveedores.map((p) => p.nombre).join(', ')}</span>
         {c.estado === 'cancelada' ? <span className="block text-sm font-semibold text-red-700">Cancelado</span> : null}
         <span className="block text-xs text-tenue">
           {c.items.length === 1 ? '1 material' : `${c.items.length} materiales`}, por {c.creadaPor} el{' '}
           {cuando(c.creada)}
-          {c.tipo ? ` · ${TIPOS_PEDIDO[c.tipo]}` : ''}
+          {!obra && c.tipo ? ` · ${TIPOS_PEDIDO[c.tipo]}` : ''}
         </span>
       </summary>
       <div className="space-y-3 border-t border-borde p-4">

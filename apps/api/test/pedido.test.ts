@@ -4,9 +4,9 @@ import {
   comunaEn,
   comunaMasCercana,
   DatosEmpresa,
-  decidirTipo,
+  direccionDePunto,
   leerCarga,
-  PEDIDO_VACIO,
+  puntoDeDireccion,
   rutValido,
   separarFilas,
 } from '@aswo/contracts';
@@ -20,16 +20,10 @@ test('el RUT se comprueba y se guarda con un solo formato', () => {
   assert.equal(DatosEmpresa.parse(datos).rut, '76.086.428-5');
 });
 
-test('prefiere el pedido rápido y por descarte la compra calzada', () => {
-  const pedido = { ...PEDIDO_VACIO, comuna: 'Arica', calle: 'Calle 1', pago: 'contado' as const };
-  const exacto = { clave: 'p12', nombre: 'OSB', nota: '' };
-  const suelto = { clave: 'f0c1', nombre: 'Ventana', nota: '' };
-  assert.deepEqual([decidirTipo(pedido, [exacto], 0).tipo, decidirTipo(pedido, [exacto], 0).horas], ['rapido', 4]);
-  assert.equal(decidirTipo(pedido, [{ ...suelto, nota: '1,2 x 1 m, termopanel' }], 0).tipo, 'rapido');
-  assert.equal(decidirTipo({ ...pedido, calle: null, despacho: false }, [exacto], 0).tipo, 'rapido');
-  const d = decidirTipo({ ...pedido, pago: null }, [exacto, suelto], 1);
-  assert.deepEqual([d.tipo, d.horas], ['calzada', 24]);
-  for (const falta of [/forma de pago/, /«Ventana»/, /especificación/]) assert.match(d.motivo, falta);
+test('la ubicación actual se guarda como un punto del mapa y se recupera', () => {
+  const calle = direccionDePunto(-33.51051, -70.75739);
+  assert.deepEqual(puntoDeDireccion(calle), { lat: -33.51051, lon: -70.75739 });
+  assert.deepEqual([puntoDeDireccion('Av. Pajaritos 1234'), puntoDeDireccion(null)], [null, null]);
 });
 
 test('lee listas pegadas, de Excel y CSV sin inventar lo que falta', () => {

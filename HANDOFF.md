@@ -16,8 +16,8 @@ Estado al 19 de diciembre de 2026. Rama de trabajo `feat/agente-abastecimiento`;
 
 1. Pedir materiales por chat, pegando una lista, con Excel o CSV (lector propio, sin dependencias, en `apps/web/src/lib/planilla.ts`) o con la especificación.
 2. Datos de la empresa (RUT con dígito verificador, giro y dirección), despacho opcional y forma de pago. El agente anota lo que dice la persona y el código lo revisa.
-3. Tipo de pedido con reglas fijas (`packages/contracts/src/pedido.ts`): se prioriza **rápido**; si falta algo, queda **calzada**. La persona lo puede cambiar.
-4. Proveedores y envío por correo o WhatsApp (Zavu), con aprobación.
+3. Confirmados los materiales, la etapa Pedido pregunta solo ubicación (actual o una dirección), fecha requerida y forma de pago (`modules/obras/pedido.tsx`).
+4. El agente recomienda **un pedido rápido (4 h) y una compra calzada (24 h)** y reparte a los proveedores con reglas fijas, sin repetir a nadie (`repartirEnvio` en `cotizacion/domain/armar-envio.ts`, `GET /envio`). La persona toca Empezar (esa es la aprobación) y salen las dos, por correo o WhatsApp. Se compra por una sola: la otra queda bloqueada con el aviso de cancelarla.
 5. Comparación, recomendación y aprobación.
 6. Orden de compra (PDF con RUT, giro, dirección y forma de pago) enviada al proveedor.
 7. Factura, datos bancarios y pago con comprobante. La aplicación no mueve dinero: la persona paga desde su banco y lo registra.
@@ -33,7 +33,7 @@ Estado al 19 de diciembre de 2026. Rama de trabajo `feat/agente-abastecimiento`;
 - Cotización manual en `/catalogo`, con el diseño de la PWA de ASWO: buscador, familias, más usados (según las listas reales), listado y Tu lista, que crea la compra (`modules/catalogo/pagina.tsx` y `explorador.tsx`). El mismo explorador se usa dentro de cada compra. Lo que sugiere el agente se ve también a la derecha, en Materiales > Sugeridos (`modules/obras/sugeridos.tsx`).
 - Catálogo con imágenes y detalle de cada producto; recomendaciones compactas en el chat.
 - Línea de pensamiento del agente mientras responde (`modules/obras/pensamiento.ts`).
-- Mapa de ferreterías con distancias y mejores opciones (`modules/obras/mapa-ferreterias.tsx`, `cotizacion/domain/ubicaciones-santiago.ts`).
+- Distancias y modalidad de cada ferretería en `cotizacion/domain/ubicaciones-santiago.ts`. El mapa y la elección manual de proveedores se quitaron: ahora elige el agente.
 - Guardia de permisos del agente: lista cerrada de acciones, los pedidos peligrosos se rechazan sin llamar a la IA (`agente/domain/guardia.ts`).
 - Si la persona pide agregar materiales, quedan en su lista sin elegirlos uno por uno.
 - Backend de ASWO: avance de la entrega, aviso de pago y recepción en `partner/v1`, ya en `develop` (`c697f71`).
@@ -46,17 +46,16 @@ Estado al 19 de diciembre de 2026. Rama de trabajo `feat/agente-abastecimiento`;
 - **Pago y entrega con ASWO real:** solo se probaron contra un ASWO simulado.
 - **IA real:** las respuestas nuevas del agente (`panel`, `pedido`, `nombre`) no se probaron con OpenCode, porque el `.env` local no tiene clave. Probarlo en obras.aswo.cl.
 - **Revisión visual:** la interfaz nueva no se revisó en un navegador. Hacer un recorrido en obras.aswo.cl después del despliegue.
-- **Confirmar con el equipo la regla rápido/calzada:** rápido = todo identificado exacto (del catálogo o con detalle) y con comuna, dirección y pago; calzada = el resto (a pedido).
 - Voz con ElevenLabs, recuperar la contraseña, fuentes de Mercado Público.
 - `requests:send_real` solo cuando el equipo lo decida.
-- Día de la demo: escribir "Hola" al número de Zavu desde cada celular de prueba. Después de la demo, devolver `phone = null` en las ferreterías "Demo" y rotar las claves que se compartieron.
+- Día de la demo: escribir "Hola" al número de prueba de Kapso desde cada celular de prueba. Después de la demo, devolver `phone = null` en las ferreterías "Demo" y rotar las claves que se compartieron.
 
 ## Decisiones
 
 - La IA propone, el código calcula y la persona aprueba. Nada sale a un proveedor sin aprobación.
 - Misma base Supabase que develop de ASWO; todo lo de la hackatón vive en el esquema `hackaton` y la app nunca toca las tablas de `public`.
 - ASWO se usa solo desde el servidor, por `partner/v1`.
-- Zavu reemplazó a Kapso para WhatsApp.
+- WhatsApp sale por Kapso.
 - OpenCode Go como proveedor de IA, con salida JSON estricta y revisión de cada respuesta (`agente/domain/revisar-respuesta.ts`).
 - Si una función de ASWO todavía no existe (404), la app sigue funcionando y guarda el dato aquí.
 - Commits pocos, simples y en español.
