@@ -20,7 +20,7 @@ app.enableShutdownHooks();
 if (existsSync(WEB)) {
   app.useStaticAssets(WEB);
   app.use((req: { method: string; path: string }, res: { sendFile(ruta: string): void }, seguir: () => void) => {
-    const esPagina = req.method === 'GET' && !/^\/api(\/|$)/.test(req.path) && !/\.\w+$/.test(req.path);
+    const esPagina = ['GET', 'HEAD'].includes(req.method) && !/^\/api(\/|$)/.test(req.path) && !/\.\w+$/.test(req.path);
     if (esPagina) res.sendFile(join(WEB, 'index.html'));
     else seguir();
   });
