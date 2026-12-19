@@ -23,7 +23,8 @@ export function buscarAfuera(
   pago?: 'contado' | 'credito',
 ): Afuera {
   const deAswo = registrados
-    .filter((p) => p.lejos && p.despacha)
+    // Las de prueba no informan despacho: se incluyen para poder recorrer el flujo sin escribirle a empresas reales.
+    .filter((p) => p.lejos && (p.despacha || (soloPractica && p.practica)))
     .sort((a, b) => (a.km ?? Infinity) - (b.km ?? Infinity))
     .slice(0, MAX_REGISTRADOS)
     .map(

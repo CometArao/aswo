@@ -641,9 +641,12 @@ test('en una comuna sin proveedores busca afuera y les pide por correo', async (
 
     // Sin permiso para escribirle a empresas reales, quedan a la vista pero sin marcar.
     soloPractica = true;
+    automaticas = automaticas.map((a) => ({ ...a, offers_delivery: false }));
     const practica = (await cotizaciones.recomendar(destino, ana)).afuera!;
+    assert.ok(practica.candidatos.some((c) => c.id === DON_RAUL && c.elegido));
     assert.deepEqual(practica.candidatos.filter((c) => c.elegido).map((c) => c.registrado), practica.candidatos.filter((c) => c.registrado).map(() => true));
     soloPractica = false;
+    assert.ok(!(await cotizaciones.recomendar(destino, ana)).afuera!.candidatos.some((c) => c.id === DON_RAUL));
 
     // El agente lo sabe apenas la persona nombra la comuna.
     const norte = (await obras.crear(ana, 'Bodega norte')).id;
