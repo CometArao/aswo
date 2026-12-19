@@ -1,0 +1,39 @@
+@import 'tailwindcss';
+
+/* Colores de la marca ASWO. */
+@theme {
+  --font-sans: 'Inter Variable', system-ui, sans-serif;
+  --color-marca: #0a1b38;
+  --color-marca-claro: #112a52;
+  --color-acento: #f5a623;
+  --color-acento-claro: #f7b03a;
+  --color-acento-fondo: #fff6e0;
+  --color-acento-texto: #8a4f00;
+  --color-fondo: #f3f5fa;
+  --color-suave: #f6f8fc;
+  --color-borde: #dce3ef;
+  --color-texto: #2c3e5f;
+  --color-tenue: #5f6e8a;
+  --color-sobre-marca: #b9c6de;
+}
+
+@layer base {
+  body {
+    @apply bg-fondo font-sans text-marca antialiased;
+  }
+  button:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 3px solid var(--color-acento);
+    outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+  }
+}
