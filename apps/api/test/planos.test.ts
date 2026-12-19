@@ -59,3 +59,11 @@ test('un archivo sin planta, estructura ni corte se rechaza', async () => {
   );
   await assert.rejects(obras.pasarPlanosALista(id), /Primero sube los planos/);
 });
+
+test('un DWG dañado se rechaza con un mensaje claro', async () => {
+  const { dwgADxf, esDwg } = await import('../src/modules/especificacion/infrastructure/dwg.ts');
+  const falso = new Uint8Array(Buffer.from('AC1032' + '\0'.repeat(2000), 'latin1'));
+  assert.equal(esDwg(falso), true);
+  assert.equal(esDwg(new Uint8Array(Buffer.from('0\nSECTION'))), false);
+  await assert.rejects(dwgADxf('roto.dwg', falso), /No pude leer roto\.dwg/);
+});

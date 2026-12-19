@@ -103,3 +103,19 @@ test('junta el hormigón de muros y losas en una sola línea', () => {
   assert.equal(hormigon.length, 1);
   assert.equal(hormigon[0]!.neto, 139.61 + 133.18);
 });
+
+test('lee las polilíneas «pesadas» que dejan los DWG convertidos', async () => {
+  const { leerDxf, area } = await import('../src/planos/dxf.ts');
+  const par = (c: string | number, v: string | number) => `${c}\n${v}\n`;
+  const vertice = (x: number, y: number) => par(0, 'VERTEX') + par(8, 'A-TABIQUE') + par(10, x) + par(20, y);
+  const dxf =
+    par(0, 'SECTION') + par(2, 'ENTITIES') +
+    par(0, 'POLYLINE') + par(8, 'A-TABIQUE') + par(66, 1) + par(10, 0) + par(20, 0) + par(70, 1) +
+    vertice(0, 0) + vertice(4, 0) + vertice(4, 3) + vertice(0, 3) +
+    par(0, 'SEQEND') + par(0, 'LINE') + par(8, 'A-VENTANA') + par(10, 0) + par(20, 0) + par(11, 1) + par(21, 0) +
+    par(0, 'ENDSEC') + par(0, 'EOF');
+  const [poli, linea] = leerDxf(dxf);
+  assert.deepEqual([poli!.tipo, poli!.capa, poli!.cerrada, poli!.puntos.length], ['LWPOLYLINE', 'A-TABIQUE', true, 4]);
+  assert.equal(area(poli!), 12);
+  assert.equal(linea!.tipo, 'LINE');
+});

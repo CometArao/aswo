@@ -33,6 +33,7 @@ import { validar } from '../../../shared/validar.ts';
 import { Quien } from '../../cuentas/presentation/sesion.guard.ts';
 import { Cotizaciones } from '../../cotizacion/application/cotizaciones.ts';
 import { Obras } from '../application/obras.ts';
+import { dwgADxf, esDwg } from '../infrastructure/dwg.ts';
 
 const MAX_PDF = 35 * 1024 * 1024;
 
@@ -42,21 +43,30 @@ function exigirPdf(archivo: Uint8Array): void {
   }
 }
 
-const MAX_DXF = 20 * 1024 * 1024;
+const MAX_PLANO = 20 * 1024 * 1024;
 
-/** DXF de texto. Si trae letras que no son UTF-8 (DXF antiguos), se lee como Windows-1252. */
-function textoDxf(archivo: { buffer: Uint8Array; originalname: string }): { nombre: string; texto: string } {
+/** Texto de un DXF. Si trae letras que no son UTF-8 (DXF antiguos), se lee como Windows-1252. */
+function decodificar(datos: Uint8Array): string {
+  const utf8 = new TextDecoder('utf-8').decode(datos);
+  return utf8.includes('\uFFFD') ? new TextDecoder('windows-1252').decode(datos) : utf8;
+}
+
+/** Plano DXF de texto o DWG. El DWG se convierte a DXF y se mide igual. */
+async function leerPlano(archivo: { buffer: Uint8Array; originalname: string }): Promise<{ nombre: string; texto: string }> {
   const nombre = Buffer.from(archivo.originalname, 'latin1').toString('utf8').slice(0, 120);
+  if (/\.dwg$/i.test(nombre)) {
+    if (!esDwg(archivo.buffer)) throw new ErrorNegocio('invalido', `${nombre} no es un DWG de AutoCAD.`);
+    return { nombre, texto: decodificar(await dwgADxf(nombre, archivo.buffer)) };
+  }
   const inicio = Buffer.from(archivo.buffer.subarray(0, 400)).toString('latin1');
   if (inicio.startsWith('AutoCAD Binary DXF')) {
-    throw new ErrorNegocio('invalido', `${nombre} es un DXF binario: guárdalo como DXF ASCII.`);
+    throw new ErrorNegocio('invalido', `${nombre} es un DXF binario: guárdalo como DXF ASCII o súbelo como DWG.`);
   }
   // Algunos DXF parten con un comentario (999) antes de la primera sección.
   if (!/\.dxf$/i.test(nombre) || !/^\s*0\s*\r?\n\s*SECTION\s*$/m.test(inicio)) {
-    throw new ErrorNegocio('invalido', `${nombre} no es un plano DXF. Exporta los planos como DXF desde AutoCAD o Revit.`);
+    throw new ErrorNegocio('invalido', `${nombre} no es un plano DXF ni DWG. Expórtalo desde AutoCAD o Revit.`);
   }
-  const utf8 = new TextDecoder('utf-8').decode(archivo.buffer);
-  return { nombre, texto: utf8.includes('\uFFFD') ? new TextDecoder('windows-1252').decode(archivo.buffer) : utf8 };
+  return { nombre, texto: decodificar(archivo.buffer) };
 }
 
 @Controller('obras')
@@ -96,16 +106,19 @@ export class ObrasController {
     return this.obras.subirDocumento(quien, id, archivo.buffer);
   }
 
-  /** Planos DXF: se miden con código y no se guardan los archivos. */
+  /** Planos DXF o DWG: se miden con código y no se guardan los archivos. */
   @Post(':id/planos')
-  @UseInterceptors(FilesInterceptor('archivos', MAX_PLANOS, { limits: { fileSize: MAX_DXF, files: MAX_PLANOS } }))
-  subirPlanos(
+  @UseInterceptors(FilesInterceptor('archivos', MAX_PLANOS, { limits: { fileSize: MAX_PLANO, files: MAX_PLANOS } }))
+  async subirPlanos(
     @Quien() quien: Usuario,
     @Param('id', ParseUUIDPipe) id: string,
     @UploadedFiles() archivos?: Array<{ buffer: Uint8Array; originalname: string }>,
   ) {
     if (!archivos?.length) throw new ErrorNegocio('invalido', 'Faltan los planos.');
-    return this.obras.subirPlanos(quien, id, archivos.map(textoDxf));
+    // Uno a la vez: LibreDWG trabaja en un solo espacio de memoria.
+    const planos = [];
+    for (const a of archivos) planos.push(await leerPlano(a));
+    return this.obras.subirPlanos(quien, id, planos);
   }
 
   @Put(':id/planos/parametros')

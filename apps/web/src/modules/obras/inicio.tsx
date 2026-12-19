@@ -44,7 +44,7 @@ interface Entrada {
 
 /** Un nombre de archivo sirve para partir; si no hay, el agente le pone uno al conversar. */
 const nombreDe = ({ nombre }: Entrada) => {
-  const limpio = nombre?.replace(/\.(pdf|dxf|xlsx?|csv|tsv|txt)$/i, '').replace(/[_-]+/g, ' ').trim().slice(0, 120) ?? '';
+  const limpio = nombre?.replace(/\.(pdf|dxf|dwg|xlsx?|csv|tsv|txt)$/i, '').replace(/[_-]+/g, ' ').trim().slice(0, 120) ?? '';
   return limpio.length >= 3 ? limpio : `Pedido del ${new Date().toLocaleDateString('es-CL')}`;
 };
 
@@ -115,7 +115,7 @@ export function PaginaInicio() {
           {camino === 'especificacion' ? (
             <DesdeEspecificacion
               empezar={(d) =>
-                empezar.mutate({ ...d, nombre: d.nombre || d.pdf?.name || d.planos[0]?.name.replace(/\.dxf$/i, '') })
+                empezar.mutate({ ...d, nombre: d.nombre || d.pdf?.name || d.planos[0]?.name.replace(/\.(dxf|dwg)$/i, '') })
               }
               ocupado={empezar.isPending}
               volver={() => partir(null)}

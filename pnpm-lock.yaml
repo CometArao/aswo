@@ -19,6 +19,9 @@ importers:
       '@electric-sql/pglite':
         specifier: ^0.6.3
         version: 0.6.3
+      '@mlightcad/libredwg-web':
+        specifier: 0.9.12
+        version: 0.9.12
       '@nestjs/common':
         specifier: ^11.0.1
         version: 11.2.14(reflect-metadata@0.2.2)(rxjs@7.8.2)
@@ -672,6 +675,10 @@ packages:
   '@lukeed/csprng@1.1.0':
     resolution: {integrity: sha512-Z7C/xXCiGWsg0KuKsHTKJxbWhpI3Vs5GwLfOean7MGyVFGqdRgBbAjOCh6u4bbjPc/8MJ2pZmK/0DLdCbivLDA==}
     engines: {node: '>=8'}
+
+  '@mlightcad/libredwg-web@0.9.12':
+    resolution: {integrity: sha512-6rHRtQHMVfhaHzXiHryOg+VcVGxr3iodRPCuQeoaK9CIb+9kYhOCMhqooa8eGDWiivzfDxNUZCa/tF+4/tPulQ==}
+    engines: {node: '>=20'}
 
   '@nestjs/common@11.2.14':
     resolution: {integrity: sha512-bsj9gPWe0nPp4Pdl6wd0BA2WKY29cXQDUCnCyq0x8Rs/9xvlMhwu3wmqkluQxi/0OALmryBx6/zGq723athmPw==}
@@ -3326,6 +3333,8 @@ snapshots:
       '@jridgewell/sourcemap-codec': 1.6.0
 
   '@lukeed/csprng@1.1.0': {}
+
+  '@mlightcad/libredwg-web@0.9.12': {}
 
   '@nestjs/common@11.2.14(reflect-metadata@0.2.2)(rxjs@7.8.2)':
     dependencies:

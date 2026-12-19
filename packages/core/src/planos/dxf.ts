@@ -16,7 +16,7 @@ export interface Entidad {
 }
 
 /** Entidades con geometría que se miden. HATCH y DIMENSION traen puntos que no son del dibujo. */
-const CON_PUNTOS = new Set(['LINE', 'LWPOLYLINE', 'TEXT', 'MTEXT', 'CIRCLE', 'ARC']);
+const CON_PUNTOS = new Set(['LINE', 'LWPOLYLINE', 'VERTEX', 'TEXT', 'MTEXT', 'CIRCLE', 'ARC']);
 
 /** Quita los códigos de formato de MTEXT (\P, {\f…;}, \A1;). */
 const textoPlano = (t: string) =>
@@ -32,12 +32,27 @@ export function leerDxf(texto: string): Entidad[] {
   let enEntidades = false;
   let actual: Entidad | null = null;
   let x: number | null = null;
+  /** Polilínea «pesada» (POLYLINE + VERTEX…SEQEND), como la escriben los DWG convertidos. */
+  let pesada: Entidad | null = null;
   const cerrar = () => {
-    if (actual) {
-      actual.texto = textoPlano(actual.texto);
-      entidades.push(actual);
-    }
+    const e = actual as Entidad | null;
     actual = null;
+    if (!e) return;
+    if (e.tipo === 'VERTEX') {
+      if (pesada) pesada.puntos.push(...e.puntos);
+      return;
+    }
+    if (e.tipo === 'SEQEND') {
+      pesada = null;
+      return;
+    }
+    e.texto = textoPlano(e.texto);
+    if (e.tipo === 'POLYLINE') {
+      // Se mide como una LWPOLYLINE; sus vértices llegan en las entidades siguientes.
+      e.tipo = 'LWPOLYLINE';
+      pesada = e;
+    }
+    entidades.push(e);
   };
   for (let i = 0; i + 1 < lineas.length; i += 2) {
     const codigo = lineas[i]!.trim();
@@ -76,7 +91,7 @@ export function leerDxf(texto: string): Entidad[] {
         if (e.tipo === 'TEXT' || e.tipo === 'MTEXT') e.texto += valor;
         break;
       case '70':
-        if (e.tipo === 'LWPOLYLINE') e.cerrada = (Number(valor) & 1) === 1;
+        if (e.tipo === 'LWPOLYLINE' || e.tipo === 'POLYLINE') e.cerrada = (Number(valor) & 1) === 1;
         break;
       case '40':
         if (e.tipo === 'CIRCLE') e.radio = Number(valor);

@@ -130,7 +130,7 @@ function Marco({
 
 const PASOS_DOCUMENTO = [
   ['Leo el documento', 'Saco las partidas y los materiales, con la página de donde salen.'],
-  ['Mido los planos', 'Con los DXF calculo muros, losas, tabiques y recintos, con 5 % de margen.'],
+  ['Mido los planos', 'Con los DXF o DWG calculo muros, losas, tabiques y recintos, con 5 % de margen.'],
   ['Cotizo y tú apruebas', 'Comparas las ofertas y eliges a quién comprarle.'],
 ] as const;
 
@@ -266,12 +266,12 @@ export function DesdeEspecificacion({
           <span className="min-w-0 flex-1">
             <span className="block font-semibold">
               {planos.length
-                ? `${planos.length} ${planos.length === 1 ? 'plano' : 'planos'} DXF`
-                : 'Planos DXF (recomendado)'}
+                ? `${planos.length} ${planos.length === 1 ? 'plano' : 'planos'}`
+                : 'Planos DXF o DWG (recomendado)'}
             </span>
             <span className="block truncate text-sm text-tenue">
               {planos.length
-                ? planos.map((p) => p.name.replace(/\.dxf$/i, '')).join(' · ')
+                ? planos.map((p) => p.name.replace(/\.(dxf|dwg)$/i, '')).join(' · ')
                 : 'Planta, estructura y corte: cubico con las medidas reales.'}
             </span>
           </span>
@@ -280,7 +280,7 @@ export function DesdeEspecificacion({
           </span>
           <input
             type="file"
-            accept=".dxf"
+            accept=".dxf,.dwg"
             multiple
             className="sr-only"
             onChange={(e) => {

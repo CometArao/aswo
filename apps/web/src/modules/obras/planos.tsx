@@ -13,8 +13,8 @@ const MAX_DXF = 20 * 1024 * 1024;
 
 export function revisarPlanos(archivos: File[]): string | null {
   if (archivos.length > MAX_PLANOS) return `Máximo ${MAX_PLANOS} planos.`;
-  const malo = archivos.find((a) => !/\.dxf$/i.test(a.name));
-  if (malo) return `${malo.name} no es DXF. Exporta los planos como DXF desde AutoCAD o Revit.`;
+  const malo = archivos.find((a) => !/\.(dxf|dwg)$/i.test(a.name));
+  if (malo) return `${malo.name} no es un plano DXF ni DWG. Expórtalo desde AutoCAD o Revit.`;
   const pesado = archivos.find((a) => a.size > MAX_DXF);
   return pesado ? `${pesado.name} pesa más de 20 MB.` : null;
 }
@@ -52,10 +52,10 @@ function SubirPlanos({ obra, hay }: { obra: string; hay: boolean }) {
         } ${subir.isPending ? 'pointer-events-none opacity-60' : ''}`}
       >
         <Upload size={16} aria-hidden />
-        {subir.isPending ? 'Midiendo los planos…' : hay ? 'Reemplazar planos' : 'Subir planos DXF'}
+        {subir.isPending ? 'Midiendo los planos…' : hay ? 'Reemplazar planos' : 'Subir planos DXF o DWG'}
         <input
           type="file"
-          accept=".dxf"
+          accept=".dxf,.dwg"
           multiple
           className="sr-only"
           disabled={subir.isPending}
@@ -211,7 +211,7 @@ export function PanelPlanos({ obra, seguir }: { obra: VistaObra; seguir?: () => 
           <div className="space-y-1 text-sm">
             <h3 className="font-bold text-marca">Cubica con los planos</h3>
             <p className="text-tenue">
-              Sube la planta de arquitectura, la de estructura y el corte en DXF. Mido muros, losas, tabiques y recintos
+              Sube la planta de arquitectura, la de estructura y el corte en DXF o DWG. Mido muros, losas, tabiques y recintos
               con código, sin IA, y calculo los materiales con un margen único de 5 %.
             </p>
           </div>
@@ -255,7 +255,7 @@ export function PanelPlanos({ obra, seguir }: { obra: VistaObra; seguir?: () => 
             }`}
           >
             <Layers size={12} aria-hidden />
-            <span className="font-semibold">{l.nombre.replace(/\.dxf$/i, '')}</span>
+            <span className="font-semibold">{l.nombre.replace(/\.(dxf|dwg)$/i, '')}</span>
             <span className="text-tenue">· {TIPOS[l.tipo]}</span>
           </li>
         ))}
