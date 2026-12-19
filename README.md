@@ -15,11 +15,15 @@ Requiere Node 22.14 o superior y pnpm 11.
 ```
 pnpm install
 cp apps/api/.env.example apps/api/.env    # y completar OPENCODE_API_KEY
-pnpm test
-pnpm start                                # http://127.0.0.1:3001
+pnpm test                                 # compila y prueba todo
+pnpm start                                # http://localhost:3001
 ```
 
-Para leer un PDF con la IA real, sin levantar la API:
+No hace falta instalar una base de datos: sin `DATABASE_URL` se usa un Postgres local en `apps/api/.datos`. Sin la clave de IA también funciona, completando la ficha a mano.
+
+Para cambiar la web y verla al instante, deja `pnpm start` corriendo y ejecuta `pnpm dev` en otra terminal (http://localhost:5180).
+
+Para leer un PDF con la IA real, sin levantar la aplicación:
 
 ```
 pnpm --filter @aswo/api probar:ia ruta/al/archivo.pdf
@@ -31,20 +35,18 @@ Monolito modular con arquitectura hexagonal. Cada módulo de la API separa `doma
 
 | Carpeta | Contenido |
 |---|---|
+| `apps/web` | PWA: ingreso, equipo, obras, ficha y conversación |
+| `apps/api/src/modules/cuentas` | Empresas, usuarios, sesiones e invitaciones |
+| `apps/api/src/modules/especificacion` | Obras, ficha técnica, niveles de avance y decisiones |
 | `apps/api/src/modules/agente` | Reglas de la IA, revisión de sus respuestas y conexión con OpenCode |
-| `apps/api/src/modules/especificacion` | Ficha técnica, niveles de avance, propuestas y decisiones |
 | `apps/api/src/modules/documentos` | Lectura del PDF por página |
-| `packages/contracts` | Formatos compartidos: ficha, propuestas y respuestas de la IA |
+| `apps/api/migraciones` | Tablas de la base de datos |
+| `packages/contracts` | Formatos compartidos entre la web y la API |
 | `packages/core` | Cubicación, riesgos y optimización, sin IA |
 
-## Rutas
+## Cuentas
 
-| Ruta | Qué hace |
-|---|---|
-| `POST /obras` | Sube un PDF (campo `archivo`) y devuelve la ficha |
-| `GET /obras/:id` | Ficha, avance y propuestas |
-| `POST /obras/:id/mensajes` | Conversa con el agente: `{"mensaje": "..."}` |
-| `POST /obras/:id/propuestas/:propuesta/respuesta` | `{"decision": "aceptar"}`, `rechazar`, o `pedir_cambios` con `comentario` |
+Cada empresa ve solo sus obras. Quien la registra es el dueño e invita al resto con un enlace que sirve una vez. Las contraseñas y las sesiones se guardan cifradas con hash, y la sesión viaja en una cookie que los scripts no pueden leer.
 
 ## Cómo se controla a la IA
 
@@ -58,8 +60,8 @@ Las reglas están escritas en `agente/domain/reglas.ts`, y además el código re
 
 ## Estado
 
-Las obras se guardan en memoria y se pierden al reiniciar. Todavía no hay inicio de sesión, por lo que la API solo atiende al mismo computador. Faltan la web, Postgres, la cotización y las fuentes de internet.
+Funciona desde la cuenta hasta la ficha completa. Faltan la cubicación por partida, la cotización con proveedores, la compra, recuperar la contraseña y la lectura de imágenes dentro del PDF.
 
 ## Servicios y librerías externas
 
-OpenCode Go (modelos de IA), NestJS, Zod y unpdf. El código se desarrolla con asistencia de IA.
+OpenCode Go (modelos de IA), NestJS, React, Vite, Tailwind, Postgres (PGlite en local), Zod y unpdf. El logo y los colores son de la marca ASWO. El código se desarrolla con asistencia de IA.
