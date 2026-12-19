@@ -55,6 +55,7 @@ const DE_PERSONA: Mensaje = {
   citas: [],
   propuestaId: null,
   recomendados: [],
+  agregados: [],
   anotado: null,
   panel: null,
 };
@@ -646,6 +647,12 @@ function Burbuja({
         ))}
       </div>
       {m.anotado ? <Anotado datos={m.anotado} /> : null}
+      {m.agregados.length ? (
+        <p className="mt-2 w-fit rounded-xl bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+          <strong>Agregado a tu lista:</strong> {m.agregados.join(', ')}. Puedes cambiar cantidades o quitarlos en
+          Materiales.
+        </p>
+      ) : null}
       {propuesta ? <TarjetaPropuesta obra={obra.id} p={propuesta} /> : null}
       {m.recomendados.length ? <Recomendados obra={obra} recomendados={m.recomendados} /> : null}
       {m.panel ? (

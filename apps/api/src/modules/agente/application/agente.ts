@@ -1,6 +1,7 @@
 import { LecturaIA, RespuestaIA, type Avance, type Ficha, type LineaLista, type Pedido } from '@aswo/contracts';
 import { REGLAS_CONVERSACION, REGLAS_LECTURA } from '../domain/reglas.ts';
 import { hoyEnChile } from '../../../shared/hoy.ts';
+import { fueraDePermiso, rechazo } from '../domain/guardia.ts';
 import { revisarRespuesta } from '../domain/revisar-respuesta.ts';
 import type { ModeloIA, Turno } from './modelo-ia.ts';
 import { pedirJson } from './pedir-json.ts';
@@ -44,6 +45,13 @@ export class Agente {
       turnos: Turno[];
     },
   ): Promise<RespuestaIA> {
+    // Lo que ninguna cuenta puede pedir no llega a la IA: se rechaza igual siempre y no gasta tokens.
+    const ultimo = obra.turnos.at(-1);
+    const motivo = ultimo?.rol === 'persona' ? fueraDePermiso(ultimo.texto) : null;
+    if (motivo) {
+      console.warn('Agente: pedido fuera de permiso', { obra: sesion, motivo });
+      return rechazo(motivo);
+    }
     const hoy = hoyEnChile();
     const contexto = [
       documento(obra.paginas),

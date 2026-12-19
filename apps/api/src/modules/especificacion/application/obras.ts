@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   comunaEn,
+  lineaDeProducto,
   MAX_MATERIALES,
   PEDIDO_VACIO,
   type AprobarCubicacion,
@@ -43,6 +44,8 @@ export interface TurnoGuardado extends Turno {
   aviso?: boolean;
   propuestaId?: string | null;
   recomendados?: Recomendado[];
+  /** Materiales que se sumaron a la lista porque la persona lo pidió. */
+  agregados?: string[];
 }
 
 export interface Obra {
@@ -178,16 +181,23 @@ export class Obras {
       : null;
     const recomendados = await this.#recomendados(r);
     return vista(
-      await this.#cambiar(quien, id, (o) => ({
-        ...(r.nombre && SIN_NOMBRE.test(o.nombre) ? conNombre(o, r.nombre.trim()) : o),
-        pedido: { ...o.pedido, ...anotadoEn(r) },
-        turnos: [
-          ...o.turnos,
-          pregunta,
-          { rol: 'agente', texto: JSON.stringify(r), propuestaId: propuesta?.id ?? null, recomendados },
-        ],
-        propuestas: propuesta ? [...o.propuestas, propuesta] : o.propuestas,
-      })),
+      await this.#cambiar(quien, id, (o) => {
+        // La persona pidió agregarlos (revisar-respuesta.ts lo comprueba): no tiene que elegirlos uno por uno.
+        const nuevas = r.agregar ? lineasPedidas(recomendados, o.lista) : [];
+        const lista = [...o.lista, ...nuevas].slice(0, MAX_MATERIALES);
+        const agregados = lista.slice(o.lista.length).map((l) => l.nombre);
+        return {
+          ...(r.nombre && SIN_NOMBRE.test(o.nombre) ? conNombre(o, r.nombre.trim()) : o),
+          pedido: { ...o.pedido, ...anotadoEn(r) },
+          lista,
+          turnos: [
+            ...o.turnos,
+            pregunta,
+            { rol: 'agente', texto: JSON.stringify(r), propuestaId: propuesta?.id ?? null, recomendados, agregados },
+          ],
+          propuestas: propuesta ? [...o.propuestas, propuesta] : o.propuestas,
+        };
+      }),
     );
   }
 
@@ -372,6 +382,20 @@ function exigirPartida(obra: Obra, codigo: string): Partida {
 const cubicacionDe = (o: Obra, codigo: string): CubicacionGuardada | undefined =>
   Object.hasOwn(o.cubicaciones, codigo) ? o.cubicaciones[codigo] : undefined;
 
+/** Primera opción del catálogo de cada material; lo que no está, con el nombre que dijo el agente. */
+function lineasPedidas(recomendados: Recomendado[], lista: LineaLista[]): LineaLista[] {
+  const nuevas: LineaLista[] = [];
+  for (const r of recomendados) {
+    const cantidad = r.cantidad ?? 1;
+    const linea: LineaLista = r.opciones[0]
+      ? lineaDeProducto(r.opciones[0], cantidad)
+      : { clave: randomUUID(), nombre: r.nombre, unidad: 'un', cantidad, nota: r.motivo.slice(0, 1000), referencia: null };
+    const repetida = [...lista, ...nuevas].some((l) => l.clave === linea.clave || l.nombre === linea.nombre);
+    if (!repetida) nuevas.push(linea);
+  }
+  return nuevas;
+}
+
 /** Lo que el agente anotó del pedido, sin los datos que la persona no dijo. */
 function anotadoEn({ pedido }: RespuestaIA): CambioPedido | null {
   const dichos = Object.entries(pedido ?? {}).filter(([, v]) => v !== null);
@@ -396,7 +420,7 @@ const conNombre = (o: Obra, nombre: string): Obra => ({
 function aMensaje(t: TurnoGuardado): Mensaje {
   if (t.rol === 'persona') {
     const rol = t.aviso ? 'aviso' : 'persona';
-    return { rol, texto: t.texto, citas: [], propuestaId: null, recomendados: [], anotado: null, panel: null };
+    return { rol, texto: t.texto, citas: [], propuestaId: null, recomendados: [], agregados: [], anotado: null, panel: null };
   }
   // El turno del agente se guarda como lo respondió, para que la IA vea su propio formato.
   const r = JSON.parse(t.texto) as RespuestaIA;
@@ -406,6 +430,7 @@ function aMensaje(t: TurnoGuardado): Mensaje {
     citas: r.citas,
     propuestaId: t.propuestaId ?? null,
     recomendados: t.recomendados ?? [],
+    agregados: t.agregados ?? [],
     anotado: anotadoEn(r),
     // Los turnos antiguos no lo traen.
     panel: r.panel ?? null,

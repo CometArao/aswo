@@ -1,28 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
 import { ExternalLink, Eye, Minus, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
-import { leerNumero, TIENDAS, type LineaLista, type Producto } from '@aswo/contracts';
+import { leerNumero, lineaDeProducto, TIENDAS, type LineaLista, type Producto } from '@aswo/contracts';
 import { api } from '../../lib/api';
 import { numero, pesos } from '../../ui/formato';
 import { Aviso, Boton, CAJA, Campo, Ventana } from '../../ui/piezas';
 import { FotoProducto, InsigniaTienda, NOMBRE_TIENDA } from '../catalogo/buscador';
 
-export const deProducto = (p: Producto, cantidad = 1): LineaLista => ({
-  clave: `p${p.id}`,
-  nombre: p.nombre.slice(0, 200),
-  unidad: p.unidad.slice(0, 20),
-  cantidad,
-  nota: [`Referencia: ${NOMBRE_TIENDA[p.tienda]}, código ${p.sku}`, p.marca && `marca ${p.marca}`]
-    .filter(Boolean)
-    .join(', ')
-    .slice(0, 1000),
-  referencia: p.precio,
-  imagen: p.imagen,
-  url: p.url,
-  tienda: p.tienda,
-  marca: p.marca,
-  sku: p.sku,
-});
+export const deProducto = lineaDeProducto;
 
 type Tienda = (typeof TIENDAS)[number];
 const TIENDA_POR_NOMBRE: Record<string, Tienda> = {

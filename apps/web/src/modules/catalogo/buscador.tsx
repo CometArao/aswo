@@ -1,17 +1,12 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { Check, ExternalLink, Eye, Package, Plus } from 'lucide-react';
 import { useState } from 'react';
-import { TIENDAS, type Producto } from '@aswo/contracts';
+import { NOMBRE_TIENDA, TIENDAS, type Producto } from '@aswo/contracts';
 import { api } from '../../lib/api';
 import { numero, pesos, useDemora } from '../../ui/formato';
 import { Aviso, Boton, CAJA, Campo, Cargando, Ventana } from '../../ui/piezas';
 
-export const NOMBRE_TIENDA: Record<(typeof TIENDAS)[number], string> = {
-  imperial: 'Imperial',
-  construmart: 'Construmart',
-  sodimac: 'Sodimac',
-  easy: 'Easy',
-};
+export { NOMBRE_TIENDA };
 
 const COLOR_TIENDA: Record<(typeof TIENDAS)[number], string> = {
   easy: 'bg-red-50 text-red-700 ring-red-200/80',
