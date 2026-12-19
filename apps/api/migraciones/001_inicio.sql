@@ -47,7 +47,7 @@ create table obras (
 );
 create index obras_empresa on obras (empresa_id, creada desc);
 
--- Sin políticas: en Supabase nadie lee estas tablas con la clave pública.
+-- Sin políticas: solo las lee su dueño, que es el usuario de esta API.
 alter table empresas enable row level security;
 alter table usuarios enable row level security;
 alter table sesiones enable row level security;
