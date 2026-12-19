@@ -187,10 +187,42 @@ function Cuadro({ c, elegir }: { c: Comparacion; elegir: ((o: Oferta) => void) |
   );
 }
 
+function Cancelar({ obra, c, cerrar }: { obra: string | null; c: SolicitudVista; cerrar: () => void }) {
+  const cache = useQueryClient();
+  const cancelar = useMutation({
+    mutationFn: () => api.cancelarSolicitud(c.id),
+    onSuccess: async () => {
+      await Promise.all([
+        cache.invalidateQueries({ queryKey: claveCotizaciones(obra) }),
+        cache.invalidateQueries({ queryKey: ['obras'] }),
+      ]);
+      cerrar();
+    },
+  });
+  return (
+    <Ventana titulo="Cancelar pedido" cerrar={cerrar}>
+      <div className="space-y-4 text-sm">
+        <p>
+          ASWO le avisa a {c.proveedores.length === 1 ? 'la ferretería' : `las ${c.proveedores.length} ferreterías`} que
+          ya no responda{c.proveedores.length === 1 ? '' : 'n'}
+          {c.compra ? ' y la orden de compra queda sin efecto' : ''}. No se puede deshacer, pero tus materiales siguen en
+          la obra para pedirlos de nuevo.
+        </p>
+        <Aviso error={cancelar.error} />
+        <Boton className="w-full" cargando={cancelar.isPending} onClick={() => cancelar.mutate()}>
+          Cancelar pedido
+        </Boton>
+      </div>
+    </Ventana>
+  );
+}
+
 export function Solicitud({ obra, c, abierta }: { obra: string | null; c: SolicitudVista; abierta: boolean }) {
   const empresa = useUsuario().empresa.nombre;
   const [elegida, setElegida] = useState<Oferta | null>(null);
+  const [cancelando, setCancelando] = useState(false);
   const [vista, setVista] = useState(abierta);
+  const cancelable = !c.compra?.pagos.length && !c.compra?.recibida;
   const { data, error, isFetching, refetch } = useComparacion(c, vista);
   return (
     <details open={vista} onToggle={(e) => setVista(e.currentTarget.open)} className={TARJETA}>
@@ -199,6 +231,7 @@ export function Solicitud({ obra, c, abierta }: { obra: string | null; c: Solici
         {obra ? null : (
           <span className="block text-sm break-words">{c.proveedores.map((p) => p.nombre).join(', ')}</span>
         )}
+        {c.estado === 'cancelada' ? <span className="block text-sm font-semibold text-red-700">Cancelado</span> : null}
         <span className="block text-xs text-tenue">
           {c.items.length === 1 ? '1 material' : `${c.items.length} materiales`}, por {c.creadaPor} el{' '}
           {cuando(c.creada)}
@@ -208,6 +241,11 @@ export function Solicitud({ obra, c, abierta }: { obra: string | null; c: Solici
       <div className="space-y-3 border-t border-borde p-4">
         {c.estado === 'error' ? <Aviso error={c.error} /> : null}
         {c.estado === 'enviando' ? <p className="text-sm text-tenue">Enviando a ASWO…</p> : null}
+        {c.cancelada ? (
+          <p className="text-sm text-tenue">
+            Lo canceló {c.cancelada.por} el {cuando(c.cancelada.fecha)}. Los proveedores ya no pueden responder.
+          </p>
+        ) : null}
         {c.estado === 'enviada' ? (
           <>
             {c.compra && obra ? (
@@ -227,9 +265,17 @@ export function Solicitud({ obra, c, abierta }: { obra: string | null; c: Solici
             <Aviso error={error} />
             {data ? <Cuadro c={data} elegir={c.compra || c.impedimento ? null : setElegida} /> : error ? null : <Cargando texto="Consultando respuestas…" />}
             <Enlaces c={c} empresa={empresa} />
-            <Boton estilo="borde" cargando={isFetching} onClick={() => void refetch()}>
-              Actualizar
-            </Boton>
+            <div className="flex flex-wrap gap-2">
+              <Boton estilo="borde" cargando={isFetching} onClick={() => void refetch()}>
+                Actualizar
+              </Boton>
+              {cancelable ? (
+                <Boton estilo="borde" onClick={() => setCancelando(true)}>
+                  Cancelar pedido
+                </Boton>
+              ) : null}
+            </div>
+            {cancelando ? <Cancelar obra={obra} c={c} cerrar={() => setCancelando(false)} /> : null}
             {elegida ? <Aprobacion obra={obra} c={c} oferta={elegida} cerrar={() => setElegida(null)} /> : null}
           </>
         ) : null}

@@ -5,7 +5,7 @@ import type { CotizacionGuardada, RepositorioCotizaciones } from '../application
 type Fila = Omit<CotizacionGuardada, 'creada'> & { creada: Date };
 
 const COLUMNAS = `c.id, empresa_id as "empresaId", obra_id as "obraId", c.nombre, aswo_id as "aswoId", estado, error, creada,
-  creada_por as "creadaPor", c.items, proveedores, direccion, to_char(c.fecha, 'YYYY-MM-DD') as fecha, c.pago, c.tipo,
+  creada_por as "creadaPor", c.items, proveedores, direccion, to_char(c.fecha, 'YYYY-MM-DD') as fecha, c.pago, c.tipo, c.cancelada,
   case when k.id is not null then
     jsonb_build_object('id', k.id, 'oferta', k.oferta, 'items', k.items, 'aprobadaPor', k.aprobada_por, 'fecha', k.fecha,
       'enviada', k.enviada, 'pagos', k.pagos, 'recibida', k.recibida)
@@ -86,6 +86,17 @@ export class CotizacionesSql implements RepositorioCotizaciones {
       quien,
       compra,
     ]);
+  }
+
+  async cancelar(id: string, quien: string): Promise<void> {
+    // En una sola sentencia: no puede quedar cancelada con una compra vigente.
+    await this.#db.sql(
+      `with anuladas as (
+         update compras set anulada = now(), anulada_por = $2 where cotizacion_id = $1 and anulada is null
+       )
+       update cotizaciones set estado = 'cancelada', cancelada = $3 where id = $1`,
+      [id, quien, JSON.stringify({ por: quien, fecha: new Date().toISOString() })],
+    );
   }
 
   async pagar(compra: string, pago: Pago): Promise<boolean> {

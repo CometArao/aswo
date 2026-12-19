@@ -71,7 +71,7 @@ export interface Aswo {
   /** Las que publican su lista de precios y reciben solicitudes. Opcional: un ASWO antiguo no las tiene. */
   automaticas?(): Promise<ProveedorAutomatico[]>;
   /** Precio según la lista de cada ferretería automática, por id. Solo lectura. */
-  precioLista?(items: Array<{ nombre: string; cantidad: number }>): Promise<Map<string, PrecioLista>>;
+  precioLista?(items: Array<{ nombre: string; cantidad: number; unidad: string }>): Promise<Map<string, PrecioLista>>;
   /** La clave no permite escribirle a proveedores reales. */
   soloPractica(): Promise<boolean>;
   registrar(p: { nombre: string; correo: string; telefono: string | null }): Promise<string>;
@@ -86,6 +86,8 @@ export interface Aswo {
   informarRecepcion(aswoId: string, nota: string | null): Promise<boolean>;
   /** Sin una orden vigente no hace nada. */
   anularOrden(aswoId: string): Promise<void>;
+  /** Cierra la solicitud para todos los proveedores y les avisa. Repetirlo no hace nada. */
+  cancelar(aswoId: string): Promise<void>;
 }
 
 /** Ferreterías encontradas en fuentes públicas. */
@@ -112,6 +114,8 @@ export interface RepositorioCotizaciones {
   /** Solo si esa compra sigue vigente. */
   marcarEnviada(compra: string, fecha: string): Promise<void>;
   anularCompra(compra: string, quien: string): Promise<void>;
+  /** Anula también la compra vigente, si hay. */
+  cancelar(id: string, quien: string): Promise<void>;
   /** false = ese pago ya estaba. */
   pagar(compra: string, pago: Pago): Promise<boolean>;
   recibir(compra: string, r: Recepcion): Promise<void>;
@@ -205,7 +209,7 @@ export class Cotizaciones {
   async #precios(automaticas: ProveedorAutomatico[], materiales: LineaLista[]): Promise<Map<string, PrecioLista>> {
     if (!automaticas.length || !materiales.length || !this.#aswo.precioLista) return new Map();
     return this.#aswo
-      .precioLista(materiales.map((m) => ({ nombre: m.nombre, cantidad: m.cantidad })))
+      .precioLista(materiales.map((m) => ({ nombre: m.nombre, cantidad: m.cantidad, unidad: m.unidad })))
       .catch((e: unknown) => {
         console.warn('ASWO: no se pudo calcular el precio de lista', e instanceof Error ? e.message : e);
         return new Map<string, PrecioLista>();
@@ -229,7 +233,7 @@ export class Cotizaciones {
 
   /** Lo que el agente puede contar de la última solicitud. Si ASWO no responde, dice lo que se sabe. */
   async situacion(quien: Usuario, obraId: string): Promise<object | null> {
-    const c = (await this.#repo.listar(quien.empresa.id, obraId)).find((x) => x.aswoId);
+    const c = (await this.#repo.listar(quien.empresa.id, obraId)).find((x) => x.aswoId && x.estado === 'enviada');
     if (!c) return null;
     const [comparacion, orden] = await Promise.all([
       c.compra ? null : this.comparar(quien, c.id).catch(() => null),
@@ -326,6 +330,7 @@ export class Cotizaciones {
       pago: p.pago,
       tipo: p.tipo,
       compra: null,
+      cancelada: null,
     };
     // Se guarda antes de enviar: si algo se corta, queda registro del intento.
     if (!(await this.#repo.crear(guardada))) throw new ErrorNegocio('repetido', 'Esta solicitud ya se envió.');
@@ -388,6 +393,7 @@ export class Cotizaciones {
   /** Solo se llega aquí por una acción de la persona: el agente no conoce este método. */
   async comprar(quien: Usuario, id: string, { oferta: elegida, total }: ElegirOferta): Promise<Compra> {
     const c = await this.#obtener(quien, id);
+    if (c.estado === 'cancelada') throw new ErrorNegocio('invalido', 'Esta solicitud está cancelada.');
     // Sin obra no hay especificación que revisar: la persona eligió los materiales.
     const impedimento = c.obraId && impedimentoCompra(c, await this.#obras.ver(quien, c.obraId));
     if (impedimento) throw new ErrorNegocio('invalido', impedimento);
@@ -499,6 +505,19 @@ export class Cotizaciones {
     // Primero en ASWO: si no se puede anular allá, aquí sigue vigente.
     await this.#confirmado(() => this.#aswo.anularOrden(c.aswoId!));
     await this.#repo.anularCompra(compra.id, quien.nombre);
+  }
+
+  /** Solo se llega aquí por una acción de la persona: el agente no conoce este método. */
+  async cancelar(quien: Usuario, id: string): Promise<void> {
+    const c = await this.#obtener(quien, id);
+    if (c.estado === 'cancelada') return;
+    if (!c.aswoId) throw new ErrorNegocio('invalido', 'Esta solicitud no se envió: no hay nada que cancelar.');
+    if (c.compra?.pagos.length || c.compra?.recibida) {
+      throw new ErrorNegocio('invalido', 'Ya tiene un pago o una recepción registrada: no se puede cancelar.');
+    }
+    // Primero en ASWO: si no se puede cancelar allá, aquí sigue vigente.
+    await this.#confirmado(() => this.#aswo.cancelar(c.aswoId!));
+    await this.#repo.cancelar(id, quien.nombre);
   }
 
   async #conCompra(quien: Usuario, id: string) {

@@ -33,6 +33,7 @@ const PROPIO = randomUUID();
 let automaticas: object[] = [];
 let listas: object[] = [];
 const cotizados: unknown[] = [];
+let canceladas = 0;
 let soloPractica = true;
 let vigente = true;
 /** Órdenes recibidas y cómo responde ASWO a la próxima. */
@@ -88,6 +89,10 @@ const aswo = createServer((q, r) => {
     q.resume();
     if (avisos) informados.push(q.url!.split('/').at(-1)!);
     return q.on('end', () => responder(avisos ? 200 : 404, avisos ? { data: {} } : { message: 'Cannot POST' }));
+  }
+  if (q.url!.endsWith('/cancel')) {
+    if (alAnular === 200) canceladas++;
+    return responder(alAnular, alAnular === 200 ? { data: {} } : { message: 'El proveedor ya subió la factura' });
   }
   if (q.url!.endsWith('/undo-acceptance')) {
     if (alAnular === 200) {
@@ -391,7 +396,7 @@ test('suma las ferreterías del reparto automático con su sucursal más cercana
   try {
     const p = await cotizaciones.armar({ comuna: 'Santiago', despacho: true, obra: libre, pago: 'credito' }, ana);
     // Le pidió a ASWO el precio de los materiales de la lista de la obra.
-    assert.deepEqual(cotizados.at(-1), { items: [{ name: 'OSB', quantity: 4 }] });
+    assert.deepEqual(cotizados.at(-1), { items: [{ name: 'OSB', quantity: 4, unit: 'plancha' }] });
     const auto = p.registrados.find((r) => r.id === AUTO)!;
     assert.equal(auto.origen, 'automatica');
     assert.equal(auto.direccion, 'Matta 100, Santiago');
@@ -527,4 +532,26 @@ test('después de la factura se paga una vez por etapa, se recibe y ya no se anu
   assert.equal(informados.filter((x) => x === 'receipt').length, 1);
   assert.equal(await etapa(), 'recibida');
   await assert.rejects(cotizaciones.anularCompra(ana, id), /no se puede anular/);
+});
+
+test('cancelar cierra la solicitud en los dos lados, una vez, y ya no se compra', async () => {
+  alCrear = 201;
+  alAnular = 200;
+  const { id } = await cotizaciones.pedir(ana, obra, await pedido());
+  const ver = async () => (await cotizaciones.listar(ana, obra)).cotizaciones.find((c) => c.id === id)!;
+  await assert.rejects(cotizaciones.cancelar(await persona(), id), /no existe/);
+
+  // Si ASWO no deja, aquí sigue vigente.
+  alAnular = 409;
+  await assert.rejects(cotizaciones.cancelar(ana, id), /factura/);
+  assert.equal((await ver()).estado, 'enviada');
+
+  alAnular = 200;
+  const antes = canceladas;
+  await cotizaciones.cancelar(ana, id);
+  await cotizaciones.cancelar(ana, id);
+  assert.equal(canceladas, antes + 1);
+  const c = await ver();
+  assert.deepEqual([c.estado, c.cancelada?.por, c.compra], ['cancelada', ana.nombre, null]);
+  await assert.rejects(cotizaciones.comprar(ana, id, { oferta: 'x', total: 1 }), /cancelada/);
 });

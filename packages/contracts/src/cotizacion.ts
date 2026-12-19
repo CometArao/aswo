@@ -179,7 +179,7 @@ export interface Destinatario {
 export interface Cotizacion {
   id: string;
   nombre: string;
-  estado: 'enviando' | 'enviada' | 'error';
+  estado: 'enviando' | 'enviada' | 'error' | 'cancelada';
   error: string | null;
   creada: string;
   creadaPor: string;
@@ -192,6 +192,8 @@ export interface Cotizacion {
   pago: Pedido['pago'];
   tipo: TipoPedido | null;
   compra: Compra | null;
+  /** Quién canceló la solicitud; null = no se ha cancelado. */
+  cancelada: { por: string; fecha: string } | null;
 }
 
 export interface VistaCotizaciones {

@@ -136,5 +136,6 @@ export const api = {
     return pedir<Pago>('POST', `/cotizaciones/${id}/pago`, f);
   },
   recibir: (id: string, nota: string | null) => pedir<void>('POST', `/cotizaciones/${id}/recepcion`, { nota }),
+  cancelarSolicitud: (id: string) => pedir<void>('DELETE', `/cotizaciones/${id}`),
   anularCompra: (id: string) => pedir<void>('DELETE', `/cotizaciones/${id}/compra`),
 };

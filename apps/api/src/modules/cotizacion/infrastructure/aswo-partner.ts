@@ -224,9 +224,9 @@ export class AswoPartner implements Aswo {
       }));
   }
 
-  async precioLista(items: Array<{ nombre: string; cantidad: number }>): Promise<Map<string, PrecioLista>> {
+  async precioLista(items: Array<{ nombre: string; cantidad: number; unidad: string }>): Promise<Map<string, PrecioLista>> {
     const r = await this.#pedir('POST', '/catalog/quote', Precios, {
-      items: items.map((i) => ({ name: i.nombre.slice(0, 200), quantity: i.cantidad })),
+      items: items.map((i) => ({ name: i.nombre.slice(0, 200), quantity: i.cantidad, unit: i.unidad.slice(0, 20) })),
     });
     return new Map(
       r.offers.map((o) => [
@@ -343,6 +343,10 @@ export class AswoPartner implements Aswo {
 
   async anularOrden(aswoId: string): Promise<void> {
     await this.#pedir('POST', `/requests/${aswoId}/undo-acceptance`, z.unknown());
+  }
+
+  async cancelar(aswoId: string): Promise<void> {
+    await this.#pedir('POST', `/requests/${aswoId}/cancel`, z.unknown());
   }
 
   async #pedir<T>(metodo: 'GET' | 'POST', ruta: string, formato: z.ZodType<T>, cuerpo?: object | FormData): Promise<T> {

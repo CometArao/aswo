@@ -96,6 +96,12 @@ export class CotizacionesController {
     return this.cotizaciones.registrarRecepcion(quien, id, validar(RegistrarRecepcion, cuerpo).nota);
   }
 
+  @Delete('cotizaciones/:id')
+  @HttpCode(204)
+  cancelar(@Quien() quien: Usuario, @Param('id', ParseUUIDPipe) id: string) {
+    return this.cotizaciones.cancelar(quien, id);
+  }
+
   @Delete('cotizaciones/:id/compra')
   @HttpCode(204)
   anular(@Quien() quien: Usuario, @Param('id', ParseUUIDPipe) id: string) {
