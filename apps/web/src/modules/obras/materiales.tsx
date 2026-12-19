@@ -5,15 +5,24 @@ import { pesos } from '../../ui/formato';
 import { Aviso, Boton, Pestanas, TARJETA } from '../../ui/piezas';
 import { Explorador } from '../catalogo/explorador';
 import { AMano, Lineas } from '../cotizaciones/lista';
+import { PanelSugeridos, ultimaSugerencia, useSugeridos } from './sugeridos';
 import { useLista } from './usar-obra';
+
+type Parte = 'sugeridos' | 'lista' | 'catalogo';
 
 /** Lo que se va a comprar: lo que pidió la persona, lo que eligió y lo que recomendó el agente. */
 export function PanelMateriales({ obra, cargar, seguir }: { obra: VistaObra; cargar: () => void; seguir: () => void }) {
   const { error, agregar, guardar, quitar } = useLista(obra.id);
-  const [elegida, setElegida] = useState<'lista' | 'catalogo' | null>(null);
+  const sugerencia = ultimaSugerencia(obra);
+  const { faltan } = useSugeridos(obra, sugerencia?.recomendados ?? []);
+  // Lo elegido vale hasta que el agente sugiere algo nuevo.
+  const [eleccion, setEleccion] = useState<{ parte: Parte; mensaje: number | undefined } | null>(null);
+  const setElegida = (parte: Parte) => setEleccion({ parte, mensaje: sugerencia?.mensaje });
+  const elegida = eleccion?.mensaje === sugerencia?.mensaje ? eleccion?.parte : undefined;
   const [aMano, setAMano] = useState(false);
   const { lista } = obra;
-  const parte = elegida ?? (lista.length ? 'lista' : 'catalogo');
+  const recienSugerido = sugerencia?.mensaje === obra.mensajes.length - 1 && faltan.length > 0;
+  const parte = elegida ?? (recienSugerido ? 'sugeridos' : lista.length ? 'lista' : 'catalogo');
   const conPrecio = lista.filter((l) => l.referencia !== null);
   const totalRef = conPrecio.reduce((s, l) => s + l.referencia! * l.cantidad, 0);
 
@@ -22,7 +31,11 @@ export function PanelMateriales({ obra, cargar, seguir }: { obra: VistaObra; car
       <div className="flex flex-wrap items-center gap-2.5">
         <Pestanas
           nombre="Materiales"
-          opciones={{ lista: `Tu lista${lista.length ? ` (${lista.length})` : ''}`, catalogo: 'Catálogo' }}
+          opciones={{
+            ...(sugerencia ? { sugeridos: `Sugeridos (${sugerencia.recomendados.length})` } : {}),
+            lista: `Tu lista${lista.length ? ` (${lista.length})` : ''}`,
+            catalogo: 'Catálogo',
+          } as Record<Parte, string>}
           valor={parte}
           cambiar={setElegida}
           className="w-full @lg:w-auto"
@@ -58,6 +71,10 @@ export function PanelMateriales({ obra, cargar, seguir }: { obra: VistaObra; car
       ) : null}
 
       <Aviso error={error} />
+
+      {sugerencia && parte === 'sugeridos' ? (
+        <PanelSugeridos obra={obra} recomendados={sugerencia.recomendados} />
+      ) : null}
 
       {/* Se oculta sin desmontar: volver no pierde la búsqueda. */}
       <div className={parte === 'catalogo' ? '' : 'hidden'}>

@@ -52,7 +52,7 @@ test('entiende medidas pegadas y ofrece parecidos si nada coincide completo', as
   ]);
   const exacta = await catalogo.buscar({ q: 'osb 11.1 mm 1.22 x 2.44', pagina: 1 });
   assert.deepEqual([exacta.parecidos, exacta.productos.length], [false, 1]);
-  const { parecidos, productos } = await catalogo.buscar({ q: 'Plancha OSB 11,1 mm', pagina: 1 });
+  const { parecidos, productos } = await catalogo.buscar({ q: 'Lámina OSB 11,1 mm', pagina: 1 });
   assert.equal(parecidos, true);
   assert.deepEqual(productos.map((p) => p.sku), ['1', '2']);
   await catalogo.cargar([producto('1', 'Plancha OSB 11,1 mm', 15000)]);
@@ -123,4 +123,21 @@ test('sin buscar, se recorre por familia, orden y uso real en las listas', async
     [JSON.stringify([{ clave: `p${id}` }, { clave: 'a-mano' }])],
   );
   assert.equal((await ver({}))[0], 'A-4');
+});
+
+test('entiende los nombres de obra aunque la tienda use otros', async () => {
+  await catalogo.cargar([
+    producto('1', 'Sopapo para baños inodoro', 5990),
+    producto('2', 'WC Universal Blanco', 41990),
+    producto('3', 'Limpiador Pisos Cerámicos 1 Litro', 4890),
+    producto('4', 'Piso Vinílico Símil Cerámica', 8990),
+    producto('5', 'Cerámica Piso 46 x 46 cm', 12874),
+    producto('6', 'Plancha fibra de vidrio', 15990),
+    producto('7', 'Tablero OSB 9,5 mm', 14120),
+  ]);
+  assert.deepEqual(await nombres('inodoro'), ['WC Universal Blanco']);
+  assert.deepEqual(await nombres('sopapo inodoro'), ['Sopapo para baños inodoro']);
+  assert.equal((await nombres('piso cerámico'))[0], 'Cerámica Piso 46 x 46 cm');
+  assert.equal((await nombres('cerámica de piso'))[0], 'Cerámica Piso 46 x 46 cm');
+  assert.deepEqual(await nombres('plancha osb'), ['Tablero OSB 9,5 mm']);
 });

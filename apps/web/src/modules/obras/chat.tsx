@@ -43,7 +43,8 @@ import { deProducto } from '../cotizaciones/lista';
 import { listaPegada } from './carga';
 import { conEspecificacion, type Paso } from './flujo';
 import { pasosEjecutados, planearPensamiento, type IconoPaso } from './pensamiento';
-import { useCambiarObra, useLista } from './usar-obra';
+import { useSugeridos } from './sugeridos';
+import { useCambiarObra } from './usar-obra';
 
 /** Mensajes escritos en el inicio, por obra: salen al abrir la conversación. */
 export const porEnviar = new Map<string, string>();
@@ -231,34 +232,15 @@ function TarjetaPropuesta({ obra, p }: { obra: string; p: Propuesta }) {
 
 /** El agente sugiere en una lista compacta y colapsable; la persona despliega si quiere comparar opciones. */
 function Recomendados({ obra, recomendados }: { obra: VistaObra; recomendados: Recomendado[] }) {
-  const { agregar, guardar, error } = useLista(obra.id);
+  const { agregar, error, tiene, faltan, sugerida, enLista, agregarTodos } = useSugeridos(obra, recomendados);
   const [abiertos, setAbiertos] = useState<Set<number>>(() =>
     recomendados.length === 1 ? new Set([0]) : new Set(),
   );
   const [viendo, setViendo] = useState<{ p: Producto; cantidadSugerida: number } | null>(null);
 
-  const enLista = (id: number) => obra.lista.find((l) => l.clave === `p${id}`)?.cantidad ?? 0;
-  const lineaLibre = (r: Recomendado) =>
-    obra.lista.find((l) => l.nombre === r.nombre)?.cantidad ?? 0;
-  const tieneMaterial = (r: Recomendado) =>
-    r.opciones.some((p) => enLista(p.id) > 0) || lineaLibre(r) > 0;
-  const faltan = recomendados.filter((r) => !tieneMaterial(r));
   const agregados = recomendados.length - faltan.length;
   const todosAbiertos = recomendados.length > 0 && abiertos.size === recomendados.length;
 
-  const lineaSugerida = (r: Recomendado) =>
-    r.opciones[0]
-      ? deProducto(r.opciones[0], r.cantidad ?? 1)
-      : {
-          clave: crypto.randomUUID(),
-          nombre: r.nombre,
-          unidad: 'un',
-          cantidad: r.cantidad ?? 1,
-          nota: '',
-          referencia: null,
-        };
-
-  const agregarTodos = () => guardar(...faltan.map(lineaSugerida));
   const alternar = (i: number) =>
     setAbiertos((prev) => {
       const next = new Set(prev);
@@ -311,7 +293,7 @@ function Recomendados({ obra, recomendados }: { obra: VistaObra; recomendados: R
           {recomendados.map((r, i) => {
             const abierto = abiertos.has(i);
             const elegida = r.opciones.find((p) => enLista(p.id) > 0);
-            const enMiLista = Boolean(elegida) || lineaLibre(r) > 0;
+            const enMiLista = tiene(r);
             const portada = elegida ?? r.opciones.find((p) => p.imagen) ?? r.opciones[0];
             const precios = r.opciones.map((p) => p.precio).filter((x): x is number => x !== null);
             const minPrecio = precios.length ? Math.min(...precios) : null;
@@ -364,7 +346,7 @@ function Recomendados({ obra, recomendados }: { obra: VistaObra; recomendados: R
                   ) : (
                     <button
                       type="button"
-                      onClick={() => agregar(lineaSugerida(r))}
+                      onClick={() => agregar(sugerida(r))}
                       aria-label={`Agregar ${r.nombre} a mi lista`}
                       title="Agregar opción principal"
                       className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-borde bg-white px-2 text-xs font-semibold text-marca transition-colors hover:border-marca hover:bg-suave"
@@ -468,7 +450,7 @@ function Recomendados({ obra, recomendados }: { obra: VistaObra; recomendados: R
                         {!enMiLista ? (
                           <button
                             type="button"
-                            onClick={() => agregar(lineaSugerida(r))}
+                            onClick={() => agregar(sugerida(r))}
                             className="inline-flex h-8 items-center gap-1 rounded-lg bg-marca px-2.5 font-semibold text-white hover:bg-marca-claro"
                           >
                             <Plus size={13} aria-hidden />

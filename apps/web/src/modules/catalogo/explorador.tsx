@@ -20,7 +20,7 @@ import { DetalleProducto, FotoProducto } from './buscador';
 const SELECTOR =
   'min-h-10 rounded-lg border border-borde bg-white px-2.5 text-base text-texto outline-none focus:border-marca sm:text-sm';
 
-function Sumar({ p, cantidad, fijar }: { p: Producto; cantidad: number; fijar: (n: number) => void }) {
+export function Sumar({ p, cantidad, fijar }: { p: Producto; cantidad: number; fijar: (n: number) => void }) {
   if (!cantidad) {
     return (
       <button

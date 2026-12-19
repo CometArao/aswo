@@ -44,10 +44,12 @@ export class CatalogoSql implements RepositorioCatalogo {
          and ($8::text[] is null or categoria = any($8::text[]))
        -- Si el nombre parte con lo buscado, es el material y no un accesorio para usarlo.
        order by tiene desc, ${f.orden && f.orden !== 'usados' ? `${ORDEN[f.orden]}, ` : ''}precio is null,
+         to_tsvector('simple', split_part(busqueda, ' ', 1)) @@ to_tsquery('simple', $9) desc,
          to_tsvector('simple', split_part(busqueda, ' ', 1)) @@ to_tsquery('simple', $7) desc,
          ts_rank(vector, to_tsquery('simple', $1), 1) desc, precio, id
        limit $3 offset $4`,
-      [consultas.join(todas ? ' & ' : ' | '), f.tienda ?? null, f.limite, f.desde, consultas, f.minimo, consultas.join(' | '), f.categorias ?? null],
+      [consultas.join(todas ? ' & ' : ' | '), f.tienda ?? null, f.limite, f.desde, consultas, f.minimo, consultas.join(' | '), f.categorias ?? null,
+        consultas.find((x) => !/^'\d/.test(x)) ?? consultas[0]],
     );
   }
 
