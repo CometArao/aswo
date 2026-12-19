@@ -44,7 +44,9 @@ export type Origen =
   | { tipo: 'documento'; pagina: number; cita: string }
   | { tipo: 'persona'; fecha: string }
   /** Fila del itemizado o presupuesto en Excel que subió la persona. */
-  | { tipo: 'itemizado'; archivo: string; hoja: string; fila: number; cita: string };
+  | { tipo: 'itemizado'; archivo: string; hoja: string; fila: number; cita: string }
+  /** Ítem de la licitación en Mercado Público. */
+  | { tipo: 'licitacion'; codigo: string; item: number; cita: string };
 
 export interface Alternativa {
   valor: Valor;

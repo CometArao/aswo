@@ -34,6 +34,7 @@ import {
   type RespuestaIA,
   type ResumenObra,
   type Usuario,
+  type VistaLicitacion,
   type VistaObra,
   type Hito,
 } from '@aswo/contracts';
@@ -59,6 +60,7 @@ import { pideEmpezar } from '../domain/empezar.ts';
 import { dijoQueCancelo } from '../domain/cancelar.ts';
 import { eligeOpcion, ultimosMostrados } from '../domain/elegir.ts';
 import { cambiarLista, claveDe, type CambioPedidoLista } from '../domain/cambios-lista.ts';
+import { lineasDeLicitacion, partidasDeLicitacion } from '../domain/licitacion.ts';
 import { aplicarItemizado, leerItemizado, type HojaItemizado, type ItemizadoGuardado } from '../domain/itemizado.ts';
 import { cambiarParametro, leerPlanos, lineasDesdePlanos, vistaPlanos, type PlanosGuardados } from '../domain/planos.ts';
 
@@ -112,6 +114,7 @@ export interface Obra {
   analisis?: AnalisisEett | null;
   planos?: PlanosGuardados | null;
   itemizado?: ItemizadoGuardado | null;
+  licitacion?: VistaLicitacion | null;
 }
 
 export interface CacheEett {
@@ -580,6 +583,43 @@ export class Obras {
         return { ...o, ficha: r.ficha, itemizado: r.itemizado };
       }),
     );
+  }
+
+  /**
+   * Guarda la licitación en la obra con un solo cambio: la comuna del organismo (si el pedido no
+   * tiene una) y, si se pide, cada ítem como partida. Mientras se lee la especificación, las
+   * partidas salen de ella y aquí solo se guarda la licitación.
+   */
+  async vincularLicitacion(quien: Usuario, id: string, l: VistaLicitacion, conPartidas: boolean): Promise<VistaObra> {
+    return vista(
+      existente(
+        await this.#repo.actualizar(quien.empresa.id, id, (o) => {
+          const comuna = l.comuna ? comunaEn(l.comuna) : '';
+          const pedido = !o.pedido.comuna && comuna ? { ...o.pedido, comuna } : o.pedido;
+          const ficha = conPartidas && o.estado !== 'leyendo' && !o.ficha.partidas.length ? partidasDeLicitacion(o.ficha, l).ficha : o.ficha;
+          return { ...o, licitacion: l, pedido, ficha };
+        }),
+      ),
+    );
+  }
+
+  /** Los ítems de la licitación como partidas, sin repetir códigos. */
+  licitacionAPartidas(quien: Usuario, id: string): Promise<VistaObra> {
+    return this.#cambiar(quien, id, (o) => {
+      if (!o.licitacion) throw new ErrorNegocio('invalido', 'Esta obra no viene de una licitación.');
+      const r = partidasDeLicitacion(o.ficha, o.licitacion);
+      if (!r.sumadas) throw new ErrorNegocio('invalido', 'Los ítems de la licitación ya están como partidas.');
+      return { ...o, ficha: r.ficha };
+    }).then(vista);
+  }
+
+  /** Los ítems con cantidad pasan a la lista de materiales, para cotizarlos. */
+  async licitacionALista(quien: Usuario, id: string): Promise<VistaObra> {
+    const obra = await this.#obtener(quien, id);
+    if (!obra.licitacion) throw new ErrorNegocio('invalido', 'Esta obra no viene de una licitación.');
+    const lineas = lineasDeLicitacion(obra.licitacion);
+    if (!lineas.length) throw new ErrorNegocio('invalido', 'Los ítems de la licitación no traen cantidades.');
+    return this.guardarEnLista(quien, id, lineas);
   }
 
   quitarDeLista(quien: Usuario, id: string, clave: string): Promise<VistaObra> {
@@ -1068,5 +1108,6 @@ const vista = (o: Obra): VistaObra => {
     analisis: o.analisis ?? null,
     planos: vistaPlanos(o.planos, o.lista, o.ficha),
     itemizado: o.itemizado ?? null,
+    licitacion: o.licitacion ?? null,
   };
 };

@@ -1,5 +1,16 @@
+import { z } from 'zod';
+
 /** «1393093-128-LE26»: organismo, número y tipo con año. También se acepta el enlace de Mercado Público. */
 export const CODIGO_LICITACION = /^\d{1,9}-\d{1,6}-[A-Z][A-Z0-9]{0,2}\d{2}$/;
+
+/**
+ * Enlace a la ficha del portal que no trae el código, como «DetailsAcquisition.aspx?qs=…».
+ * El servidor abre esa ficha pública para saber de qué licitación es.
+ */
+export function enlaceFicha(texto: string): string | null {
+  const m = /^https?:\/\/(?:www\.)?mercadopublico\.cl\/Procurement\/Modules\/RFB\/DetailsAcquisition\.aspx\?(?:[^#\s]*&)?qs=([A-Za-z0-9+/=%]{6,200})/i.exec(texto.trim());
+  return m ? decodeURIComponent(m[1]!) : null;
+}
 
 /** Saca el código de lo que pegó la persona: el código solo o un enlace que lo contenga. */
 export function codigoLicitacion(texto: string): string | null {
@@ -14,6 +25,29 @@ export interface ItemLicitacion {
   unidad: string | null;
   /** Código de producto UNSPSC que usa Mercado Público. */
   categoria: string | null;
+  /** Lo que escribió el organismo para el ítem, como «Malla cerco 1,80 x 2,50 m galvanizada». */
+  detalle: string | null;
+}
+
+export interface PlazoLicitacion {
+  nombre: string;
+  /** ISO, ya en hora de Chile. */
+  fecha: string;
+}
+
+export interface CriterioLicitacion {
+  nombre: string;
+  /** Porcentaje, como 45. null si el portal no lo dice. */
+  ponderacion: number | null;
+}
+
+/** Documentos que el portal pide para ofertar y para contratar. */
+export interface DocumentosLicitacion {
+  administrativos: string[];
+  tecnicos: string[];
+  economicos: string[];
+  /** Lo que pide al adjudicado (persona jurídica). */
+  contratar: string[];
 }
 
 /** Lo que se lee de una licitación pública. Solo lectura: nada se envía al portal. */
@@ -34,4 +68,24 @@ export interface VistaLicitacion {
   /** Ficha pública, donde se descargan las bases y anexos. */
   url: string;
   consultada: string;
+  comuna: string | null;
+  plazos: PlazoLicitacion[];
+  criterios: CriterioLicitacion[];
+  documentos: DocumentosLicitacion;
+  /** Plazo y forma de pago, como «30 días contra factura · Transferencia electrónica». */
+  pago: string | null;
+  garantias: string | null;
+  subcontratacion: string | null;
+  /** Página de anexos del portal. Pide una verificación en el navegador: se abre allá, no la descarga el servidor. */
+  urlAdjuntos: string | null;
 }
+
+export const DOCUMENTOS_VACIOS: DocumentosLicitacion = { administrativos: [], tecnicos: [], economicos: [], contratar: [] };
+
+/** Lo que la persona eligió hacer con la licitación al crear la obra. */
+export const VincularLicitacion = z.object({
+  texto: z.string().trim().min(3).max(500),
+  /** Cada ítem como partida, con su cantidad. Si viene una especificación, las partidas salen de ella. */
+  partidas: z.boolean(),
+});
+export type VincularLicitacion = z.infer<typeof VincularLicitacion>;

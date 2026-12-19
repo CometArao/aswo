@@ -28,6 +28,7 @@ import {
   MensajePersona,
   NuevaObra,
   NuevaPartida,
+  VincularLicitacion,
   type Usuario,
 } from '@aswo/contracts';
 import { ErrorNegocio } from '../../../shared/error-negocio.ts';
@@ -35,6 +36,7 @@ import { validar } from '../../../shared/validar.ts';
 import { Quien } from '../../cuentas/presentation/sesion.guard.ts';
 import { Cotizaciones } from '../../cotizacion/application/cotizaciones.ts';
 import { Obras } from '../application/obras.ts';
+import { MercadoPublico } from '../../licitaciones/infrastructure/mercado-publico.ts';
 import { dwgADxf, esDwg } from '../infrastructure/dwg.ts';
 import { leerXlsx } from '../infrastructure/xlsx.ts';
 
@@ -83,9 +85,16 @@ export class ObrasController {
   readonly obras: Obras;
   readonly cotizaciones: Cotizaciones;
 
-  constructor(@Inject(Obras) obras: Obras, @Inject(Cotizaciones) cotizaciones: Cotizaciones) {
+  readonly mercado: MercadoPublico;
+
+  constructor(
+    @Inject(Obras) obras: Obras,
+    @Inject(Cotizaciones) cotizaciones: Cotizaciones,
+    @Inject(MercadoPublico) mercado: MercadoPublico,
+  ) {
     this.obras = obras;
     this.cotizaciones = cotizaciones;
+    this.mercado = mercado;
   }
 
   @Get()
@@ -146,6 +155,23 @@ export class ObrasController {
       throw new ErrorNegocio('invalido', e instanceof Error ? e.message : 'No pude leer el Excel.');
     }
     return this.obras.subirItemizado(quien, id, archivo.originalname, hojas);
+  }
+
+  /** La licitación se vuelve a leer del portal: la obra no guarda lo que mande el navegador. */
+  @Post(':id/licitacion')
+  async vincularLicitacion(@Quien() quien: Usuario, @Param('id', ParseUUIDPipe) id: string, @Body() cuerpo: unknown) {
+    const { texto, partidas } = validar(VincularLicitacion, cuerpo);
+    return this.obras.vincularLicitacion(quien, id, await this.mercado.licitacion(texto), partidas);
+  }
+
+  @Post(':id/licitacion/partidas')
+  licitacionAPartidas(@Quien() quien: Usuario, @Param('id', ParseUUIDPipe) id: string) {
+    return this.obras.licitacionAPartidas(quien, id);
+  }
+
+  @Post(':id/licitacion/lista')
+  licitacionALista(@Quien() quien: Usuario, @Param('id', ParseUUIDPipe) id: string) {
+    return this.obras.licitacionALista(quien, id);
   }
 
   @Put(':id/planos/parametros')

@@ -21,6 +21,7 @@ import { Mascota } from '../../ui/mascota';
 import { Aviso, Boton, CAJA, Pestanas, TARJETA } from '../../ui/piezas';
 import { Ficha } from './ficha';
 import { PanelItemizado } from './itemizado';
+import { PanelLicitacion } from './licitacion';
 import { PanelPlanos } from './planos';
 import { PdfEnEspera } from './lectura-local';
 import { useCambiarObra, useSubirPdf } from './usar-obra';
@@ -326,6 +327,7 @@ export function PanelEspecificacion({ obra, seguir }: { obra: VistaObra; seguir?
     return (
       <div className="space-y-4">
         <TarjetaProgreso paginas={obra.paginas} progreso={obra.lecturaProgreso} />
+        <PanelLicitacion obra={obra} />
         <PanelPlanos obra={obra} seguir={seguir} />
       </div>
     );
@@ -381,6 +383,7 @@ export function PanelEspecificacion({ obra, seguir }: { obra: VistaObra; seguir?
         </div>
       ) : null}
 
+      <PanelLicitacion obra={obra} />
       <PanelPlanos obra={obra} seguir={seguir} />
       <PanelItemizado obra={obra} />
 

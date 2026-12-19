@@ -18,7 +18,8 @@ import { planosFallidos } from './planos';
 import { DesdeEspecificacion, DesdeMateriales, ElegirCamino, esCamino, type Camino } from './caminos';
 import { porEnviar } from './chat';
 import { porRevisar } from './obra';
-import { DesdeLicitacion, MAX_ITEMS_OBRA } from './licitacion';
+import { DesdeLicitacion, type ArchivoLicitacion } from './licitacion';
+import { itemizadoPorSubir } from './itemizado';
 
 function Estado({ obra }: { obra: ResumenObra }) {
   const [texto, color] =
@@ -46,7 +47,20 @@ interface Entrada {
   nombre?: string;
   comuna?: string | null;
   licitacion?: VistaLicitacion;
+  /** Itemizado Excel de la licitación. */
+  itemizado?: File | null;
 }
+
+const primero = (a: ArchivoLicitacion[], d: ArchivoLicitacion['destino']) => a.find((x) => x.destino === d)?.archivo ?? null;
+
+/** La obra de una licitación lleva sus archivos ya ubicados. */
+const desdeLicitacion = (licitacion: VistaLicitacion, archivos: ArchivoLicitacion[]): Entrada => ({
+  licitacion,
+  nombre: licitacion.nombre,
+  pdf: primero(archivos, 'especificacion'),
+  itemizado: primero(archivos, 'itemizado'),
+  planos: archivos.filter((a) => a.destino === 'planos').map((a) => a.archivo),
+});
 
 /** Un nombre de archivo sirve para partir; si no hay, el agente le pone uno al conversar. */
 const nombreDe = ({ nombre }: Entrada) => {
@@ -149,16 +163,20 @@ export function PaginaInicio() {
           return creada;
         });
       }
-      // Cada ítem de la licitación queda como partida, con la cantidad que pide el portal.
+      // La licitación se guarda de una vez: comuna del organismo y, sin especificación, cada ítem como partida.
       if (e.licitacion) {
-        const items = e.licitacion.items.slice(0, MAX_ITEMS_OBRA);
-        for (const [n, item] of items.entries()) {
-          const codigo = String(n + 1);
-          obra = await api.sumarPartida(obra.id, { codigo, nombre: item.descripcion.slice(0, 200) });
-          if (item.cantidad !== null) {
-            const unidad = item.unidad && /^unidad(es)?$/i.test(item.unidad) ? 'un' : (item.unidad?.slice(0, 20) ?? null);
-            obra = await api.guardarDato(obra.id, { partida: codigo, campo: 'cantidad', valor: item.cantidad, unidad });
-          }
+        const creada = obra;
+        obra = await api.vincularLicitacion(obra.id, e.licitacion.codigo, !e.pdf).catch(() => creada);
+      }
+      // El itemizado completa cantidades: si se está leyendo la especificación, se sube al terminar.
+      if (e.itemizado) {
+        if (obra.estado === 'leyendo') itemizadoPorSubir.set(obra.id, e.itemizado);
+        else {
+          const creada = obra;
+          obra = await api.subirItemizado(obra.id, e.itemizado).catch(() => {
+            itemizadoPorSubir.set(creada.id, e.itemizado!);
+            return creada;
+          });
         }
       }
       // Si la comuna no se guarda, se pide más adelante en el pedido.
@@ -202,7 +220,7 @@ export function PaginaInicio() {
         <section aria-label="Nueva compra" className="space-y-4">
           {camino === 'licitacion' ? (
             <DesdeLicitacion
-              empezar={(l) => empezar.mutate({ licitacion: l, nombre: l.nombre })}
+              empezar={({ licitacion, archivos }) => empezar.mutate(desdeLicitacion(licitacion, archivos))}
               ocupado={empezar.isPending}
               volver={() => partir(null)}
             />

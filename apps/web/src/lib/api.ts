@@ -146,7 +146,12 @@ export const api = {
     for (const a of archivos) f.append('archivos', a);
     return pedir<VistaObra>('POST', obra(id, '/planos'), f);
   },
-  licitacion: (codigo: string) => pedir<VistaLicitacion>('GET', `/licitaciones/${encodeURIComponent(codigo)}`),
+  /** Código, enlace con el código o enlace «?qs=…» de la ficha del portal. */
+  licitacion: (texto: string) => pedir<VistaLicitacion>('GET', `/licitaciones?texto=${encodeURIComponent(texto)}`),
+  vincularLicitacion: (id: string, codigo: string, partidas: boolean) =>
+    pedir<VistaObra>('POST', obra(id, '/licitacion'), { texto: codigo, partidas }),
+  licitacionAPartidas: (id: string) => pedir<VistaObra>('POST', obra(id, '/licitacion/partidas')),
+  licitacionALista: (id: string) => pedir<VistaObra>('POST', obra(id, '/licitacion/lista')),
   subirItemizado(id: string, archivo: File) {
     const f = new FormData();
     f.append('archivo', archivo);

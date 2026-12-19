@@ -6,6 +6,7 @@ import { CLAVES_OBRA, CLAVES_PARTIDA, type Avance, type Ficha, type Nivel } from
 import type { LineaLista } from './lista.ts';
 import type { CambioPedido, Pedido } from './pedido.ts';
 import type { VistaItemizado } from './itemizado.ts';
+import type { VistaLicitacion } from './licitaciones.ts';
 import type { VistaPlanos } from './planos.ts';
 
 export const NuevaObra = z.object({
@@ -104,4 +105,6 @@ export interface VistaObra {
   planos?: VistaPlanos | null;
   /** Cantidades sacadas del itemizado (Excel). null si no se subió. */
   itemizado?: VistaItemizado | null;
+  /** Licitación de Mercado Público de la que salió la obra. */
+  licitacion?: VistaLicitacion | null;
 }

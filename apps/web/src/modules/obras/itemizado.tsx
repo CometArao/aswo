@@ -1,5 +1,5 @@
 import { Sheet, TriangleAlert, Upload } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { MAX_ITEMIZADO_MB, type Asignada, type VistaObra } from '@aswo/contracts';
 import { api } from '../../lib/api';
 import { numero } from '../../ui/formato';
@@ -20,9 +20,19 @@ const RESULTADO: Record<Asignada['resultado'], { texto: string; clase: string }>
   se_mantiene: { texto: 'Se mantiene la tuya', clase: 'bg-borde/70 text-tenue' },
 };
 
+/** Itemizado elegido al crear la obra mientras se lee la especificación: se sube cuando termina. */
+export const itemizadoPorSubir = new Map<string, File>();
+
 function Subir({ obra, hay }: { obra: string; hay: boolean }) {
   const subir = useCambiarObra(obra, (archivo: File) => api.subirItemizado(obra, archivo));
   const [problema, setProblema] = useState<string | null>(null);
+  const { mutate } = subir;
+  useEffect(() => {
+    const archivo = itemizadoPorSubir.get(obra);
+    if (!archivo) return;
+    itemizadoPorSubir.delete(obra);
+    mutate(archivo);
+  }, [obra, mutate]);
   return (
     <div className="space-y-2">
       <label

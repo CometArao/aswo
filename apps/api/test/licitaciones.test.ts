@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { codigoLicitacion } from '@aswo/contracts';
+import { codigoLicitacion, enlaceFicha, type VistaLicitacion } from '@aswo/contracts';
+import { leerFichaPortal } from '../src/modules/licitaciones/domain/ficha-portal.ts';
+import { combinarLicitacion } from '../src/modules/licitaciones/domain/ocds.ts';
+import { lineasDeLicitacion, partidasDeLicitacion } from '../src/modules/especificacion/domain/licitacion.ts';
+import { armar } from './apoyo.ts';
 import { MercadoPublico } from '../src/modules/licitaciones/infrastructure/mercado-publico.ts';
 
 /** Forma de la respuesta OCDS de Mercado Público, con datos inventados. */
@@ -50,15 +54,133 @@ test('trae la licitación por OCDS, la guarda un rato y explica los errores', as
   assert.equal(v.organismo, 'MUNICIPALIDAD DE PRUEBA');
   assert.equal(v.region, 'Región de Prueba');
   assert.equal(v.estado, 'Publicada');
-  assert.deepEqual(v.items, [{ descripcion: 'Refugio peatonal', cantidad: 2, unidad: 'Unidad', categoria: '72141100' }]);
+  assert.deepEqual(v.items, [{ descripcion: 'Refugio peatonal', cantidad: 2, unidad: 'Unidad', categoria: '72141100', detalle: null }]);
   assert.match(v.url, /idlicitacion=1393093-128-LE26$/);
+  // La API marca con «Z» la hora de Chile: las 16:00 del 9 de noviembre (verano, -03:00).
+  assert.equal(v.cierre, '2026-11-09T19:00:00.000Z');
   await mp.licitacion('1393093-128-LE26');
-  assert.equal(pedidas.length, 1, 'la segunda vez sale de lo guardado');
+  assert.equal(pedidas.length, 2, 'API y ficha una vez; la segunda vez sale de lo guardado');
 
   await assert.rejects(mp.licitacion('9-9-LE26'), /No encontré la licitación 9-9-LE26/);
-  await assert.rejects(mp.licitacion('drop table'), /no parece un código/);
+  await assert.rejects(mp.licitacion('drop table'), /Pega un código/);
   const caido = new MercadoPublico(async () => {
     throw new Error('red');
   });
   await assert.rejects(caido.licitacion('1-1-LE26'), /no respondió/);
+});
+
+/** Ficha del portal con los mismos id que DetailsAcquisition.aspx, con datos inventados. */
+const fila = (n: number, campos: Record<string, string>) =>
+  Object.entries(campos)
+    .map(([c, v]) => `<span id="grvProducto_ctl0${n}_${c}" class="texto09">${v}</span>`)
+    .join('');
+const FICHA = `<html><body>
+<span id="lblNumLicitacion" class="texto02">777-7-LE26</span>
+<span id="lblFicha1Nombre">CIERRE PERIMETRAL PLAZA</span>
+<span id="lblFicha1Estado">Publicada</span>
+<span id="lblFicha1Descripcion">Materiales para el cierre de la plaza &amp; juegos.</span>
+<span id="lblFicha2Direccion">Calle Uno 123</span>
+<span id="lblFicha2Comuna">Río Ibáñez</span>
+<span id="lblFicha2Region">Región de Prueba</span>
+${fila(2, { lblNumero: '1', lblProducto: 'Enrejado de acero', lblCantidad: '1.530', lblUnidad: 'Unidad', lblCategoria: '30103201', lblDescripcion: 'Malla cerco 1,80 x 2,50 m galvanizada' })}
+${fila(3, { lblNumero: '2', lblProducto: 'Cemento', lblCantidad: '30', lblUnidad: 'Saco', lblCategoria: '30111601', lblDescripcion: 'Cemento' })}
+<span id="lblFicha3Cierre">14-12-2026 15:30:00</span>
+<span id="lblFicha3Publicacion">04-12-2026 14:14:49</span>
+<span id="lblFicha3SoporteFisico">No hay información</span>
+<span id="grvCriterios_ctl02_lblNombreCriterio">Precio</span><span id="grvCriterios_ctl02_lblPonderacion">45%</span>
+<span id="grvCriterios_ctl03_lblNombreCriterio">Plazo de entrega</span><span id="grvCriterios_ctl03_lblPonderacion">55%</span>
+<span id="grvTecnico_ctl02_lblDescripcion">Formato técnico</span>
+<span id="grvDocumentosJuridicos_ctl02_lblDocumento">- Certificado de vigencia</span>
+<span id="lblFicha7Plazos">30 días</span><span id="lblFicha7Opciones">Transferencia</span>
+<span id="lblMensajeGarantia">No hay información de Garantías</span>
+<a onclick="window.open(&#39;../Attachment/ViewAttachment.aspx?enc=AbC%2bdE%3d&amp;x=1&#39;)">Ver adjuntos</a>
+</body></html>`;
+
+test('lee la ficha pública del portal por los id de sus campos', () => {
+  const f = leerFichaPortal(FICHA);
+  assert.equal(f.codigo, '777-7-LE26');
+  assert.equal(f.descripcion, 'Materiales para el cierre de la plaza & juegos.');
+  assert.equal(f.comuna, 'Río Ibáñez');
+  assert.deepEqual(f.items[0], { numero: 1, producto: 'Enrejado de acero', cantidad: 1530, unidad: 'Unidad', categoria: '30103201', detalle: 'Malla cerco 1,80 x 2,50 m galvanizada' });
+  assert.equal(f.items.length, 2);
+  assert.deepEqual(f.plazos.map((p) => p.nombre), ['Publicación', 'Cierre de ofertas'], 'sin los «No hay información», en orden');
+  assert.equal(f.plazos[1]!.fecha, '2026-12-14T18:30:00.000Z');
+  assert.deepEqual(f.criterios, [{ nombre: 'Precio', ponderacion: 45 }, { nombre: 'Plazo de entrega', ponderacion: 55 }]);
+  assert.deepEqual(f.documentos.tecnicos, ['Formato técnico']);
+  assert.deepEqual(f.documentos.contratar, ['Certificado de vigencia']);
+  assert.equal(f.pago, '30 días · Transferencia');
+  assert.equal(f.garantias, null);
+  assert.equal(f.urlAdjuntos, 'https://www.mercadopublico.cl/Procurement/Modules/Attachment/ViewAttachment.aspx?enc=AbC%2bdE%3d');
+  assert.equal(leerFichaPortal('<html>otra cosa</html>').nombre, null);
+});
+
+test('acepta el enlace «qs=» del portal y solo abre la ficha de Mercado Público', async () => {
+  assert.equal(enlaceFicha('https://www.mercadopublico.cl/Procurement/Modules/RFB/DetailsAcquisition.aspx?qs=r44kZTPdmX6K3tEc9UFAkA=='), 'r44kZTPdmX6K3tEc9UFAkA==');
+  assert.equal(enlaceFicha('https://malo.cl/Procurement/Modules/RFB/DetailsAcquisition.aspx?qs=r44kZTPdmX6K3tEc9UFAkA=='), null);
+  assert.equal(enlaceFicha('https://www.mercadopublico.cl.malo.cl/Procurement/Modules/RFB/DetailsAcquisition.aspx?qs=abcdefgh'), null);
+
+  const pedidas: string[] = [];
+  const mp = new MercadoPublico(async (url) => {
+    pedidas.push(String(url));
+    if (String(url).includes('APISOCDS')) return respuesta({}, 404);
+    return new Response(FICHA, { status: 200 });
+  });
+  const v = await mp.licitacion('https://www.mercadopublico.cl/Procurement/Modules/RFB/DetailsAcquisition.aspx?qs=r44kZTPdmX6K3tEc9UFAkA==');
+  assert.equal(v.codigo, '777-7-LE26');
+  assert.equal(v.nombre, 'CIERRE PERIMETRAL PLAZA', 'sin la API basta la ficha');
+  assert.equal(v.items[0]!.detalle, 'Malla cerco 1,80 x 2,50 m galvanizada');
+  assert.equal(v.items[1]!.detalle, null, 'si repite el nombre, no se muestra dos veces');
+  assert.equal(v.cierre, '2026-12-14T18:30:00.000Z');
+  assert.ok(pedidas.every((u) => u.startsWith('https://www.mercadopublico.cl/') || u.startsWith('https://api.mercadopublico.cl/')));
+  assert.equal(pedidas.length, 2, 'la ficha ya leída no se vuelve a pedir');
+
+  const vacia = new MercadoPublico(async () => new Response('<html></html>', { status: 200 }));
+  await assert.rejects(vacia.licitacion('https://www.mercadopublico.cl/Procurement/Modules/RFB/DetailsAcquisition.aspx?qs=zzzzzzzz'), /No pude abrir/);
+});
+
+const vistaDe = (items: VistaLicitacion['items']): VistaLicitacion => ({
+  ...combinarLicitacion('777-7-LE26', null, leerFichaPortal(FICHA), '2026-12-01T00:00:00Z')!,
+  items,
+});
+
+test('los ítems pasan a partidas con su origen y a la lista sin repetir', () => {
+  const l = vistaDe([
+    { descripcion: 'Enrejado de acero', cantidad: 153, unidad: 'Unidad', categoria: null, detalle: 'Malla cerco galvanizada' },
+    { descripcion: 'Servicio de instalación', cantidad: null, unidad: null, categoria: null, detalle: null },
+  ]);
+  const vacia = { partidas: [] } as unknown as Parameters<typeof partidasDeLicitacion>[0];
+  const { ficha, sumadas } = partidasDeLicitacion(vacia, l);
+  assert.equal(sumadas, 2);
+  assert.equal(ficha.partidas[0]!.codigo, '1');
+  assert.equal(ficha.partidas[0]!.nombre, 'Malla cerco galvanizada');
+  const cantidad = ficha.partidas[0]!.datos.cantidad;
+  assert.equal(cantidad.estado, 'leido');
+  assert.ok(cantidad.estado === 'leido' && cantidad.valor === 153 && cantidad.unidad === 'un' && cantidad.origen.tipo === 'licitacion');
+  assert.equal(ficha.partidas[1]!.datos.cantidad.estado, 'falta');
+  assert.equal(partidasDeLicitacion(ficha, l).sumadas, 0, 'pasarlos de nuevo no los repite');
+  // Con partidas de la especificación, los ítems llevan otro código para no pisarlas.
+  const deEt = { partidas: [{ ...ficha.partidas[0]!, codigo: '1', nombre: 'Excavación', datos: ficha.partidas[1]!.datos }] };
+  assert.deepEqual(partidasDeLicitacion(deEt, l).ficha.partidas.map((p) => p.codigo), ['1', 'L1', 'L2']);
+
+  const lineas = lineasDeLicitacion(l);
+  assert.equal(lineas.length, 1, 'sin cantidad no se cotiza');
+  assert.deepEqual({ ...lineas[0], nota: undefined }, { clave: 'lic-1', nombre: 'Malla cerco galvanizada', unidad: 'un', cantidad: 153, nota: undefined, referencia: null });
+});
+
+test('la obra guarda la licitación, toma la comuna y crea partidas de una vez', async () => {
+  const ia = { responder: async () => { throw new Error('sin IA'); } } as unknown as Parameters<typeof armar>[0];
+  const o = await armar(ia, async () => []);
+  const obra = await o.crearSinDocumento();
+  const l = vistaDe([{ descripcion: 'Cemento', cantidad: 30, unidad: 'Saco', categoria: null, detalle: 'Saco de cemento 25 kg' }]);
+  const v = await o.vincularLicitacion(obra.id, l, true);
+  assert.equal(v.licitacion?.codigo, '777-7-LE26');
+  assert.equal(v.pedido.comuna, 'Río Ibáñez');
+  assert.equal(v.ficha.partidas.length, 1);
+  await assert.rejects(o.licitacionAPartidas(obra.id), /ya están como partidas/);
+  const conLista = await o.licitacionALista(obra.id);
+  assert.equal(conLista.lista[0]?.clave, 'lic-1');
+  assert.equal(conLista.lista[0]?.cantidad, 30);
+
+  const sinPartidas = await o.vincularLicitacion((await o.crearSinDocumento()).id, l, false);
+  assert.equal(sinPartidas.ficha.partidas.length, 0, 'con especificación, las partidas salen de ella');
 });
