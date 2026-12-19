@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Mensaje } from '@aswo/contracts';
 import { api } from '../../lib/api';
 import { hayInternet } from '../../lib/red';
+import { Parlante } from './parlante';
 
 const MAX_SEGUNDOS = 60;
 const CLAVE_ESCUCHAR = 'aswo:respuestas-con-voz';
@@ -58,80 +59,34 @@ export function textoParaVoz(m: Pick<Mensaje, 'texto' | 'propuestaId' | 'recomen
   return texto.slice(0, 1200);
 }
 
-/** Un solo reproductor: el celular deja sonar solo al que partió con un toque de la persona. */
-const parlante = typeof Audio === 'undefined' ? null : new Audio();
-/** Un instante de silencio, para habilitar el sonido con ese toque. */
-const SILENCIO = 'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQIAAAAAAA==';
-let habilitado = false;
-/** El navegador no dejó sonar esta respuesta: parte con el próximo toque. */
-let bloqueada = false;
-
+const parlante = typeof Audio === 'undefined' ? null : new Parlante(new Audio());
 const vozActiva = () => localStorage.getItem(CLAVE_ESCUCHAR) === '1';
-const tieneRespuesta = () => Boolean(parlante?.src.startsWith('blob:'));
-
-function habilitar() {
-  if (!parlante) return;
-  if (bloqueada) {
-    bloqueada = false;
-    parlante.play().then(
-      () => (habilitado = true),
-      () => (bloqueada = true),
-    );
-    return;
-  }
-  // Con una respuesta puesta no se toca: el silencio la cortaría.
-  if (habilitado || tieneRespuesta()) return;
-  habilitado = true;
-  parlante.src = SILENCIO;
-  parlante.play().catch(() => {
-    habilitado = false;
-  });
-}
 
 // Si quedó activada de antes, cualquier toque o tecla habilita el sonido, también desde la pantalla de inicio.
 if (parlante) {
-  for (const gesto of ['click', 'keydown']) document.addEventListener(gesto, () => vozActiva() && habilitar(), true);
+  for (const gesto of ['click', 'keydown']) document.addEventListener(gesto, () => vozActiva() && parlante.habilitar(), true);
 }
 
-function callar() {
-  bloqueada = false;
-  parlante?.pause();
-}
-
-async function sonar(audio: Blob) {
-  if (!parlante) return;
-  const url = URL.createObjectURL(audio);
-  const anterior = parlante.src;
-  bloqueada = false;
-  parlante.src = url;
-  if (anterior.startsWith('blob:')) URL.revokeObjectURL(anterior);
-  try {
-    await parlante.play();
-    habilitado = true;
-  } catch (e) {
-    if (e instanceof DOMException && e.name === 'NotAllowedError') bloqueada = true;
-    throw e;
-  }
-}
+/** La persona escribió o se puso a hablar: el agente se calla. */
+export const callarAgente = () => void parlante?.cortar();
 
 /** Si la persona lo eligió, lee en voz alta las respuestas del agente. */
 export function useRespuestasConVoz(alFallar: (mensaje: string) => void) {
   const cache = useQueryClient();
   const [activa, setActiva] = useState(vozActiva);
   const prendida = useRef(activa);
-  const turno = useRef(0);
 
   const leer = async (m: Mensaje) => {
+    if (!parlante) return;
+    // Desde aquí la anterior ya no suena.
+    const turno = parlante.cortar();
     const texto = textoParaVoz(m);
     if (!prendida.current || !texto) return;
-    const este = ++turno.current;
     try {
       // La primera respuesta puede llegar antes de saber si el servidor tiene voz.
       const { disponible } = await cache.ensureQueryData(ESTADO_VOZ);
       if (!disponible) return;
-      const audio = await api.hablar(texto);
-      // Pudo apagarla, o llegar otra respuesta, mientras se preparaba el audio.
-      if (prendida.current && este === turno.current) await sonar(audio);
+      await parlante.poner(await api.hablar(texto), turno, () => prendida.current);
     } catch (e) {
       if (e instanceof DOMException && e.name === 'AbortError') return;
       alFallar(
@@ -142,18 +97,17 @@ export function useRespuestasConVoz(alFallar: (mensaje: string) => void) {
     }
   };
 
-  /** Al activarla lee la última respuesta: así se sabe al tiro que funciona. */
-  const cambiar = (ultima?: Mensaje) => {
+  /** Apagarla es una pausa: al volver sigue donde quedó, y lo que ya terminó no se repite. */
+  const cambiar = () => {
     const nueva = !prendida.current;
     prendida.current = nueva;
     setActiva(nueva);
     localStorage.setItem(CLAVE_ESCUCHAR, nueva ? '1' : '0');
-    if (!nueva) return callar();
-    habilitar();
-    if (ultima) void leer(ultima);
+    if (nueva) parlante?.reanudar();
+    else parlante?.pausar();
   };
 
-  useEffect(() => callar, []);
+  useEffect(() => callarAgente, []);
 
   return { activa, cambiar, leer };
 }
@@ -201,6 +155,7 @@ export function BotonMicrofono({
 
   const empezar = async () => {
     alFallar(null);
+    callarAgente();
     if (!hayInternet()) return alFallar('Para escucharte necesito internet. Escríbeme y te respondo cuando vuelva.');
     let flujo: MediaStream;
     try {

@@ -8,7 +8,7 @@ import { numerosDe, numerosEscritos } from '../src/modules/especificacion/domain
 import { armarFicha, evaluar } from '../src/modules/especificacion/domain/ficha.ts';
 import { fueraDePermiso } from '../src/modules/agente/domain/guardia.ts';
 import { ordenCorta, pidioAgregar, revisarRespuesta } from '../src/modules/agente/domain/revisar-respuesta.ts';
-import { confirmaCancelar, pideCancelar } from '../src/modules/especificacion/domain/cancelar.ts';
+import { confirmaCancelar, dijoQueCancelo, pideCancelar } from '../src/modules/especificacion/domain/cancelar.ts';
 import { eligeOpcion } from '../src/modules/especificacion/domain/elegir.ts';
 import { pideEmpezar } from '../src/modules/especificacion/domain/empezar.ts';
 import { armar, catalogo } from './apoyo.ts';
@@ -620,6 +620,19 @@ test('solo una orden clara cancela el pedido', () => {
     assert.equal(pideCancelar(t), null, t);
   }
   assert.deepEqual(pideCancelar('Cancela el pedido'), { tipo: null });
+  // Dicho por voz.
+  for (const t of ['Eh, cancela, cancela el pedido.', 'Sí, lo cancelé.', 'Quiero que canceles el pedido', 'Me arrepentí, cancela el pedido que enviamos a Concepción']) {
+    assert.deepEqual(pideCancelar(t), { tipo: null }, t);
+  }
+  for (const t of ['cómo cancelo el pedido', '¿puedo cancelar el pedido después?', 'Mejor no canceles todavía el pedido']) assert.equal(pideCancelar(t), null, t);
+  assert.equal(confirmaCancelar('Me dijeron que cancele el pedido de otro'), null);
+  assert.deepEqual(['Eh, sí.', 'Sí, cancélalo', 'confirmo'].map(confirmaCancelar), [true, true, true]);
+  for (const t of [
+    'Listo, con “cancela el pedido” se avisa a los proveedores que habían recibido la solicitud.',
+    'Hola, te escucho. El pedido quedó cancelado y tu lista tiene 20 sacos.',
+    'Entendido, el pedido queda cancelado.',
+  ]) assert.ok(dijoQueCancelo(t), t);
+  for (const t of ['Tu pedido está con 5 proveedores.', 'Para cancelar, escribe “cancela el pedido”.']) assert.ok(!dijoQueCancelo(t), t);
   assert.deepEqual(pideCancelar('mejor cancela el pedido rápido porfa'), { tipo: 'rapido' });
   assert.deepEqual(['sí', 'si cancela', 'no', 'No, déjalo', 'agrega cemento'].map(confirmaCancelar), [true, true, false, false, null]);
 });

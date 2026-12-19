@@ -56,6 +56,7 @@ import {
   sumarPartida,
 } from '../domain/ficha.ts';
 import { pideEmpezar } from '../domain/empezar.ts';
+import { dijoQueCancelo } from '../domain/cancelar.ts';
 import { eligeOpcion, ultimosMostrados } from '../domain/elegir.ts';
 import { cambiarLista, claveDe, type CambioPedidoLista } from '../domain/cambios-lista.ts';
 import { aplicarItemizado, leerItemizado, type HojaItemizado, type ItemizadoGuardado } from '../domain/itemizado.ts';
@@ -394,6 +395,10 @@ export class Obras {
       return { r: respuesta, pasos, recomendados, pedidos };
     };
     const { r, pasos, recomendados, pedidos } = await responder().finally(() => this.#enCurso.delete(clave));
+    // Con un pedido en marcha, la persona no puede quedarse creyendo que se canceló.
+    if (compra && dijoQueCancelo(r.mensaje)) {
+      r.mensaje = 'Ojo, todavía tienes un pedido enviado a tus proveedores. Si lo quieres cancelar, escribe “cancela el pedido” y te pido confirmarlo.';
+    }
     // «Lo antes posible» es no tener fecha: con la de hoy, los proveedores verían un plazo que nadie puso.
     const pronto = ANTES_POSIBLE.test(mensaje) && (!r.pedido?.fecha || r.pedido.fecha === hoyEnChile());
     if (pronto && r.pedido) r.pedido.fecha = null;

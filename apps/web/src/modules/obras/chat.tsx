@@ -41,7 +41,7 @@ import {
   type VistaObra,
 } from '@aswo/contracts';
 import { api } from '../../lib/api';
-import { BotonEscuchar, BotonMicrofono, useRespuestasConVoz, useVozDisponible } from './voz';
+import { BotonEscuchar, BotonMicrofono, callarAgente, useRespuestasConVoz, useVozDisponible } from './voz';
 import { cola, dejarPendiente, usePendientes, usePendientesDe } from '../../lib/pendientes';
 import { hayInternet, useInternet } from '../../lib/red';
 import { leerPlanilla, TIPOS_PLANILLA } from '../../lib/planilla';
@@ -1002,6 +1002,7 @@ export function Chat({
   };
   const enviar = async (texto: string) => {
     setProblema(null);
+    callarAgente();
     const lista = listaPegada(texto);
     if (lista) return cargar(lista);
     if (texto.length > MAX_MENSAJE) {
@@ -1135,7 +1136,7 @@ export function Chat({
           voz={
             hayVoz ? (
               <>
-                <BotonEscuchar activa={escuchar.activa} cambiar={() => escuchar.cambiar(obra.mensajes.findLast((m) => m.rol === 'agente'))} />
+                <BotonEscuchar activa={escuchar.activa} cambiar={escuchar.cambiar} />
                 <BotonMicrofono
                   enviar={enviar}
                   ocupado={Boolean(enviando) || !libre || subir.isPending}
