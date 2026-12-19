@@ -134,6 +134,22 @@ test('los errores son claros', async () => {
   assert.match((await chat.json()).message, /límite/);
 });
 
+test('la especificación se puede subir después de crear la obra', async () => {
+  const sin = await (await pedir('POST', '/obras', { nombre: 'Sin documento' }, A)).json();
+  assert.equal(sin.paginas, 0);
+  assert.equal(sin.estado, 'lista');
+  const subir = (archivo: Blob, cookie = A) => {
+    const f = new FormData();
+    f.set('archivo', archivo, 'x.pdf');
+    return pedir('POST', `/obras/${sin.id}/documento`, f, cookie);
+  };
+  const malo = await subir(new Blob(['hola']));
+  assert.equal(malo.status, 422);
+  assert.match((await malo.json()).message, /debe ser un PDF/);
+  assert.equal((await subir(new Blob(['%PDF-1.4']), B)).status, 404);
+  assert.equal((await pedir('POST', `/obras/${sin.id}/documento`, new FormData(), A)).status, 422);
+});
+
 test('al salir, la sesión deja de servir', async () => {
   assert.equal((await pedir('DELETE', '/sesion', undefined, B)).status, 204);
   assert.equal((await pedir('GET', '/sesion', undefined, B)).status, 401);

@@ -44,8 +44,10 @@ function NuevaObra({ cerrar }: { cerrar: () => void }) {
         <Campo etiqueta="Nombre de la obra" name="nombre" minLength={3} maxLength={120} required />
         <label className="flex cursor-pointer flex-col items-center gap-2 rounded-xl border-2 border-dashed border-borde bg-suave p-6 text-center text-sm hover:border-marca has-focus-visible:outline-3 has-focus-visible:outline-acento">
           <FileUp size={28} className="text-tenue" aria-hidden />
-          <span className="font-semibold break-all">{archivo?.name ?? 'Sube la especificación técnica'}</span>
-          <span className="text-xs text-tenue">PDF de hasta 20 MB. Si no la tienes, completa los datos a mano.</span>
+          <span className="font-semibold break-all">{archivo?.name ?? 'Sube la especificación técnica (opcional)'}</span>
+          <span className="text-xs text-tenue">
+            PDF de hasta 20 MB. Si no la tienes, completa los datos a mano y súbela después.
+          </span>
           <input
             type="file"
             accept="application/pdf"
@@ -82,7 +84,7 @@ export function PaginaObras() {
       {obras.isPending ? <Cargando /> : null}
       {obras.data?.length === 0 ? (
         <p className="rounded-xl border border-dashed border-borde bg-white p-10 text-center text-sm text-tenue">
-          Todavía no tienes obras. Crea la primera y sube su especificación técnica.
+          Todavía no tienes obras. Crea la primera; la especificación técnica puedes subirla ahora o después.
         </p>
       ) : null}
       {obras.data?.length ? (

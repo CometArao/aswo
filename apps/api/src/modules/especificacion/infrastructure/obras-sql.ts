@@ -14,7 +14,7 @@ const aObra = ({ empresa_id, creada_por, creada, ...f }: Fila): Obra => ({
 const contenido = (o: Obra) => [
   o.estado,
   o.error,
-  ...[o.ficha, o.descartes, o.turnos, o.propuestas, o.cubicaciones].map((v) => JSON.stringify(v)),
+  ...[o.ficha, o.descartes, o.turnos, o.propuestas, o.cubicaciones, o.paginas].map((v) => JSON.stringify(v)),
 ];
 
 export class ObrasSql implements RepositorioObras {
@@ -26,9 +26,9 @@ export class ObrasSql implements RepositorioObras {
 
   async crear(o: Obra): Promise<void> {
     await this.#db.sql(
-      `insert into obras (estado, error, ficha, descartes, turnos, propuestas, cubicaciones, id, empresa_id, creada_por, nombre, creada, paginas)
+      `insert into obras (estado, error, ficha, descartes, turnos, propuestas, cubicaciones, paginas, id, empresa_id, creada_por, nombre, creada)
        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
-      [...contenido(o), o.id, o.empresaId, o.creadaPor, o.nombre, o.creada, JSON.stringify(o.paginas)],
+      [...contenido(o), o.id, o.empresaId, o.creadaPor, o.nombre, o.creada],
     );
   }
 
@@ -52,7 +52,7 @@ export class ObrasSql implements RepositorioObras {
       const nueva = cambio(aObra(f));
       await sql(
         `update obras set estado = $1, error = $2, ficha = $3, descartes = $4, turnos = $5, propuestas = $6,
-         cubicaciones = $7 where id = $8`,
+         cubicaciones = $7, paginas = $8 where id = $9`,
         [...contenido(nueva), id],
       );
       return nueva;

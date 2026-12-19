@@ -29,6 +29,12 @@ import { Obras } from '../application/obras.ts';
 
 const MAX_PDF = 20 * 1024 * 1024;
 
+function exigirPdf(archivo: Uint8Array): void {
+  if (Buffer.from(archivo.subarray(0, 5)).toString('latin1') !== '%PDF-') {
+    throw new ErrorNegocio('invalido', 'El archivo debe ser un PDF.');
+  }
+}
+
 @Controller('obras')
 export class ObrasController {
   readonly obras: Obras;
@@ -47,10 +53,21 @@ export class ObrasController {
   @UseInterceptors(FileInterceptor('archivo', { limits: { fileSize: MAX_PDF, files: 1 } }))
   crear(@Quien() quien: Usuario, @Body() cuerpo: unknown, @UploadedFile() archivo?: { buffer: Uint8Array }) {
     const { nombre } = validar(NuevaObra, cuerpo);
-    if (archivo && Buffer.from(archivo.buffer.subarray(0, 5)).toString('latin1') !== '%PDF-') {
-      throw new ErrorNegocio('invalido', 'El archivo debe ser un PDF.');
-    }
+    if (archivo) exigirPdf(archivo.buffer);
     return this.obras.crear(quien, nombre, archivo?.buffer);
+  }
+
+  /** Sube la especificación a una obra que se creó sin ella. */
+  @Post(':id/documento')
+  @UseInterceptors(FileInterceptor('archivo', { limits: { fileSize: MAX_PDF, files: 1 } }))
+  subirDocumento(
+    @Quien() quien: Usuario,
+    @Param('id', ParseUUIDPipe) id: string,
+    @UploadedFile() archivo?: { buffer: Uint8Array },
+  ) {
+    if (!archivo) throw new ErrorNegocio('invalido', 'Falta el archivo.');
+    exigirPdf(archivo.buffer);
+    return this.obras.subirDocumento(quien, id, archivo.buffer);
   }
 
   @Get(':id')

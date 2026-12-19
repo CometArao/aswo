@@ -1,4 +1,4 @@
-import { ArrowLeft, RotateCw, Send } from 'lucide-react';
+import { ArrowLeft, FileUp, RotateCw, Send } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { api } from '../../lib/api';
@@ -13,6 +13,7 @@ export function PaginaObra() {
   const { id = '' } = useParams();
   const { data: obra, error } = useObra(id);
   const leer = useCambiarObra(id, () => api.leerDeNuevo(id));
+  const subir = useCambiarObra(id, (archivo: File) => api.subirDocumento(id, archivo));
   // En celular se ve una a la vez; en pantalla grande, las dos.
   const [vista, setVista] = useState<keyof typeof VISTAS>('ficha');
 
@@ -56,6 +57,33 @@ export function PaginaObra() {
             Leer de nuevo
           </Boton>
           <Aviso error={leer.error} />
+        </div>
+      ) : null}
+
+      {obra && obra.estado !== 'leyendo' && obra.paginas === 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-borde bg-white p-4 text-sm">
+          <p className="text-tenue">
+            <strong className="text-texto">Esta obra no tiene especificación técnica.</strong> Es opcional: si la subes, la
+            IA completa la ficha y mantiene lo que ya confirmaste.
+          </p>
+          <label
+            className={`inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-2 rounded-lg border border-borde px-4 font-semibold hover:bg-suave has-focus-visible:outline-3 has-focus-visible:outline-acento ${subir.isPending ? 'pointer-events-none opacity-60' : ''}`}
+          >
+            <FileUp size={16} aria-hidden />
+            {subir.isPending ? 'Subiendo…' : 'Subir PDF'}
+            <input
+              type="file"
+              accept="application/pdf"
+              className="sr-only"
+              disabled={subir.isPending}
+              onChange={(e) => {
+                const archivo = e.target.files?.[0];
+                e.target.value = '';
+                if (archivo) subir.mutate(archivo);
+              }}
+            />
+          </label>
+          <Aviso error={subir.error} />
         </div>
       ) : null}
 

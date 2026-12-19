@@ -114,6 +114,18 @@ export class Obras {
     return vista(await this.#obtener(quien, id));
   }
 
+  /** Para una obra creada sin documento: lo guarda y la IA lo lee sin hacer esperar. */
+  async subirDocumento(quien: Usuario, id: string, archivo: Uint8Array): Promise<VistaObra> {
+    await this.#obtener(quien, id); // Una obra ajena no existe, aunque el PDF esté malo.
+    const paginas = await this.#paginasDe(archivo);
+    const obra = await this.#cambiar(quien, id, (o) => {
+      if (o.paginas.length) throw new ErrorNegocio('invalido', 'Esta obra ya tiene documento.');
+      return { ...o, paginas, estado: 'leyendo', error: null };
+    });
+    void this.#leer(obra);
+    return vista(obra);
+  }
+
   async leerDeNuevo(quien: Usuario, id: string): Promise<VistaObra> {
     const obra = await this.#cambiar(quien, id, (o) => {
       if (!o.paginas.length) throw new ErrorNegocio('invalido', 'Esta obra no tiene documento.');

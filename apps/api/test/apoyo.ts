@@ -27,6 +27,9 @@ export async function armar(ia: ModeloIA, leerPdf: (a: Uint8Array) => Promise<st
   };
   return {
     crear: async (pdf = new Uint8Array()) => leida((await obras.crear(quien, 'Obra de prueba', pdf)).id),
+    crearSinDocumento: async () => obras.crear(quien, 'Obra de prueba'),
+    subirDocumento: async (obra: string, pdf = new Uint8Array()) =>
+      leida((await obras.subirDocumento(quien, obra, pdf)).id),
     leerDeNuevo: async (obra: string) => leida((await obras.leerDeNuevo(quien, obra)).id),
     ver: (obra: string) => obras.ver(quien, obra),
     conversar: (obra: string, mensaje: string) => obras.conversar(quien, obra, mensaje),

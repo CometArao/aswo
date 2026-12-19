@@ -73,6 +73,11 @@ export const api = {
     if (archivo) f.set('archivo', archivo);
     return pedir<VistaObra>('POST', '/obras', f);
   },
+  subirDocumento(id: string, archivo: File) {
+    const f = new FormData();
+    f.set('archivo', archivo);
+    return pedir<VistaObra>('POST', obra(id, '/documento'), f);
+  },
   leerDeNuevo: (id: string) => pedir<VistaObra>('POST', obra(id, '/lectura')),
   guardarDato: (id: string, d: DatoPersona) => pedir<VistaObra>('PUT', obra(id, '/datos'), d),
   sumarPartida: (id: string, d: NuevaPartida) => pedir<VistaObra>('POST', obra(id, '/partidas'), d),

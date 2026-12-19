@@ -172,6 +172,19 @@ test('leer de nuevo conserva lo que confirmó la persona', async () => {
   assert.equal(ficha.partidas[0]!.datos.materiales.estado, 'leido');
 });
 
+test('una obra sin documento puede recibirlo después y conserva lo confirmado', async () => {
+  const obras = await obrasCon(iaFija(LECTURA, LECTURA).ia);
+  const { id, paginas, estado } = await obras.crearSinDocumento();
+  assert.deepEqual([paginas, estado], [0, 'lista']);
+  await assert.rejects(obras.leerDeNuevo(id), /no tiene documento/);
+  await obras.sumarPartida(id, { codigo: 'X.1', nombre: 'Pintura' });
+  const leida = await obras.subirDocumento(id);
+  assert.equal(leida.paginas, PAGINAS.length);
+  assert.deepEqual(leida.ficha.partidas.map((p) => p.codigo), ['C.5.1', 'X.1']);
+  assert.equal((await obras.leerDeNuevo(id)).paginas, PAGINAS.length);
+  await assert.rejects(obras.subirDocumento(id), /ya tiene documento/);
+});
+
 test('si la IA falla al leer, la obra queda guardada con el motivo', async () => {
   const obras = await obrasCon(iaFija('nada', 'nada').ia);
   const vista = await obras.crear();
