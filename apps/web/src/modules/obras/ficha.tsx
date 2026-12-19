@@ -6,6 +6,7 @@ import {
   NIVELES,
   type Alternativa,
   type Avance,
+  type Campo as CampoFicha,
   type Cubicacion,
   type Dato,
   type DatoPersona,
@@ -62,12 +63,24 @@ export function Progreso({ avance }: { avance: Avance }) {
   );
 }
 
-function Fila({ nombre, dato, editar }: { nombre: string; dato: Dato; editar: () => void }) {
+function Fila({
+  nombre,
+  dato,
+  opcional,
+  editar,
+}: {
+  nombre: string;
+  dato: Dato;
+  opcional: boolean;
+  editar: () => void;
+}) {
   return (
     <li className="flex items-start gap-3 px-4 py-3 text-sm">
       <div className="min-w-0 flex-1">
         <p className="text-xs font-semibold text-tenue">{nombre}</p>
-        {dato.estado === 'falta' ? (
+        {dato.estado === 'falta' && opcional ? (
+          <p className="text-tenue">El documento no lo indica (opcional)</p>
+        ) : dato.estado === 'falta' ? (
           <p className="flex items-center gap-1.5 text-acento-texto">
             <CircleAlert size={14} aria-hidden /> Falta
           </p>
@@ -244,7 +257,7 @@ function TarjetaPartida({
         </div>
       ) : null}
       <ul className="divide-y divide-borde border-t border-borde">
-        {Object.entries(CAMPOS_PARTIDA).map(([clave, { nombre }]) => {
+        {Object.entries<CampoFicha>(CAMPOS_PARTIDA).map(([clave, { nombre, opcional }]) => {
           const campo = clave as keyof typeof CAMPOS_PARTIDA;
           const dato = partida.datos[campo];
           return (
@@ -252,12 +265,79 @@ function TarjetaPartida({
               key={campo}
               nombre={nombre}
               dato={dato}
+              opcional={Boolean(opcional)}
               editar={() => editar({ partida: partida.codigo, campo, nombre, dato })}
             />
           );
         })}
       </ul>
       {cubicacion ? <PanelCubicacion obra={obra} cubicacion={cubicacion} /> : null}
+    </details>
+  );
+}
+
+/** Las cantidades suelen venir en los planos: se completan todas aquí, sin abrir cada partida. */
+function Cantidades({ obra, partidas }: { obra: string; partidas: Partida[] }) {
+  const guardar = useCambiarObra(obra, (d: DatoPersona) => api.guardarDato(obra, d));
+  const [problema, setProblema] = useState<string | null>(null);
+  if (!partidas.length) return null;
+  return (
+    <details open className="rounded-xl border border-borde bg-white">
+      <summary className="px-4 py-3">
+        <span className="font-bold">
+          {partidas.length === 1 ? 'Falta 1 cantidad' : `Faltan ${partidas.length} cantidades`}
+        </span>
+        <span className="block text-sm text-tenue">
+          El documento no las indica. Suelen estar en los planos o en el itemizado.
+        </span>
+      </summary>
+      <div className="px-4">
+        <Aviso error={problema ?? guardar.error} />
+      </div>
+      <ul className="max-h-96 divide-y divide-borde overflow-y-auto border-t border-borde">
+        {partidas.map((p) => (
+          <li key={p.codigo}>
+            <form
+              className="flex flex-wrap items-center gap-2 px-4 py-2 text-sm"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const f = new FormData(e.currentTarget);
+                const valor = leerNumero(String(f.get('cantidad')));
+                const unidad = String(f.get('unidad')).trim();
+                if (!valor || !unidad) return setProblema('Escribe un número y su unidad.');
+                setProblema(null);
+                guardar.mutate({ partida: p.codigo, campo: 'cantidad', valor, unidad });
+              }}
+            >
+              <span className="min-w-40 flex-1 break-words">
+                <span className="text-tenue">{p.codigo}</span> {p.nombre}
+              </span>
+              <input
+                name="cantidad"
+                inputMode="decimal"
+                aria-label={`Cantidad de ${p.nombre}`}
+                placeholder="Cantidad"
+                className={`${CAJA} h-11 w-24`}
+              />
+              <input
+                name="unidad"
+                maxLength={20}
+                aria-label={`Unidad de ${p.nombre}`}
+                placeholder="m²"
+                className={`${CAJA} h-11 w-20`}
+              />
+              <Boton
+                type="submit"
+                estilo="borde"
+                cargando={guardar.isPending && guardar.variables?.partida === p.codigo}
+                disabled={guardar.isPending}
+              >
+                Guardar
+              </Boton>
+            </form>
+          </li>
+        ))}
+      </ul>
     </details>
   );
 }
@@ -270,10 +350,12 @@ export function Ficha({ obra }: { obra: VistaObra }) {
     <div className="space-y-5">
       <Progreso avance={avance} />
 
+      <Cantidades obra={obra.id} partidas={ficha.partidas.filter((p) => p.datos.cantidad.estado === 'falta')} />
+
       <section className="rounded-xl border border-borde bg-white">
         <h2 className="border-b border-borde px-4 py-3 font-bold">Datos de la obra</h2>
         <ul className="divide-y divide-borde">
-          {Object.entries(CAMPOS_OBRA).map(([clave, { nombre }]) => {
+          {Object.entries<CampoFicha>(CAMPOS_OBRA).map(([clave, { nombre, opcional }]) => {
             const campo = clave as keyof typeof CAMPOS_OBRA;
             const dato = ficha.obra[campo];
             return (
@@ -281,6 +363,7 @@ export function Ficha({ obra }: { obra: VistaObra }) {
                 key={campo}
                 nombre={nombre}
                 dato={dato}
+                opcional={Boolean(opcional)}
                 editar={() => setEditando({ partida: null, campo, nombre, dato })}
               />
             );

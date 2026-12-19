@@ -56,4 +56,6 @@ export interface AnalisisEett {
   resumen: ResumenEjecutivoEett;
   partidas: PartidaEett[];
   alertas: AlertaAuditoriaEett[];
+  /** Partidas que la IA no alcanzó a leer: solo se conoce su título. */
+  sinLeer?: string[];
 }

@@ -12,6 +12,9 @@ export interface Solicitud<T> {
   instrucciones: string;
   turnos: Turno[];
   formato: ZodType<T>;
+  /** Extraer datos no necesita razonar: sin esto el modelo piensa antes de cada respuesta. */
+  directo?: boolean;
+  esperaMs?: number;
 }
 
 /** Puerto: cualquier proveedor de IA sirve si devuelve el texto de la respuesta. */

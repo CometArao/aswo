@@ -17,7 +17,7 @@ export interface OpcionesExtraccion {
   maxPaginasOcr?: number;
 }
 
-const CONCURRENCIA_OCR = 2;
+const CONCURRENCIA_OCR = 6;
 const UMBRAL_ESCANEADA = 60;
 const PISTA_TABLA_IMAGEN = /\b(ficha|especificaci[oó]n|luminaria|foco|inversor|panel|solera|demarcaci[oó]n|se[nñ]al|detalle|esquema|cuadro|tabla|cotas|caracter[ií]sticas)\b/i;
 
@@ -65,6 +65,7 @@ export async function extraerDocumentoPdf(
   const candidatas = [...escaneadas, ...visuales].slice(0, opciones.maxPaginasOcr ?? 120);
   const escaneadasSet = new Set(escaneadas);
   const visualesDetectadas: number[] = [];
+  const ocr = { ...opciones.ocr, fallasVision: { seguidas: 0 } };
 
   if (candidatas.length) {
     let procesadas = 0;
@@ -82,21 +83,14 @@ export async function extraerDocumentoPdf(
         if (relevantes.length) {
           if (!esEscaneada) visualesDetectadas.push(numPag);
           const pngs = relevantes.map((img) => rgbaAPng(img.data, img.width, img.height, esEscaneada ? 1200 : 1100));
-          const recuperado = await leerImagenesPagina(pngs, numPag, !esEscaneada, opciones.ocr).catch(() => '');
+          const recuperado = await leerImagenesPagina(pngs, numPag, !esEscaneada, ocr).catch(() => '');
           if (recuperado.trim()) {
             const marca = !esEscaneada ? '\n\n[Texto extraído de imagen/tabla en esta página]\n' : '';
             paginas[numPag - 1] = `${paginas[numPag - 1]!.trim()}${marca}${recuperado.replaceAll('\0', '').trim()}`.trim();
           }
         }
         procesadas++;
-        if (procesadas % 2 === 0 || procesadas === totalCola) {
-          await opciones.alAvanzar?.({
-            etapa: 'ocr',
-            procesadas,
-            totales: totalCola,
-            visuales: visualesDetectadas.length,
-          });
-        }
+        await opciones.alAvanzar?.({ etapa: 'ocr', procesadas, totales: totalCola, visuales: visualesDetectadas.length });
       }
     };
     await Promise.all(Array.from({ length: Math.min(CONCURRENCIA_OCR, candidatas.length) }, siguiente));

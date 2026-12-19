@@ -24,7 +24,7 @@ const ETAPAS_LECTURA: Array<{ clave: ProgresoLectura['etapa']; nombre: string }>
   { clave: 'extrayendo', nombre: 'Extrayendo páginas del PDF' },
   { clave: 'ocr', nombre: 'OCR / Visión en páginas escaneadas o con tablas' },
   { clave: 'dividiendo', nombre: 'Dividiendo por capítulos y partidas' },
-  { clave: 'analizando', nombre: 'Analizando capítulos en paralelo' },
+  { clave: 'analizando', nombre: 'Leyendo las partidas en paralelo' },
   { clave: 'auditando', nombre: 'Auditando inconsistencias y citas' },
 ];
 
@@ -388,14 +388,22 @@ export function PanelEspecificacion({ obra }: { obra: VistaObra }) {
                 <Zap size={13} aria-hidden /> Estado
               </p>
               <p className="mt-0.5 text-sm font-bold text-marca">
-                {analisis.cacheado ? 'Caché SHA-256' : 'Analizado'}
+                {analisis.cacheado ? 'Ya leído antes' : 'Analizado'}
               </p>
               <p className="text-[11px] text-tenue">
-                {analisis.cacheado ? 'Sin costo extra de IA' : 'Map-Reduce paralelo'}
+                <button
+                  type="button"
+                  disabled={leer.isPending}
+                  onClick={() => leer.mutate(undefined)}
+                  className="min-h-6 font-semibold underline underline-offset-2 disabled:opacity-60"
+                >
+                  Leer de nuevo
+                </button>
               </p>
             </div>
           </div>
 
+          <Aviso error={obra.estado === 'error' ? null : leer.error} />
           <Pestanas
             nombre="Vista del documento"
             opciones={{

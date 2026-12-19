@@ -108,7 +108,7 @@ test('dos valores distintos quedan en conflicto y no permiten cubicar', () => {
 test('avanza por niveles y una partida por diseñar detiene la cubicación', () => {
   const cita = 'Superficie 1.250,5 m2';
   const completa: LecturaIA = {
-    obra: CLAVES_OBRA.map((campo) => ({ campo, ...dato('x', cita) })),
+    obra: CLAVES_OBRA.map((campo) => ({ campo, ...dato(campo === 'comuna' ? 'Natales' : 'x', cita) })),
     partidas: [
       {
         ...LECTURA.partidas[0]!,
@@ -117,11 +117,42 @@ test('avanza por niveles y una partida por diseñar detiene la cubicación', () 
     ],
   };
   assert.equal(evaluar(armarFicha(PAGINAS, completa).ficha).listaPara, 'comprar');
-  const sinRespaldo = structuredClone(completa);
-  sinRespaldo.partidas[0]!.datos = sinRespaldo.partidas[0]!.datos.filter((d) => d.campo !== 'respaldo');
-  assert.equal(evaluar(armarFicha(PAGINAS, sinRespaldo).ficha).listaPara, 'cotizar');
+  const sin = (obra: string[], partida: string[]) => {
+    const l = structuredClone(completa);
+    l.obra = l.obra.filter((d) => !obra.includes(d.campo));
+    l.partidas[0]!.datos = l.partidas[0]!.datos.filter((d) => !partida.includes(d.campo));
+    return evaluar(armarFicha(PAGINAS, l).ficha);
+  };
+  // Lo opcional ayuda, pero no detiene la obra.
+  assert.equal(sin(['documentos'], ['respaldo', 'accesorios', 'ubicacion']).listaPara, 'comprar');
+  assert.equal(sin(['fecha_requerida'], []).listaPara, 'cotizar');
+  const { listaPara, pendientes } = sin([], ['cantidad', 'accion']);
+  assert.deepEqual([listaPara, pendientes.length], [null, 1]);
   completa.partidas[0]!.tipo = 'por_disenar';
   assert.equal(evaluar(armarFicha(PAGINAS, completa).ficha).listaPara, null);
+});
+
+test('varios materiales se suman y la comuna se limpia', () => {
+  const { ficha, descartes } = armarFicha(PAGINAS, {
+    obra: [
+      { campo: 'comuna', ...dato('No se indica la comuna', 'Comuna: Natales', 1) },
+      { campo: 'comuna', ...dato('Natales (aparece en la firma)', 'Comuna: Natales', 1) },
+    ],
+    partidas: [
+      {
+        ...LECTURA.partidas[0]!,
+        datos: [
+          { campo: 'materiales', ...dato('Aislante', 'Aislante de techo') },
+          { campo: 'materiales', ...dato(50, '3 capas de 50 mm', 2, 'mm') },
+        ],
+      },
+    ],
+  });
+  const { materiales } = ficha.partidas[0]!.datos;
+  assert.deepEqual(materiales.estado === 'leido' && materiales.valor, 'Aislante; 50 mm');
+  const { comuna } = ficha.obra;
+  assert.deepEqual(comuna.estado === 'leido' && comuna.valor, 'Natales');
+  assert.equal(descartes.length, 1);
 });
 
 test('una propuesta queda pendiente y solo la persona la confirma', async () => {
@@ -243,6 +274,24 @@ test('OpenCode: se identifica, mantiene la sesión y pide un formato estricto', 
   const cuerpo = JSON.parse(String(init.body));
   assert.equal(cuerpo.response_format.json_schema.strict, true);
   assert.equal(cuerpo.response_format.json_schema.schema.additionalProperties, false);
+
+  // Al leer un documento no razona, y una falla pasajera se intenta otra vez.
+  const cuerpos: Array<Record<string, unknown>> = [];
+  const aRatos = (async (_: string, i: RequestInit) => {
+    cuerpos.push(JSON.parse(String(i.body)));
+    return cuerpos.length === 1
+      ? new Response('', { status: 429 })
+      : Response.json({ choices: [{ finish_reason: 'stop', message: { content: '{}' } }] });
+  }) as unknown as typeof fetch;
+  const lectura = { ...(await solicitud), directo: true };
+  assert.equal(await new OpenCode({ clave: 'k', buscar: aRatos }).completar(lectura), '{}');
+  assert.deepEqual(cuerpos.map((c) => c.thinking), [{ type: 'disabled' }, { type: 'disabled' }]);
+  cuerpos.length = 1;
+  await new OpenCode({ clave: 'k', modelo: 'otro', buscar: aRatos }).completar(lectura);
+  assert.equal(cuerpos[1]!.thinking, undefined);
+  // Al conversar sí razona.
+  await new OpenCode({ clave: 'k', buscar: aRatos }).completar({ ...lectura, directo: false });
+  assert.equal(cuerpos[2]!.thinking, undefined);
 });
 
 test('OpenCode: los errores son claros y no muestran la clave', async () => {

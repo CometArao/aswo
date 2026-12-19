@@ -116,7 +116,7 @@ Las reglas están escritas en `agente/domain/reglas.ts`, y además el código re
 
 ## Estado
 
-Funciona desde la cuenta hasta la recepción del pedido. El pago y la entrega se probaron contra un ASWO simulado; falta probarlos con la API real. Faltan recuperar la contraseña y la lectura de imágenes dentro del PDF.
+Funciona desde la cuenta hasta la recepción del pedido. El pago y la entrega se probaron contra un ASWO simulado; falta probarlos con la API real. Falta recuperar la contraseña.
 
 ## Servicios y librerías externas
 

@@ -9,6 +9,7 @@ import {
   type ProgresoLectura,
 } from '@aswo/contracts';
 import { REGLAS_CONVERSACION, REGLAS_LECTURA } from '../domain/reglas.ts';
+import { LecturaBloque, LecturaGeneral, REGLAS_BLOQUE, REGLAS_GENERAL } from '../domain/lectura-corta.ts';
 import { hoyEnChile } from '../../../shared/hoy.ts';
 import {
   auditarChunks,
@@ -19,10 +20,14 @@ import {
   paginasRelevantesParaChat,
   segmentarDocumento,
   type BloqueCapitulo,
+  type DocumentoSegmentado,
+  type PartidaChunk,
 } from '../../documentos/domain/chunker.ts';
+import { datosFijos, suministroGeneral } from '../../documentos/domain/datos-fijos.ts';
+import { citar, lineasDe, numerar, type Linea } from '../../documentos/domain/lineas.ts';
 import { fueraDePermiso, rechazo } from '../domain/guardia.ts';
 import { revisarRespuesta } from '../domain/revisar-respuesta.ts';
-import type { ModeloIA, Turno } from './modelo-ia.ts';
+import { ErrorIA, type ModeloIA, type Turno } from './modelo-ia.ts';
 import { pedirJson } from './pedir-json.ts';
 
 const documento = (paginas: string[]) =>
@@ -41,7 +46,42 @@ const documentoSeleccionado = (paginas: string[], pregunta: string) => {
 
 /** Turnos que se recuerdan; la ficha ya resume lo anterior. */
 const MEMORIA = 12;
-const CONCURRENCIA_MAP = 3;
+const CONCURRENCIA_MAP = 8;
+const ESPERA_BLOQUE_MS = 45_000;
+/** Texto inicial que se revisa para los datos generales de la obra. */
+const MAX_GENERAL = 14_000;
+
+type DatoCorto = { valor: string | number; unidad: string | null; linea: number };
+type PartidaLeida = LecturaBloque['partidas'][number];
+
+/** Ficha sin los campos vacíos: con muchas partidas, casi todo el texto serían faltantes. */
+const fichaBreve = ({ obra, partidas }: Ficha) => {
+  const llenos = (datos: Record<string, Ficha['obra'][keyof Ficha['obra']]>) =>
+    Object.fromEntries(
+      Object.entries(datos).flatMap(([campo, d]) =>
+        d.estado === 'falta'
+          ? []
+          : [
+              [
+                campo,
+                d.estado === 'conflicto'
+                  ? { conflicto: d.alternativas.map(({ valor, unidad }) => ({ valor, unidad })) }
+                  : { valor: d.valor, unidad: d.unidad, estado: d.estado },
+              ],
+            ],
+      ),
+    );
+  return {
+    obra: llenos(obra),
+    partidas: partidas.map((p) => ({ codigo: p.codigo, nombre: p.nombre, tipo: p.tipo, ...llenos(p.datos) })),
+  };
+};
+const MAX_PENDIENTES = 40;
+const avanceBreve = ({ listaPara, pendientes }: Avance) => ({
+  listaPara,
+  total: pendientes.length,
+  pendientes: pendientes.slice(0, MAX_PENDIENTES).map(({ partida, campo, nivel }) => ({ partida, campo, nivel })),
+});
 
 export interface OpcionesAnalisis {
   sha256: string;
@@ -55,6 +95,25 @@ export interface ResultadoAnalisis {
   lectura: LecturaIA;
   analisis: AnalisisEett;
 }
+
+/** El código del documento se repite a veces: la segunda vez queda como "10.12 (2)". */
+function codigosUnicos(partidas: PartidaChunk[]): Map<number, string> {
+  const veces = new Map<string, number>();
+  return new Map(
+    partidas.map((p) => {
+      const n = (veces.get(p.codigo) ?? 0) + 1;
+      veces.set(p.codigo, n);
+      return [p.orden, n === 1 ? p.codigo : `${p.codigo} (${n})`];
+    }),
+  );
+}
+
+/** Cambia el número de línea por la página y la cita copiada. Sin respaldo, el dato no entra. */
+const conCita = <D extends DatoCorto>(lineas: Linea[], datos: D[]) =>
+  datos.flatMap(({ linea, ...d }) => {
+    const cita = citar(lineas, linea, d.valor);
+    return cita && String(d.valor).trim() ? [{ ...d, ...cita }] : [];
+  });
 
 export class Agente {
   readonly #ia: ModeloIA;
@@ -71,13 +130,14 @@ export class Agente {
       instrucciones: REGLAS_LECTURA,
       turnos: [{ rol: 'persona', texto: documento(paginas) }],
       formato: LecturaIA,
+      directo: true,
     });
   }
 
   /**
    * Pipeline optimizado para EETT largas (20–100+ páginas):
    * - Documentos cortos (<= 8 págs y < 16k chars): 1 pasada directa.
-   * - Documentos largos: Pasada Global + Map en paralelo por capítulo + Auditoría de inconsistencias.
+   * - Documentos largos: datos generales y grupos de partidas, todo a la vez, y después la auditoría.
    */
   async analizarDocumento(sesion: string, paginas: string[], opciones: OpcionesAnalisis): Promise<ResultadoAnalisis> {
     const visualesSet = new Set(opciones.paginasVisuales ?? []);
@@ -99,6 +159,7 @@ export class Agente {
     });
 
     let lectura: LecturaIA;
+    let sinLeer: PartidaChunk[] = [];
     if (!esLargo || seg.bloques.length <= 1) {
       await opciones.alAvanzar?.({
         etapa: 'analizando',
@@ -112,7 +173,7 @@ export class Agente {
       });
       lectura = await this.leer(sesion, paginas);
     } else {
-      lectura = await this.#leerPorCapitulos(sesion, paginas.length, visualesSet.size, seg, opciones.alAvanzar);
+      ({ lectura, sinLeer } = await this.#leerPorPartidas(sesion, paginas, visualesSet.size, seg, opciones.alAvanzar));
     }
 
     await opciones.alAvanzar?.({
@@ -127,16 +188,29 @@ export class Agente {
     });
 
     const resumen = extraerResumenDeterministico(paginas, opciones.nombreObra);
-    const alertas = auditarChunks(seg.partidas);
+    const alertas = [
+      ...sinLeer.map((p) => ({
+        id: `sin-leer-${p.orden}`,
+        severidad: 'alta' as const,
+        tipo: 'requisito' as const,
+        codigo: p.codigo,
+        pagina: p.paginaInicio,
+        titulo: `No se alcanzó a leer la partida ${p.codigo}`,
+        descripcion: `De «${p.titulo}» solo se tomó el título. Lee el documento de nuevo o revisa la página.`,
+        cita: null,
+      })),
+      ...auditarChunks(seg.partidas),
+    ];
 
     // Enriquecemos las partidas segmentadas con los materiales/normas extraídos por la IA cuando coinciden.
     const porCodigoIa = new Map<string, LecturaIA['partidas'][number]>();
     for (const p of lectura.partidas) porCodigoIa.set(p.codigo.trim(), p);
+    const codigos = codigosUnicos(seg.partidas);
 
     const partidasEett = seg.partidas.length
       ? seg.partidas.map((chunk) => {
           const base = partidaDesdeChunk(chunk);
-          const ia = porCodigoIa.get(chunk.codigo);
+          const ia = porCodigoIa.get(codigos.get(chunk.orden)!);
           if (ia) {
             const mats = ia.datos
               .filter((d) => d.campo === 'materiales' || d.campo === 'accesorios')
@@ -171,95 +245,162 @@ export class Agente {
       resumen,
       partidas: partidasEett,
       alertas,
+      sinLeer: sinLeer.map((p) => p.codigo),
     };
 
     return { lectura, analisis };
   }
 
-  async #leerPorCapitulos(
+  async #leerPorPartidas(
     sesion: string,
-    paginasTotales: number,
+    paginas: string[],
     paginasVisuales: number,
-    seg: ReturnType<typeof segmentarDocumento>,
+    seg: DocumentoSegmentado,
     alAvanzar?: OpcionesAnalisis['alAvanzar'],
-  ): Promise<LecturaIA> {
-    const totalPasos = seg.bloques.length + 1;
+  ): Promise<{ lectura: LecturaIA; sinLeer: PartidaChunk[] }> {
+    const lineas = lineasDe(paginas);
+    const total = seg.bloques.length;
     let hechos = 0;
-
-    const reportar = (detalle: string) =>
+    const reportar = () =>
       alAvanzar?.({
         etapa: 'analizando',
-        porcentaje: Math.min(88, 35 + Math.round((hechos / totalPasos) * 53)),
-        detalle,
-        paginasTotales,
-        paginasProcesadas: paginasTotales,
+        porcentaje: Math.min(90, 35 + Math.round((hechos / total) * 55)),
+        detalle: `Leyendo partidas: ${hechos} de ${total} grupos listos…`,
+        paginasTotales: paginas.length,
+        paginasProcesadas: paginas.length,
         paginasVisuales,
-        bloquesTotales: totalPasos,
+        bloquesTotales: total,
         bloquesProcesados: hechos,
       });
+    await reportar();
 
-    await reportar('Pasada global: extrayendo ficha general, normas, plazos y permisos…');
+    const pedir = (grupo: string, texto: string) =>
+      pedirJson(this.#ia, {
+        sesion: `${sesion}-${grupo}`,
+        nombre: 'lectura_capitulo',
+        instrucciones: REGLAS_BLOQUE,
+        turnos: [{ rol: 'persona', texto }],
+        formato: LecturaBloque,
+        directo: true,
+        esperaMs: ESPERA_BLOQUE_MS,
+      });
 
-    // Pasada 1: Datos globales desde las secciones iniciales.
-    const global = await pedirJson(this.#ia, {
-      sesion: `${sesion}-global`,
-      nombre: 'lectura_global',
-      instrucciones: `${REGLAS_LECTURA}\n\nEn esta pasada extrae únicamente los datos generales de la obra (campo "obra") y deja "partidas" vacío si no hay partidas detalladas en estas páginas iniciales.`,
-      turnos: [{ rol: 'persona', texto: `<documento>\n${seg.bloqueGeneral}\n</documento>` }],
-      formato: LecturaIA,
-    });
-    hechos++;
-    await reportar(`Analizando capítulos en paralelo (0/${seg.bloques.length})…`);
-
-    // Pasada 2: Map en paralelo por bloque/capítulo con concurrencia controlada.
-    const resultadosBloques: Array<LecturaIA | null> = Array.from({ length: seg.bloques.length }, () => null);
-    const cola: BloqueCapitulo[] = [...seg.bloques];
-
-    const worker = async (): Promise<void> => {
-      while (cola.length) {
-        const b = cola.shift()!;
-        try {
-          const r = await pedirJson(this.#ia, {
-            sesion: `${sesion}-cap-${b.indice}`,
-            nombre: 'lectura_capitulo',
-            instrucciones: `${REGLAS_LECTURA}\n\nAnaliza solo este bloque (${b.titulo}, páginas ${b.paginaInicio}–${b.paginaFin}). Extrae las partidas que aparezcan aquí con sus citas exactas y su página real.`,
-            turnos: [{ rol: 'persona', texto: `<documento>\n${b.texto}\n</documento>` }],
-            formato: LecturaIA,
-          });
-          resultadosBloques[b.indice - 1] = r;
-        } catch (err) {
-          console.warn('No se pudo analizar un capítulo de la EETT; se continúa con los demás', {
-            obra: sesion,
-            bloque: b.indice,
-            error: err instanceof Error ? err.message : String(err),
-          });
-        }
-        hechos++;
-        await reportar(`Analizando capítulos en paralelo (${hechos - 1}/${seg.bloques.length})…`);
-      }
+    let falla: unknown;
+    const sinLeer: PartidaChunk[] = [];
+    /** Lee un grupo. Lo que la IA se saltó, o todo si falló, se pide una vez más. */
+    const leerGrupo = async (grupo: string, partidas: PartidaChunk[], ultimo = false): Promise<PartidaLeida[]> => {
+      const texto = partidas
+        .map((p) => `### id=${p.orden}\n${numerar(lineas, p.desde, p.hasta)}`)
+        .join('\n\n');
+      const pedidas = new Set(partidas.map((p) => p.orden));
+      const leidas = await pedir(grupo, texto).then(
+        (r) => r.partidas.filter((p) => pedidas.has(p.id)),
+        (e: unknown) => {
+          falla = e;
+          return [];
+        },
+      );
+      const listas = new Set(leidas.map((p) => p.id));
+      const faltan = partidas.filter((p) => !listas.has(p.orden));
+      if (!faltan.length) return leidas;
+      if (!ultimo) return [...leidas, ...(await leerGrupo(`${grupo}-r`, faltan, true))];
+      sinLeer.push(...faltan);
+      return leidas;
+    };
+    /** Documento sin numeración: la IA separa los trabajos. */
+    const leerPaginas = async (b: BloqueCapitulo): Promise<PartidaLeida[]> => {
+      const desde = lineas.findIndex((l) => l.pagina === b.paginaInicio);
+      const hasta = lineas.findLastIndex((l) => l.pagina === b.paginaFin);
+      const texto = numerar(lineas, desde, hasta);
+      const r = await pedir(`cap-${b.indice}`, texto).catch(() => pedir(`cap-${b.indice}-r`, texto));
+      return r.partidas;
     };
 
-    await Promise.all(Array.from({ length: Math.min(CONCURRENCIA_MAP, seg.bloques.length) }, worker));
-
-    // Pasada 3 (Reduce): consolida obra + partidas sin perder duplicados (desambigua código repetido).
-    const obraDatos = [...global.obra];
-    const partidas: LecturaIA['partidas'] = [];
-    const vecesCodigo = new Map<string, number>();
-
-    for (const r of resultadosBloques) {
-      if (!r) continue;
-      if (r.obra.length) obraDatos.push(...r.obra);
-      for (const p of r.partidas) {
-        const base = p.codigo.trim();
-        const n = (vecesCodigo.get(base) ?? 0) + 1;
-        vecesCodigo.set(base, n);
-        partidas.push(n === 1 ? p : { ...p, codigo: `${base} (${n})` });
+    const general = this.#leerGeneral(sesion, lineas, seg).catch((e: unknown) => {
+      falla = e;
+      return [];
+    });
+    const porBloque: PartidaLeida[][] = [];
+    const cola = [...seg.bloques];
+    const trabajar = async (): Promise<void> => {
+      for (let b = cola.shift(); b; b = cola.shift()) {
+        porBloque[b.indice] = b.partidas.length
+          ? await leerGrupo(`cap-${b.indice}`, b.partidas)
+          : await leerPaginas(b).catch((e: unknown) => {
+              falla = e;
+              return [];
+            });
+        hechos++;
+        await reportar();
       }
-    }
+    };
+    await Promise.all(Array.from({ length: Math.min(CONCURRENCIA_MAP, total) }, trabajar));
+    const obra = await general;
 
-    // Si los capítulos no entregaron partidas (caso raro), conservar las de la pasada global.
-    const finales = partidas.length ? partidas : global.partidas;
-    return { obra: obraDatos, partidas: finales };
+    const leidas = porBloque.flat();
+    if (!leidas.length && falla) {
+      throw falla instanceof ErrorIA ? falla : new ErrorIA('La IA no pudo leer el documento. Intenta de nuevo.');
+    }
+    if (sinLeer.length) console.warn('Partidas sin leer', { obra: sesion, partidas: sinLeer.length });
+
+    const codigos = codigosUnicos(seg.partidas);
+    const suministra = suministroGeneral(lineas);
+    const porId = new Map(leidas.filter((p) => p.id > 0).map((p) => [p.id, p]));
+    const fallidas = new Set(sinLeer.map((p) => p.orden));
+    const partidas: LecturaIA['partidas'] = seg.partidas.flatMap((p) => {
+      const leida = porId.get(p.orden);
+      // De lo que no se pudo leer queda el título: se ve que existe y que hay que revisarlo.
+      if (!leida?.compra && !fallidas.has(p.orden)) return [];
+      const datos = conCita(lineas, leida?.datos ?? []);
+      if (!datos.some((d) => d.campo === 'materiales')) {
+        datos.push(...conCita(lineas, [{ campo: 'materiales' as const, valor: p.titulo, unidad: null, linea: p.desde }]));
+      }
+      return [
+        {
+          codigo: codigos.get(p.orden)!,
+          nombre: p.titulo,
+          tipo: leida?.por_disenar ? ('por_disenar' as const) : ('definida' as const),
+          datos: [...datos, ...datosFijos(p, lineas), ...(suministra ? [suministra] : [])],
+        },
+      ];
+    });
+    leidas
+      .filter((p) => p.id <= 0 && p.compra)
+      .forEach((p, i) =>
+        partidas.push({
+          codigo: `P${i + 1}`,
+          nombre: p.nombre,
+          tipo: p.por_disenar ? 'por_disenar' : 'definida',
+          datos: [...conCita(lineas, p.datos), ...(suministra ? [suministra] : [])],
+        }),
+      );
+    return { lectura: { obra, partidas }, sinLeer };
+  }
+
+  /** Nombre, comuna, alcance: están al principio, y el municipio suele firmar en la última página. */
+  async #leerGeneral(sesion: string, lineas: Linea[], seg: DocumentoSegmentado): Promise<LecturaIA['obra']> {
+    const indice = new Set(seg.paginasIndice);
+    let texto = '';
+    let hasta = 0;
+    while (hasta < lineas.length && texto.length < MAX_GENERAL) {
+      if (!indice.has(lineas[hasta]!.pagina)) {
+        const l = numerar(lineas, hasta, hasta);
+        if (l) texto += `${l}\n`;
+      }
+      hasta++;
+    }
+    const ultima = lineas.findIndex((l) => l.pagina === lineas.at(-1)!.pagina);
+    if (ultima >= hasta) texto += `…\n${numerar(lineas, ultima, lineas.length - 1)}`;
+    const r = await pedirJson(this.#ia, {
+      sesion: `${sesion}-global`,
+      nombre: 'lectura_global',
+      instrucciones: REGLAS_GENERAL,
+      turnos: [{ rol: 'persona', texto }],
+      formato: LecturaGeneral,
+      directo: true,
+      esperaMs: ESPERA_BLOQUE_MS,
+    });
+    return conCita(lineas, r.obra);
   }
 
   conversar(
@@ -286,8 +427,8 @@ export class Agente {
     const hoy = hoyEnChile();
     const contexto = [
       documentoSeleccionado(obra.paginas, ultimo?.texto ?? ''),
-      `<ficha>\n${JSON.stringify(obra.ficha)}\n</ficha>`,
-      `<pendientes>\n${JSON.stringify(obra.avance)}\n</pendientes>`,
+      `<ficha>\n${JSON.stringify(fichaBreve(obra.ficha))}\n</ficha>`,
+      `<pendientes>\n${JSON.stringify(avanceBreve(obra.avance))}\n</pendientes>`,
       `<lista>\n${JSON.stringify(obra.lista.map(({ nombre, cantidad, unidad }) => ({ nombre, cantidad, unidad })))}\n</lista>`,
       `<pedido>\n${JSON.stringify(obra.pedido)}\n</pedido>`,
       `<compra>\n${obra.compra ? JSON.stringify(obra.compra) : 'Todavía no se ha cotizado.'}\n</compra>`,

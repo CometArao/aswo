@@ -41,6 +41,9 @@ import {
   sumarPartida,
 } from '../domain/ficha.ts';
 
+/** Al mejorar la lectura se sube la versión, para no reutilizar resultados de la anterior. */
+const claveCache = (sha256: string) => `v2:${sha256}`;
+
 /** Turno de la conversación, con lo necesario para mostrarlo. */
 export interface TurnoGuardado extends Turno {
   /** Registro de una decisión, no algo que la persona escribió. */
@@ -139,7 +142,7 @@ export class Obras {
     const ahora = new Date().toISOString();
     const baseFicha = confirmar(fichaVacia(), null, 'obra', { valor: nombre, unidad: null }, ahora);
     const sha256 = archivo && archivo.byteLength > 0 ? sha256De(archivo) : null;
-    const cache = sha256 ? await this.#repo.buscarCacheEett?.(sha256) : null;
+    const cache = sha256 ? await this.#repo.buscarCacheEett?.(claveCache(sha256)) : null;
 
     if (archivo && cache) {
       const obra: Obra = {
@@ -213,7 +216,7 @@ export class Obras {
   async subirDocumento(quien: Usuario, id: string, archivo: Uint8Array): Promise<VistaObra> {
     await this.#obtener(quien, id); // Una obra ajena no existe, aunque el PDF esté malo.
     const sha256 = archivo.byteLength > 0 ? sha256De(archivo) : null;
-    const cache = sha256 ? await this.#repo.buscarCacheEett?.(sha256) : null;
+    const cache = sha256 ? await this.#repo.buscarCacheEett?.(claveCache(sha256)) : null;
 
     if (cache) {
       const obra = await this.#cambiar(quien, id, (o) => {
@@ -523,8 +526,9 @@ export class Obras {
         analisis,
       }));
 
-      if (sha256 && sha256 !== 'sin-hash') {
-        await this.#repo.guardarCacheEett?.(sha256, { paginas, ficha, descartes, analisis }).catch(() => undefined);
+      // Una lectura incompleta no se guarda: al subirlo de nuevo se vuelve a intentar.
+      if (sha256 && sha256 !== 'sin-hash' && !analisis.sinLeer?.length) {
+        await this.#repo.guardarCacheEett?.(claveCache(sha256), { paginas, ficha, descartes, analisis }).catch(() => undefined);
       }
     } catch (e) {
       if (!(e instanceof ErrorIA)) console.error('Falló la lectura de la obra', id, e);

@@ -8,28 +8,30 @@ export interface Campo {
   nombre: string;
   /** Primer nivel que no se puede alcanzar sin este dato. */
   nivel: Nivel;
+  /** Si está, ayuda; si falta, no detiene la obra. */
+  opcional?: true;
 }
 
 export const CAMPOS_OBRA = {
   obra: { nombre: 'Nombre de la obra', nivel: 'cotizar' },
   comuna: { nombre: 'Comuna', nivel: 'cotizar' },
-  alcance: { nombre: 'Alcance y límites', nivel: 'cubicar' },
-  condiciones_sitio: { nombre: 'Condiciones del sitio', nivel: 'cotizar' },
-  documentos: { nombre: 'Documentos y cuál manda', nivel: 'cubicar' },
+  alcance: { nombre: 'Alcance y límites', nivel: 'cubicar', opcional: true },
+  condiciones_sitio: { nombre: 'Condiciones del sitio', nivel: 'cotizar', opcional: true },
+  documentos: { nombre: 'Documentos y cuál manda', nivel: 'cubicar', opcional: true },
   fecha_requerida: { nombre: 'Fecha requerida', nivel: 'comprar' },
 } as const satisfies Record<string, Campo>;
 
 export const CAMPOS_PARTIDA = {
-  accion: { nombre: 'Acción', nivel: 'cubicar' },
-  ubicacion: { nombre: 'Ubicación', nivel: 'cubicar' },
+  accion: { nombre: 'Acción', nivel: 'cubicar', opcional: true },
+  ubicacion: { nombre: 'Ubicación', nivel: 'cubicar', opcional: true },
   cantidad: { nombre: 'Cantidad', nivel: 'cubicar' },
-  base_cantidad: { nombre: 'Qué mide la cantidad: obra o material, capas y pérdidas', nivel: 'cubicar' },
+  base_cantidad: { nombre: 'Qué mide la cantidad: obra o material, capas y pérdidas', nivel: 'cubicar', opcional: true },
   materiales: { nombre: 'Materiales y propiedades', nivel: 'cubicar' },
-  accesorios: { nombre: 'Accesorios', nivel: 'cubicar' },
-  ejecucion: { nombre: 'Ejecución', nivel: 'cubicar' },
-  quien_suministra: { nombre: 'Quién suministra', nivel: 'cotizar' },
-  variacion: { nombre: 'En qué puede variar', nivel: 'comprar' },
-  respaldo: { nombre: 'Ficha técnica o certificado', nivel: 'comprar' },
+  accesorios: { nombre: 'Accesorios', nivel: 'cubicar', opcional: true },
+  ejecucion: { nombre: 'Ejecución', nivel: 'cubicar', opcional: true },
+  quien_suministra: { nombre: 'Quién suministra', nivel: 'cotizar', opcional: true },
+  variacion: { nombre: 'En qué puede variar', nivel: 'comprar', opcional: true },
+  respaldo: { nombre: 'Ficha técnica o certificado', nivel: 'comprar', opcional: true },
 } as const satisfies Record<string, Campo>;
 
 export type CampoObra = keyof typeof CAMPOS_OBRA;

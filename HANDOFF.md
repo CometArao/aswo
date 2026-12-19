@@ -39,12 +39,12 @@ Estado al 19 de diciembre de 2026. Rama de trabajo `feat/agente-abastecimiento`;
 
 ## Lo pendiente
 
-- **Análisis largo de especificaciones (en curso):** lectura por bloques, OCR, auditoría y caché por documento. Está a medias y sin commit en el computador de Comet: `010_analisis_eett.sql`, `packages/contracts/src/analisis-eett.ts` y `apps/api/src/modules/documentos`. No empezarlo de cero en otro computador sin coordinarlo.
+- **Lectura de especificaciones:** grupos chicos de partidas, 8 a la vez, sin razonamiento del modelo. La IA indica la línea y el código copia la cita. Lo que falla se repite una vez y, si no, la partida queda con su título y una alerta. Falta medirla con la IA real en documentos largos (`probar:ia` muestra los tiempos).
 - **Pago y entrega con ASWO real:** solo se probaron contra un ASWO simulado.
 - **IA real:** las respuestas nuevas del agente (`panel`, `pedido`, `nombre`) no se probaron con OpenCode, porque el `.env` local no tiene clave. Probarlo en obras.aswo.cl.
 - **Revisión visual:** la interfaz nueva no se revisó en un navegador. Hacer un recorrido en obras.aswo.cl después del despliegue.
 - **Confirmar con el equipo la regla rápido/calzada:** rápido = todo identificado exacto (del catálogo o con detalle) y con comuna, dirección y pago; calzada = el resto (a pedido).
-- Voz con ElevenLabs, recuperar la contraseña, leer imágenes dentro del PDF y fuentes de Mercado Público.
+- Voz con ElevenLabs, recuperar la contraseña, fuentes de Mercado Público.
 - `requests:send_real` solo cuando el equipo lo decida.
 - Día de la demo: escribir "Hola" al número de Zavu desde cada celular de prueba. Después de la demo, devolver `phone = null` en las ferreterías "Demo" y rotar las claves que se compartieron.
 

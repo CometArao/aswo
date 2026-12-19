@@ -85,11 +85,16 @@ function siguientePaso(
     return { panel: 'especificacion', texto: `Estoy leyendo la especificación, ${contar(obra.paginas, 'página', 'páginas')}. Puede tardar unos minutos.`, boton: 'Ver el avance' };
   }
   const aprobadas = vista.partidas.filter((p) => !p.impedimento).length;
+  const sinCantidad = obra.ficha.partidas.filter((p) => p.datos.cantidad.estado === 'falta').length;
   if (!obra.lista.length && !aprobadas) {
     return obra.ficha.partidas.length
       ? {
           panel: 'especificacion',
-          texto: `La especificación tiene ${contar(obra.ficha.partidas.length, 'partida', 'partidas')}. Complétala y aprueba las cantidades, o elige los materiales tú.`,
+          texto: `Encontré ${contar(obra.ficha.partidas.length, 'partida', 'partidas')} con materiales. ${
+            sinCantidad
+              ? `De ${sinCantidad === 1 ? 'una' : sinCantidad} el documento no dice la cantidad: complétalas al lado, o elige los materiales tú.`
+              : 'Revísalas y aprueba las cantidades, o elige los materiales tú.'
+          }`,
           boton: 'Revisar la especificación',
         }
       : null;

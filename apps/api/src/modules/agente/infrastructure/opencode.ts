@@ -21,6 +21,13 @@ const Respuesta = z.object({
 
 const ESPERA_MS = 180_000;
 
+/** Fallas pasajeras: se espera un momento y se intenta una vez más. */
+const PASAJERAS = new Set([429, 502, 503, 504]);
+const PAUSA_MS = 1500;
+
+/** DeepSeek razona por defecto, y en nivel alto. Otros modelos no conocen esta opción. */
+export const sinRazonar = (modelo: string) => (/deepseek/i.test(modelo) ? { thinking: { type: 'disabled' } } : {});
+
 const MOTIVOS: Record<number, string> = {
   401: 'La clave de OpenCode no es válida.',
   402: 'La cuenta de OpenCode no tiene saldo o plan activo.',
@@ -42,9 +49,9 @@ export class OpenCode implements ModeloIA {
     if (!clave) throw new ErrorIA('Falta configurar OPENCODE_API_KEY en el servidor.');
     const url = this.#config.url || 'https://opencode.ai/inference/go/openai/v1';
 
-    let respuesta: Response;
-    try {
-      respuesta = await buscar(`${url}/chat/completions`, {
+    const modelo = this.#config.modelo || 'deepseek-v4.1-flash';
+    const llamar = () =>
+      buscar(`${url}/chat/completions`, {
         method: 'POST',
         headers: {
           authorization: `Bearer ${clave}`,
@@ -54,7 +61,8 @@ export class OpenCode implements ModeloIA {
           'x-opencode-session': s.sesion,
         },
         body: JSON.stringify({
-          model: this.#config.modelo || 'deepseek-v4.1-flash',
+          model: modelo,
+          ...(s.directo ? sinRazonar(modelo) : {}),
           temperature: 0,
           messages: [
             { role: 'system', content: s.instrucciones },
@@ -65,8 +73,16 @@ export class OpenCode implements ModeloIA {
             json_schema: { name: s.nombre, strict: true, schema: z.toJSONSchema(s.formato) },
           },
         }),
-        signal: AbortSignal.timeout(ESPERA_MS),
+        signal: AbortSignal.timeout(s.esperaMs ?? ESPERA_MS),
       });
+
+    let respuesta: Response;
+    try {
+      respuesta = await llamar();
+      if (s.directo && PASAJERAS.has(respuesta.status)) {
+        await new Promise((listo) => setTimeout(listo, PAUSA_MS));
+        respuesta = await llamar();
+      }
     } catch {
       throw new ErrorIA('No se pudo conectar con OpenCode.');
     }

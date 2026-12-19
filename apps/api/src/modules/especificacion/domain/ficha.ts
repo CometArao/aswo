@@ -14,8 +14,9 @@ import {
   type LecturaIA,
   type Partida,
   type Pendiente,
+  comunaEn,
 } from '@aswo/contracts';
-import { citaExiste, numerosDe } from './citas.ts';
+import { citaExiste, numerosEscritos } from './citas.ts';
 
 type DatoIA = LecturaIA['obra'][number] | LecturaIA['partidas'][number]['datos'][number];
 
@@ -26,8 +27,27 @@ const iguales = (a: Alternativa, b: Alternativa) =>
   String(a.valor).trim().toLowerCase() === String(b.valor).trim().toLowerCase() &&
   (a.unidad ?? '').toLowerCase() === (b.unidad ?? '').toLowerCase();
 
-function agregar(actual: Dato, nuevo: Alternativa): Dato {
+/** Solo estos admiten un único valor. En los demás, varios valores se complementan. */
+const UNICOS = new Set<string>(['obra', 'comuna', 'fecha_requerida', 'cantidad', 'base_cantidad', 'quien_suministra']);
+
+const MAX_TEXTO = 1500;
+const enTexto = ({ valor, unidad }: Alternativa) => `${valor}${unidad ? ` ${unidad}` : ''}`;
+
+function sumar(actual: Alternativa, nuevo: Alternativa): Alternativa {
+  const valor = `${enTexto(actual)}; ${enTexto(nuevo)}`;
+  const { origen } = actual;
+  if (valor.length > MAX_TEXTO || origen.tipo !== 'documento' || nuevo.origen.tipo !== 'documento') return actual;
+  const { cita, pagina } = nuevo.origen;
+  const citas = origen.cita.includes(cita) ? origen.cita : `${origen.cita} […] ${cita} (pág. ${pagina})`;
+  return { valor, unidad: null, origen: { ...origen, cita: citas } };
+}
+
+function agregar(campo: string, actual: Dato, nuevo: Alternativa): Dato {
   if (actual.estado === 'falta') return { estado: 'leido', ...nuevo };
+  if (actual.estado === 'leido' && !UNICOS.has(campo)) {
+    const repetido = enTexto(actual).toLowerCase().includes(enTexto(nuevo).toLowerCase());
+    return repetido ? actual : { estado: 'leido', ...sumar(actual, nuevo) };
+  }
   const previas = actual.estado === 'conflicto' ? actual.alternativas : [actual];
   if (previas.some((p) => iguales(p, nuevo))) return actual;
   return {
@@ -50,7 +70,7 @@ export function armarFicha(paginas: string[], lectura: LecturaIA): { ficha: Fich
       descartes.push(`${donde}: la cita no está en la página ${d.pagina}.`);
       return null;
     }
-    if (typeof d.valor === 'number' && !numerosDe(d.cita).includes(d.valor)) {
+    if (typeof d.valor === 'number' && !numerosEscritos(d.cita).includes(d.valor)) {
       descartes.push(`${donde}: la cita no contiene el valor ${d.valor}.`);
       return null;
     }
@@ -64,7 +84,17 @@ export function armarFicha(paginas: string[], lectura: LecturaIA): { ficha: Fich
   const obra = vacios(CLAVES_OBRA);
   for (const d of lectura.obra) {
     const dato = comprobar(d, CAMPOS_OBRA[d.campo].nombre);
-    if (dato) obra[d.campo] = agregar(obra[d.campo], dato);
+    if (!dato) continue;
+    if (d.campo === 'comuna') {
+      // "Alto del Carmen (aparece en la firma)" → Alto del Carmen. Si no nombra una comuna, no es un dato.
+      const comuna = comunaEn(String(dato.valor));
+      if (!comuna) {
+        descartes.push(`Comuna: «${dato.valor}» no es una comuna.`);
+        continue;
+      }
+      dato.valor = comuna;
+    }
+    obra[d.campo] = agregar(d.campo, obra[d.campo], dato);
   }
 
   const partidas = new Map<string, Partida>();
@@ -84,7 +114,7 @@ export function armarFicha(paginas: string[], lectura: LecturaIA): { ficha: Fich
     if (p.tipo === 'por_disenar') partida.tipo = 'por_disenar';
     for (const d of p.datos) {
       const dato = comprobar(d, `${codigo}, ${CAMPOS_PARTIDA[d.campo].nombre}`);
-      if (dato) partida.datos[d.campo] = agregar(partida.datos[d.campo], dato);
+      if (dato) partida.datos[d.campo] = agregar(d.campo, partida.datos[d.campo], dato);
     }
     partidas.set(codigo, partida);
   }
@@ -97,7 +127,7 @@ const resuelto = (d: Dato) => d.estado === 'leido' || d.estado === 'confirmado';
 export function evaluar(ficha: Ficha): Avance {
   const pendientes: Pendiente[] = [];
   const revisar = (partida: string | null, campo: CampoObra | CampoPartida, def: Campo, dato: Dato) => {
-    if (resuelto(dato)) return;
+    if (resuelto(dato) || (def.opcional && dato.estado === 'falta')) return;
     const problema = dato.estado === 'conflicto' ? 'el documento da valores distintos' : 'falta este dato';
     pendientes.push({
       nivel: def.nivel,
@@ -175,6 +205,11 @@ export function conservarConfirmados(anterior: Ficha, leida: Ficha): Ficha {
   };
   const previas = new Map(anterior.partidas.map((p) => [p.codigo, p]));
   const codigos = new Set(leida.partidas.map((p) => p.codigo));
+  /** Escrita o confirmada por una persona. Las que solo venían de la lectura anterior se reemplazan. */
+  const esDePersona = (p: Partida) => {
+    const estados = Object.values(p.datos).map((d) => d.estado);
+    return estados.includes('confirmado') || estados.every((e) => e === 'falta');
+  };
   return {
     obra: unir(anterior.obra, leida.obra),
     partidas: [
@@ -182,7 +217,7 @@ export function conservarConfirmados(anterior: Ficha, leida: Ficha): Ficha {
         const antes = previas.get(p.codigo);
         return antes ? { ...p, datos: unir(antes.datos, p.datos) } : p;
       }),
-      ...anterior.partidas.filter((p) => !codigos.has(p.codigo)),
+      ...anterior.partidas.filter((p) => !codigos.has(p.codigo) && esDePersona(p)),
     ],
   };
 }

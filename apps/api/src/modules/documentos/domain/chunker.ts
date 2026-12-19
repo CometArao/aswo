@@ -9,6 +9,9 @@ export interface PartidaChunk {
   paginaFin: number;
   texto: string;
   usoVision: boolean;
+  /** Primera y última línea, contadas en el documento completo. */
+  desde: number;
+  hasta: number;
 }
 
 export interface BloqueCapitulo {
@@ -27,7 +30,13 @@ export interface DocumentoSegmentado {
   bloques: BloqueCapitulo[];
 }
 
-const MAX_CHARS_BLOQUE = 12_500;
+/** Grupos chicos: muchas respuestas cortas en paralelo terminan antes que pocas largas. */
+const MAX_CHARS_BLOQUE = 6_000;
+/** Menos que esto bajo un título no es contenido. */
+const MIN_CUERPO = 80;
+/** Capítulos que no describen trabajos: no se gasta IA buscándoles materiales. */
+const ADMINISTRATIVO =
+  /\b(aspectos|disposiciones|antecedentes|condiciones|requisitos)\s+(generales|administrativ[ao]s|previ[ao]s)|^(generalidades|introducci[oó]n|definiciones|documentaci[oó]n|garant[ií]as?|bases administrativas)\b/i;
 const LINEA_INDICE = /\.{3,}\s*\d+\s*$/;
 const ENCABEZADO_NUM = /^(\d+(?:\.\d+)*)\.?\s+([A-ZÁÉÍÓÚÑ0-9].{2,120})$/;
 
@@ -44,12 +53,16 @@ export function esPaginaIndice(texto: string, numPagina: number): boolean {
   return conPuntos >= 4 || (tieneTituloIndice && conPuntos >= 2);
 }
 
+/** Texto de la partida, sin su título ni las marcas de página. */
+const cuerpoDe = (p: PartidaChunk) =>
+  p.texto.split('\n').slice(2).filter((l) => !l.startsWith('[Página') && !/^\s*\d{1,3}\s*$/.test(l)).join('\n').trim();
+
 /** Evita falsos positivos tipo "10 Líneas paso de cebra" o fechas "15 de marzo" o "2025 ..." */
 function pareceEncabezadoPartida(codigo: string, titulo: string): boolean {
   if (/^\d{4}$/.test(codigo)) return false; // año
-  if (/^(de|del|en|a|y|o|con|por|para)\b/i.test(titulo)) return false;
   const partes = codigo.split('.');
   if (partes.length === 1) {
+    if (/^(de|del|en|a|y|o|con|por|para)\b/i.test(titulo)) return false;
     const n = Number(partes[0]);
     if (n > 40) return false;
     // Un capítulo de primer nivel suele estar en mayúsculas o tener título sustantivo claro.
@@ -74,10 +87,20 @@ export function segmentarDocumento(
   let capTitulo: string | null = null;
   let actual: PartidaChunk | null = null;
   const bloquesGenerales: string[] = [];
+  let linea0 = 0;
+  const cerrar = () => {
+    if (!actual) return;
+    // Un capítulo sin texto propio es solo un título.
+    const esCapitulo = !actual.codigo.includes('.');
+    if (!esCapitulo || cuerpoDe(actual).length >= MIN_CUERPO) partidas.push({ ...actual, orden: partidas.length + 1 });
+    actual = null;
+  };
 
   for (let i = 0; i < paginas.length; i++) {
     const numPag = i + 1;
     const textoPag = paginas[i] ?? '';
+    const inicioPagina = linea0;
+    linea0 += textoPag.split(/\r?\n/).length;
     if (esPaginaIndice(textoPag, numPag)) {
       paginasIndice.push(numPag);
       continue;
@@ -91,7 +114,8 @@ export function segmentarDocumento(
       bloquesGenerales.push(`[Página ${numPag}]\n${textoPag}`);
     }
 
-    for (const lineaCruda of lineas) {
+    for (const [n, lineaCruda] of lineas.entries()) {
+      const indice = inicioPagina + n;
       const linea = lineaCruda.trim();
       if (!linea || LINEA_INDICE.test(linea)) continue;
 
@@ -101,13 +125,24 @@ export function segmentarDocumento(
         const titulo = match[2]!.replace(/:$/, '').trim();
         if (pareceEncabezadoPartida(codigo, titulo)) {
           const nivel = codigo.split('.').length;
-          if (nivel === 1) {
-            capCodigo = codigo;
-            capTitulo = titulo;
-          } else {
-            if (actual) partidas.push(actual);
+          // "12 MESES" en medio de un texto no abre un capítulo: los capítulos avanzan de a poco.
+          const salto = nivel === 1 && capCodigo ? Number(codigo) - Number(capCodigo) : 1;
+          if (salto >= 1 && salto <= 3) {
+            if (nivel === 1) {
+              capCodigo = codigo;
+              capTitulo = titulo;
+            } else {
+              // 3.1 después del capítulo 2: el 3 no trae título, pero no hereda el del 2.
+              const propio = codigo.split('.')[0]!;
+              const avance = Number(propio) - Number(capCodigo ?? propio);
+              if (avance >= 1 && avance <= 3) {
+                capCodigo = propio;
+                capTitulo = null;
+              }
+            }
+            cerrar();
             actual = {
-              orden: partidas.length + 1,
+              orden: 0,
               capituloCodigo: capCodigo ?? codigo.split('.')[0]!,
               capituloTitulo: capTitulo,
               codigo,
@@ -116,6 +151,8 @@ export function segmentarDocumento(
               paginaFin: numPag,
               texto: `[Página ${numPag}]\n${linea}\n`,
               usoVision: usoVisionPag,
+              desde: indice,
+              hasta: indice,
             };
             continue;
           }
@@ -128,18 +165,27 @@ export function segmentarDocumento(
           actual.texto += `\n[Página ${numPag}]\n`;
         }
         if (usoVisionPag) actual.usoVision = true;
+        actual.hasta = indice;
         actual.texto += `${lineaCruda}\n`;
       }
     }
   }
-  if (actual) partidas.push(actual);
+  cerrar();
+
+  // Lo administrativo y los títulos que solo agrupan a otros no llevan materiales.
+  const deTrabajo = partidas.filter(
+    (p, i) =>
+      !ADMINISTRATIVO.test(p.capituloTitulo ?? '') &&
+      !(partidas[i + 1]?.codigo.startsWith(`${p.codigo}.`) && cuerpoDe(p).length < MIN_CUERPO),
+  );
+  const paraLeer = deTrabajo.length >= 2 ? deTrabajo : partidas;
 
   // Agrupa partidas por capítulo (o divide si un capítulo es muy largo) para llamadas paralelas estables.
   const bloques: BloqueCapitulo[] = [];
   if (partidas.length >= 2) {
     let grupo: PartidaChunk[] = [];
     let chars = 0;
-    let capActual = partidas[0]!.capituloCodigo;
+    let capActual = paraLeer[0]!.capituloCodigo;
 
     const cerrarGrupo = () => {
       if (!grupo.length) return;
@@ -159,8 +205,8 @@ export function segmentarDocumento(
       chars = 0;
     };
 
-    for (const p of partidas) {
-      const cambioCap = p.capituloCodigo !== capActual && chars > 2500;
+    for (const p of paraLeer) {
+      const cambioCap = p.capituloCodigo !== capActual && chars > 3500;
       const excedeTamano = chars + p.texto.length > MAX_CHARS_BLOQUE && grupo.length > 0;
       if (cambioCap || excedeTamano) {
         cerrarGrupo();

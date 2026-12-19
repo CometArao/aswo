@@ -34,6 +34,18 @@ test('segmenta capítulos ignorando el índice, conserva códigos duplicados y d
   assert.ok(resumen.permisos.some((p) => /TE1/.test(p)));
 });
 
+test('lo administrativo no se lee y un capítulo sin título no hereda el anterior', () => {
+  const cuerpo = 'Se consulta según planos y conforme a la buena práctica de la construcción. '.repeat(3);
+  const seg = segmentarDocumento([
+    `2. ASPECTOS GENERALES\n${cuerpo}\n2.1 DE LOS PLANOS\n${cuerpo}`,
+    `3.1 CIERRE PROVISORIO\n${cuerpo}\n3.2 LETRERO DE OBRA\n${cuerpo}\n4. MUROS\n4.1 EXCAVACION\n${cuerpo}`,
+  ]);
+  assert.deepEqual(
+    seg.bloques.flatMap((b) => b.partidas.map((p) => p.codigo)),
+    ['3.1', '3.2', '4.1'],
+  );
+});
+
 test('selecciona solo las páginas más relevantes para el chat en documentos de 80+ páginas', () => {
   const paginas = Array.from({ length: 83 }, (_, i) =>
     i === 32
@@ -75,41 +87,59 @@ test('deduplica por SHA-256: subir el mismo PDF dos veces usa la caché sin volv
   assert.equal(segunda.paginas, 1);
 });
 
-test('divide documentos largos en pasada global + capítulos en paralelo sin perder partidas', async () => {
-  const llamadas: string[] = [];
-  const ia = {
-    completar: async (s: { nombre: string }) => {
-      llamadas.push(s.nombre);
-      if (s.nombre === 'lectura_global') {
-        return JSON.stringify({
-          obra: [{ campo: 'comuna', valor: 'Santiago', unidad: null, pagina: 1, cita: 'Comuna de Santiago' }],
-          partidas: [],
-        });
-      }
-      return JSON.stringify({
-        obra: [],
-        partidas: [
-          {
-            codigo: `P.${llamadas.length}`,
-            nombre: `Partida bloque ${llamadas.length}`,
-            tipo: 'definida',
-            datos: [],
-          },
-        ],
-      });
-    },
-  };
-  const relleno = 'Requisitos técnicos de ejecución y control de calidad de materiales. '.repeat(60);
+test('lee en paralelo, copia las citas por línea y repite solo lo que faltó', async () => {
+  const relleno = 'Requisitos técnicos de ejecución y control de calidad del trabajo. '.repeat(60);
   const paginas = Array.from({ length: 12 }, (_, i) =>
     i === 0
-      ? `1. ASPECTOS GENERALES\nComuna de Santiago.\n${relleno}`
-      : `${i + 1}. CAPITULO ${i + 1}\n${i + 1}.1 PARTIDA ${i + 1}\n${relleno}`,
+      ? `1. ASPECTOS GENERALES\nComuna de Santiago.\nEl contratista proveerá y pagará todos los materiales.\n${relleno}`
+      : `${i + 1}. CAPITULO ${i + 1}\n${i + 1}.1 PARTIDA ${i + 1}\nSe consultan dos tableros de\n300 mm o equivalente.\n${relleno}`,
   );
+  const pedidos: Array<{ nombre: string; ids: number[] }> = [];
+  let juntas = 0;
+  let maximo = 0;
+  const ia = {
+    completar: async (s: { nombre: string; turnos: Array<{ texto: string }> }) => {
+      const { texto } = s.turnos.at(-1)!;
+      const ids = [...texto.matchAll(/^### id=(\d+)$/gm)].map((m) => Number(m[1]));
+      const linea = (t: string, desde = 0) => Number(texto.slice(desde).match(new RegExp(`^(\\d+)\\|.*${t}`, 'm'))![1]);
+      pedidos.push({ nombre: s.nombre, ids });
+      maximo = Math.max(maximo, ++juntas);
+      await new Promise((r) => setTimeout(r, 20));
+      juntas--;
+      if (s.nombre === 'lectura_global') {
+        return JSON.stringify({ obra: [{ campo: 'comuna', valor: 'Santiago', unidad: null, linea: linea('Comuna') }] });
+      }
+      // La partida 2 falla la primera vez y la 3 siempre.
+      const veces = pedidos.filter((p) => p.ids.includes(ids[0]!)).length;
+      if ((texto.includes('PARTIDA 2\n') && veces === 1) || texto.includes('PARTIDA 3\n')) throw new Error('falla');
+      const datos = (id: number) => {
+        const l = linea('dos tableros', texto.indexOf(`### id=${id}\n`));
+        return [
+          { campo: 'cantidad', valor: 2, unidad: 'un', linea: l },
+          { campo: 'materiales', valor: 'Tablero 300 mm', unidad: null, linea: l },
+          { campo: 'accesorios', valor: 99, unidad: 'un', linea: l },
+        ];
+      };
+      const partidas = ids.map((id) => ({ id, nombre: '', compra: true, por_disenar: false, datos: datos(id) }));
+      // La 4 no necesita comprar nada.
+      if (texto.includes('PARTIDA 4\n')) partidas[0]!.compra = false;
+      return JSON.stringify({ partidas });
+    },
+  };
   const app = await armar(ia, async () => paginas);
-  const obra = await app.crear(new TextEncoder().encode('%PDF-1.4 documento largo map reduce test'));
+  const obra = await app.crear(new TextEncoder().encode('%PDF-1.4 documento largo en paralelo'));
   assert.equal(obra.estado, 'lista');
-  assert.ok(llamadas.includes('lectura_global'));
-  assert.ok(llamadas.filter((n) => n === 'lectura_capitulo').length >= 2);
-  assert.ok(obra.ficha.partidas.length >= 2);
-  assert.ok((obra.analisis?.capitulos ?? 0) >= 2);
+  assert.ok(maximo >= 6, `${maximo} a la vez`);
+  const codigos = obra.ficha.partidas.map((p) => p.codigo);
+  assert.deepEqual(codigos, ['2.1', '3.1', '5.1', '6.1', '7.1', '8.1', '9.1', '10.1', '11.1', '12.1']);
+  const [dos, tres] = obra.ficha.partidas;
+  const { cantidad, accesorios, variacion, quien_suministra } = dos!.datos;
+  assert.ok(cantidad.estado === 'leido' && cantidad.valor === 2 && cantidad.origen.tipo === 'documento');
+  assert.equal(cantidad.origen.pagina, 2);
+  assert.match(cantidad.origen.cita, /dos tableros de 300 mm/);
+  // El 99 no está en el documento.
+  assert.deepEqual([accesorios.estado, variacion.estado, quien_suministra.estado], ['falta', 'leido', 'leido']);
+  assert.deepEqual(obra.analisis!.sinLeer, ['3.1']);
+  assert.ok(tres!.datos.materiales.estado === 'leido' && tres!.datos.materiales.valor === 'PARTIDA 3');
+  assert.ok(!pedidos.some((p) => p.nombre === 'lectura_capitulo' && !p.ids.length));
 });

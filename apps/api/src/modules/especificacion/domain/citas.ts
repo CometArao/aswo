@@ -19,6 +19,17 @@ export function lecturasDe(texto: string): number[][] {
   });
 }
 
+const ESCRITOS: Record<string, number> = {
+  un: 1, una: 1, uno: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6,
+  siete: 7, ocho: 8, nueve: 9, diez: 10, once: 11, doce: 12,
+};
+
+/** También cuenta los números en palabras: "dos tableros". */
+export const numerosEscritos = (texto: string): number[] => [
+  ...numerosDe(texto),
+  ...(texto.toLowerCase().match(/\p{L}+/gu) ?? []).flatMap((p) => ESCRITOS[p] ?? []),
+];
+
 export function citaExiste(paginas: string[], pagina: number, cita: string): boolean {
   const hoja = paginas[pagina - 1];
   return hoja !== undefined && plano(cita).length >= 5 && plano(hoja).includes(plano(cita));

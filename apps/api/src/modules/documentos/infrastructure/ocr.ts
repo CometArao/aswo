@@ -1,11 +1,16 @@
 import { spawn } from 'node:child_process';
+import { sinRazonar } from '../../agente/infrastructure/opencode.ts';
 
 export interface OpcionesOcr {
   claveIa?: string | undefined;
   urlIa?: string | undefined;
   modeloVision?: string | undefined;
   buscar?: typeof fetch;
+  /** Se comparte entre las páginas de un documento: si la visión no responde, se deja de intentar. */
+  fallasVision?: { seguidas: number };
 }
+
+const MAX_FALLAS_VISION = 3;
 
 let tesseractDisponible: boolean | null = null;
 
@@ -62,7 +67,8 @@ export async function transcribirConVision(
   opciones: OpcionesOcr,
 ): Promise<string | null> {
   const { claveIa, urlIa, modeloVision, buscar = fetch } = opciones;
-  if (!claveIa || !pngs.length) return null;
+  const fallas = opciones.fallasVision ?? { seguidas: 0 };
+  if (!claveIa || !pngs.length || fallas.seguidas >= MAX_FALLAS_VISION) return null;
   const base = urlIa || 'https://opencode.ai/inference/go/openai/v1';
   const modelo = modeloVision || process.env.OPENCODE_VISION_MODEL || process.env.OPENCODE_MODEL || 'deepseek-v4.1-flash';
   try {
@@ -75,6 +81,7 @@ export async function transcribirConVision(
       },
       body: JSON.stringify({
         model: modelo,
+        ...sinRazonar(modelo),
         temperature: 0,
         max_tokens: 1800,
         messages: [
@@ -83,7 +90,7 @@ export async function transcribirConVision(
             content: [
               {
                 type: 'text',
-                text: `Transcribe fielmente todo el texto, tablas técnicas, especificaciones, unidades (W, V, lm, IP, mm, cm, m², G-20, NCh) y cotas visibles en estas imágenes de la página ${contextoPagina} de una especificación técnica chilena. Devuelve solo el texto transcrito en español, sin inventar valores ilegibles.`,
+                text: `Transcribe fielmente todo el texto, tablas técnicas, especificaciones, unidades (W, V, lm, IP, mm, cm, m², G-20, NCh) y cotas visibles en estas imágenes de la página ${contextoPagina} de una especificación técnica chilena. Devuelve solo el texto transcrito en español, sin inventar valores ilegibles. Si es una foto, un logo o no tiene texto técnico, responde solo NADA.`,
               },
               ...pngs.slice(0, 2).map((png) => ({
                 type: 'image_url',
@@ -93,14 +100,19 @@ export async function transcribirConVision(
           },
         ],
       }),
-      signal: AbortSignal.timeout(45_000),
+      signal: AbortSignal.timeout(20_000),
     });
-    if (!resp.ok) return null;
+    if (!resp.ok) {
+      fallas.seguidas++;
+      return null;
+    }
     const json = (await resp.json().catch(() => null)) as {
       choices?: Array<{ message?: { content?: string | null } }>;
     } | null;
+    fallas.seguidas = 0;
     return json?.choices?.[0]?.message?.content?.trim() || null;
   } catch {
+    fallas.seguidas++;
     return null;
   }
 }
@@ -115,7 +127,8 @@ export async function leerImagenesPagina(
   if (!pngs.length) return '';
   if (preferirVision && opciones.claveIa) {
     const v = await transcribirConVision(pngs, pagina, opciones);
-    if (v && v.length >= 20) return v;
+    // La visión respondió que es una foto: no vale la pena pasarla por OCR.
+    if (v) return /^nada\b/i.test(v) ? '' : v;
   }
   if (await tieneTesseract()) {
     const textos: string[] = [];
@@ -127,7 +140,7 @@ export async function leerImagenesPagina(
   }
   if (!preferirVision && opciones.claveIa) {
     const v = await transcribirConVision(pngs, pagina, opciones);
-    if (v) return v;
+    if (v && !/^nada\b/i.test(v)) return v;
   }
   return '';
 }
