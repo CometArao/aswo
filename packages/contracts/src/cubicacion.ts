@@ -1,7 +1,12 @@
 import { z } from 'zod';
+import { ProductoNuevo } from './catalogo.ts';
 
 const numero = z.number('Escribe un número.').positive('Debe ser mayor que cero.').max(1e9);
 const corto = z.string().trim().min(1, 'Completa todos los datos.').max(40);
+
+/** Producto del catálogo que la persona eligió, con el precio de ese momento. */
+export const Referencia = ProductoNuevo.pick({ tienda: true, nombre: true, precio: true, precioAl: true, url: true });
+export type Referencia = z.infer<typeof Referencia>;
 
 /** Material que consume una partida. */
 export const Material = z.object({
@@ -13,6 +18,7 @@ export const Material = z.object({
   perdidas: z.number('Escribe un número.').min(0).max(1, 'Las pérdidas no pueden superar 100 %.'),
   envase: corto,
   contenidoEnvase: numero,
+  referencia: Referencia.nullish(),
 });
 export type Material = z.infer<typeof Material>;
 
