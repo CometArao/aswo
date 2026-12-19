@@ -15,3 +15,4 @@ export * from './comunas.ts';
 export * from './ferreteria.ts';
 export * from './planos.ts';
 export * from './itemizado.ts';
+export * from './voz.ts';

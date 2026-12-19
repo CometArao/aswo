@@ -66,6 +66,22 @@ async function pedir<T>(metodo: string, ruta: string, cuerpo?: object): Promise<
 const obra = (id: string, resto = '') => `/obras/${id}${resto}`;
 
 export const api = {
+  estadoVoz: () => pedir<{ disponible: boolean }>('GET', '/voz'),
+  transcribir(audio: Blob) {
+    const f = new FormData();
+    f.append('audio', audio, 'voz.webm');
+    return pedir<{ texto: string }>('POST', '/voz/transcribir', f);
+  },
+  /** Audio MP3 con el texto leído en voz alta. */
+  async hablar(texto: string): Promise<Blob> {
+    const r = await fetch('/api/voz/hablar', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ texto }),
+    }).catch(() => null);
+    if (!r?.ok) throw new ErrorApi(r?.status ?? 0, 'No pude leer la respuesta en voz alta.');
+    return r.blob();
+  },
   sesion: () => pedir<Usuario>('GET', '/sesion'),
   registrar: (d: Registro) => pedir<Usuario>('POST', '/cuentas', d),
   ingresar: (d: Ingreso) => pedir<Usuario>('POST', '/sesion', d),

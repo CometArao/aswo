@@ -40,6 +40,7 @@ import {
   type VistaObra,
 } from '@aswo/contracts';
 import { api } from '../../lib/api';
+import { BotonEscuchar, BotonMicrofono, useRespuestasConVoz, useVozDisponible } from './voz';
 import { leerPlanilla, TIPOS_PLANILLA } from '../../lib/planilla';
 import { dia, numero, pesos } from '../../ui/formato';
 import { Mascota, TextoHablado, useHabla } from '../../ui/mascota';
@@ -732,13 +733,16 @@ function Anotado({ datos }: { datos: CambioPedido }) {
   );
 }
 
-/** Caja para escribir. La voz, cuando llegue, va a usar este mismo `enviar`. */
+/** Caja para escribir. La voz usa este mismo `enviar`: lo dictado pasa por las mismas reglas. */
 function Compositor({
   enviar,
   adjuntar,
   ocupado,
   ayuda,
+  voz,
 }: {
+  /** Micrófono y botón para escuchar las respuestas; null si el servidor no tiene voz. */
+  voz: React.ReactNode;
   /** Si falla, la persona no pierde lo que escribió. */
   enviar: (texto: string) => Promise<unknown>;
   adjuntar: (archivo: File) => void;
@@ -793,6 +797,7 @@ function Compositor({
         placeholder={ayuda}
         className="field-sizing-content max-h-40 min-h-11 min-w-0 flex-1 resize-none bg-transparent px-1 py-2.5 text-base outline-none placeholder:text-tenue sm:text-sm"
       />
+      {texto.trim() ? null : voz}
       <Boton type="submit" disabled={!texto.trim() || ocupado} aria-label="Enviar" className="w-11 rounded-xl px-0">
         <SendHorizontal size={18} />
       </Boton>
@@ -936,6 +941,8 @@ export function Chat({
   const fin = useRef<HTMLLIElement>(null);
   const [problema, setProblema] = useState<string | null>(null);
   const mutationKey = claveConversar(obra.id);
+  const hayVoz = useVozDisponible();
+  const escuchar = useRespuestasConVoz();
   const conversar = useMutation({
     mutationKey,
     mutationFn: (mensaje: string) => api.conversar(obra.id, mensaje, lugar.recomendar),
@@ -944,7 +951,10 @@ export function Chat({
       void cache.invalidateQueries({ queryKey: ['obras'] });
       // Pudo cancelar el pedido.
       void cache.invalidateQueries({ queryKey: claveCotizaciones(obra.id) });
-      const { panel, accion } = nueva.mensajes.at(-1)!;
+      const respuesta = nueva.mensajes.at(-1)!;
+      const { panel, accion } = respuesta;
+      // Solo la respuesta del agente se dice en voz alta; los avisos y lo que escribió la persona, no.
+      if (hayVoz && respuesta.rol === 'agente') void escuchar.leer(respuesta);
       if (accion === 'empezar') return empezar();
       // Con el pedido completo se ve la recomendación: volver al formulario sería retroceder.
       const completo = !faltaEnPedido(nueva.pedido).length && (nueva.lista.length > 0 || lugar.recomendar);
@@ -1073,6 +1083,18 @@ export function Chat({
         <Aviso error={problema ?? conversar.error ?? subir.error} />
         <Compositor
           enviar={enviar}
+          voz={
+            hayVoz ? (
+              <>
+                <BotonEscuchar activa={escuchar.activa} cambiar={escuchar.cambiar} />
+                <BotonMicrofono
+                  enviar={enviar}
+                  ocupado={Boolean(enviando) || !libre || subir.isPending}
+                  alFallar={setProblema}
+                />
+              </>
+            ) : null
+          }
           adjuntar={(a) => void adjuntar(a)}
           ocupado={Boolean(enviando) || !libre || subir.isPending}
           ayuda={

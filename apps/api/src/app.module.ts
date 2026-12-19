@@ -23,6 +23,8 @@ import { Publico, SesionGuard } from './modules/cuentas/presentation/sesion.guar
 import { extraerDocumentoPdf, textoDePdf } from './modules/documentos/infrastructure/pdf.ts';
 import { Obras } from './modules/especificacion/application/obras.ts';
 import { ObrasSql } from './modules/especificacion/infrastructure/obras-sql.ts';
+import { ElevenLabs } from './modules/voz/infrastructure/elevenlabs.ts';
+import { VozController } from './modules/voz/presentation/voz.controller.ts';
 import { ObrasController } from './modules/especificacion/presentation/obras.controller.ts';
 import { abrirDb, type Db } from './shared/db.ts';
 
@@ -46,7 +48,7 @@ export class SaludController {
 
 /** Único lugar donde se elige qué adaptador usa cada puerto. */
 @Module({
-  controllers: [SaludController, CuentasController, ObrasController, CatalogoController, CotizacionesController],
+  controllers: [SaludController, CuentasController, ObrasController, CatalogoController, CotizacionesController, VozController],
   providers: [
     {
       provide: DB,
@@ -104,6 +106,11 @@ export class SaludController {
           (empresa, obra, aviso) => obras.avisar(empresa, obra, aviso),
           (c) => cotizaciones.conciliar(c),
         ),
+    },
+    {
+      provide: ElevenLabs,
+      useFactory: () =>
+        new ElevenLabs({ clave: process.env.ELEVENLABS_API_KEY, voz: process.env.ELEVENLABS_VOICE_ID }),
     },
     { provide: APP_GUARD, useClass: SesionGuard },
     { provide: APP_FILTER, useClass: ErroresFilter },
