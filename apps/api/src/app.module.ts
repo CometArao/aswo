@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { Controller, Get, Inject, Module, type OnApplicationShutdown } from '@nestjs/common';
+import { Controller, Get, Inject, Module, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { ErroresFilter } from './errores.filter.ts';
 import { Agente } from './modules/agente/application/agente.ts';
@@ -8,6 +8,7 @@ import { Catalogo } from './modules/catalogo/application/catalogo.ts';
 import { CatalogoSql } from './modules/catalogo/infrastructure/catalogo-sql.ts';
 import { CatalogoController } from './modules/catalogo/presentation/catalogo.controller.ts';
 import { Cotizaciones, INCIERTO } from './modules/cotizacion/application/cotizaciones.ts';
+import { Vigia } from './modules/cotizacion/application/vigia.ts';
 import { AswoPartner } from './modules/cotizacion/infrastructure/aswo-partner.ts';
 import { CotizacionesSql } from './modules/cotizacion/infrastructure/cotizaciones-sql.ts';
 import { FerreteriasSql } from './modules/cotizacion/infrastructure/ferreterias-sql.ts';
@@ -88,18 +89,35 @@ export class SaludController {
         return new Cotizaciones(repo, aswo, obras, new FerreteriasSql(db), ordenPdf);
       },
     },
+    {
+      provide: Vigia,
+      inject: [DB, Obras],
+      useFactory: (db: Db, obras: Obras) =>
+        new Vigia(
+          new CotizacionesSql(db),
+          new AswoPartner({ clave: process.env.ASWO_API_KEY, url: process.env.ASWO_API_URL }),
+          (empresa, obra, aviso) => obras.avisar(empresa, obra, aviso),
+        ),
+    },
     { provide: APP_GUARD, useClass: SesionGuard },
     { provide: APP_FILTER, useClass: ErroresFilter },
   ],
 })
-export class AppModule implements OnApplicationShutdown {
+export class AppModule implements OnApplicationBootstrap, OnApplicationShutdown {
   readonly db: Db;
+  readonly vigia: Vigia;
 
-  constructor(@Inject(DB) db: Db) {
+  constructor(@Inject(DB) db: Db, @Inject(Vigia) vigia: Vigia) {
     this.db = db;
+    this.vigia = vigia;
+  }
+
+  onApplicationBootstrap() {
+    if (process.env.ASWO_API_KEY) this.vigia.partir();
   }
 
   onApplicationShutdown() {
+    this.vigia.detener();
     return this.db.cerrar();
   }
 }

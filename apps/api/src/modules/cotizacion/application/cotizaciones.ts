@@ -108,6 +108,9 @@ export interface CotizacionGuardada extends Cotizacion {
   aswoId: string | null;
 }
 
+/** Cotización en curso, con las claves de lo que ya se avisó. null = anterior a los avisos. */
+export type CotizacionVigilada = CotizacionGuardada & { avisos: string[] | null };
+
 export interface RepositorioCotizaciones {
   /** false = ya existía. */
   crear(c: CotizacionGuardada): Promise<boolean>;
@@ -126,6 +129,11 @@ export interface RepositorioCotizaciones {
   recibir(compra: string, r: Recepcion): Promise<void>;
   /** Cierra los envíos que quedaron a medias al apagar el servidor. */
   cortarEnvios(motivo: string): Promise<void>;
+  /** Las que esperan respuesta o entrega, de todas las empresas, de la más nueva a la más antigua. */
+  abiertas(): Promise<CotizacionVigilada[]>;
+  /** false = otro servidor ya los anotó. */
+  anotarAvisos(id: string, claves: string[]): Promise<boolean>;
+  olvidarAvisos(id: string, claves: string[]): Promise<void>;
 }
 
 export const INCIERTO = 'No sabemos si ASWO recibió la solicitud. Revísalo en ASWO antes de enviar otra.';
@@ -502,9 +510,7 @@ export class Cotizaciones {
 
   async estadoOrden(quien: Usuario, id: string): Promise<EstadoOrden> {
     const { c, compra } = await this.#conCompra(quien, id);
-    const e = await this.#aswo.estadoOrden(c.aswoId!);
-    // Un pago ya informado espera la confirmación del proveedor: no se pide de nuevo.
-    return compra.pagos.some((p) => p.tipo === e.porPagar?.tipo || p.tipo === 'total') ? { ...e, porPagar: null } : e;
+    return sinPagosInformados(await this.#aswo.estadoOrden(c.aswoId!), compra);
   }
 
   /** La persona ya pagó por su banco: aquí queda el registro y el proveedor recibe el comprobante. */
@@ -583,6 +589,10 @@ export class Cotizaciones {
     return { ...cuadro, recomendacion: recomendar(cuadro, c.fecha, hoyEnChile()) };
   }
 }
+
+/** Un pago ya informado espera la confirmación del proveedor: no se pide de nuevo. */
+export const sinPagosInformados = (e: EstadoOrden, { pagos }: Compra): EstadoOrden =>
+  pagos.some((p) => p.tipo === e.porPagar?.tipo || p.tipo === 'total') ? { ...e, porPagar: null } : e;
 
 /** Los mismos materiales en el mismo envío: uno como pedido rápido y otro como compra calzada. */
 function sonGemelas(a: CotizacionGuardada, b: CotizacionGuardada): boolean {

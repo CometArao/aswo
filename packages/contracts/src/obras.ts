@@ -42,6 +42,8 @@ export interface ResumenObra {
   pendientes: number;
   /** Hasta dónde llegó la compra; null = todavía no se cotiza. */
   compra: 'cotizada' | 'comprada' | 'recibida' | null;
+  /** Lo último que avisó el agente por su cuenta, si nadie ha escrito después. */
+  aviso: string | null;
 }
 
 export interface Mensaje {
@@ -55,6 +57,8 @@ export interface Mensaje {
   /** Datos del pedido que el agente anotó en este turno. */
   anotado: CambioPedido | null;
   panel: Panel | null;
+  /** Cuándo lo avisó el agente por su cuenta; null = es parte de la conversación. */
+  avisado: string | null;
 }
 
 export interface VistaObra {

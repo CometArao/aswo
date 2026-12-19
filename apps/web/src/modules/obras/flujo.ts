@@ -2,6 +2,7 @@ import { queryOptions, useQueries, useQuery } from '@tanstack/react-query';
 import {
   empresaCompleta,
   faltaEnPedido,
+  mejorOferta,
   ultimoEnvio,
   type Comparacion,
   type EstadoOrden,
@@ -67,16 +68,6 @@ function pasoCompra(c: SolicitudVista, o: EstadoOrden | undefined): Omit<Paso, '
   if (compra!.pagos.length || o.pagado) return { texto: 'El pago está registrado. Ahora sigo la entrega.', boton: 'Seguir la entrega' };
   if (o.estado === 'aceptada') return { texto: `${quien} aceptó la orden. Falta su factura para pagar.`, boton: 'Ver la compra' };
   return { texto: `La orden de compra está con ${quien}. Falta que la acepte.`, boton: 'Ver la compra' };
-}
-
-/** Entre el pedido rápido y la compra calzada: primero la oferta más completa y después la más barata. */
-function mejorOferta(comparaciones: Comparacion[]) {
-  return comparaciones
-    .flatMap(({ recomendacion: r, ofertas }) => {
-      const oferta = ofertas.find((o) => o.id === r?.oferta);
-      return r && oferta ? [{ oferta, motivos: r.motivos }] : [];
-    })
-    .sort((a, b) => a.oferta.faltan.length - b.oferta.faltan.length || a.oferta.total - b.oferta.total)[0];
 }
 
 /** Lo que toca hacer ahora. Sale de reglas fijas sobre los datos, sin IA. */

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronRight } from 'lucide-react';
+import { BellRing, ChevronRight } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import type { Carga, ResumenObra } from '@aswo/contracts';
@@ -60,7 +60,7 @@ export function PaginaInicio() {
   const obras = useQuery({
     queryKey: ['obras'],
     queryFn: api.obras,
-    refetchInterval: (q) => (q.state.data?.some((o) => o.estado === 'leyendo') ? 4000 : false),
+    refetchInterval: (q) => (q.state.data?.some((o) => o.estado === 'leyendo') ? 4000 : 30_000),
   });
   const { data: directas } = useDirectas();
   const empezar = useMutation({
@@ -169,6 +169,12 @@ export function PaginaInicio() {
                           .filter(Boolean)
                           .join(' · ')}
                       </span>
+                      {o.aviso ? (
+                        <span className="mt-1 flex items-start gap-1.5 text-xs text-acento-texto sm:text-sm">
+                          <BellRing size={14} className="mt-0.5 shrink-0" aria-hidden />
+                          <span className="line-clamp-2 min-w-0 break-words">{o.aviso}</span>
+                        </span>
+                      ) : null}
                     </span>
                     <Estado obra={o} />
                     <ChevronRight size={18} className="shrink-0 text-tenue" aria-hidden />

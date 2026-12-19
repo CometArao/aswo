@@ -1,14 +1,27 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect } from 'react';
 import { PEDIDO_VACIO, type CambioPedido, type LineaLista, type VistaObra } from '@aswo/contracts';
 import { api } from '../../lib/api';
 
-/** Mientras se lee el documento, pregunta seguido para mostrar el progreso real por etapa. */
-export const useObra = (id: string) =>
-  useQuery({
+/**
+ * Mientras se lee el documento, pregunta seguido para mostrar el progreso real por etapa. Después,
+ * cada tanto: el agente también escribe por su cuenta cuando responde un proveedor.
+ */
+export function useObra(id: string) {
+  const cache = useQueryClient();
+  const consulta = useQuery({
     queryKey: ['obra', id],
     queryFn: () => api.obra(id),
-    refetchInterval: (q) => (q.state.data?.estado === 'leyendo' ? 1800 : false),
+    refetchInterval: (q) => (q.state.data?.estado === 'leyendo' ? 1800 : 15_000),
   });
+  const aviso = consulta.data?.mensajes.findLast((m) => m.avisado)?.avisado;
+  useEffect(() => {
+    if (!aviso) return;
+    // Lo que avisó se ve también al lado, sin esperar la próxima consulta.
+    for (const clave of ['cotizaciones', 'comparacion', 'estado-orden']) void cache.invalidateQueries({ queryKey: [clave] });
+  }, [aviso, cache]);
+  return consulta;
+}
 
 /** Toda acción devuelve la obra completa: se guarda tal cual, sin volver a pedirla. */
 export function useCambiarObra<T>(id: string, accion: (datos: T) => Promise<VistaObra>) {

@@ -16,6 +16,7 @@ import {
   type MaterialesPartida,
   type Mensaje,
   type NuevaPartida,
+  type Panel,
   type Partida,
   type Pedido,
   type ProgresoLectura,
@@ -54,6 +55,8 @@ export interface TurnoGuardado extends Turno {
   recomendados?: Recomendado[];
   /** Materiales que se sumaron a la lista porque la persona lo pidió. */
   agregados?: string[];
+  /** Cuándo lo escribió el agente sin que nadie le preguntara. */
+  avisado?: string;
 }
 
 export interface Obra {
@@ -86,7 +89,8 @@ export interface CacheEett {
   analisis: AnalisisEett;
 }
 
-export type ObraListada = Pick<Obra, 'id' | 'nombre' | 'estado' | 'creada' | 'ficha' | 'lista'> & Pick<ResumenObra, 'compra'>;
+export type ObraListada = Pick<Obra, 'id' | 'nombre' | 'estado' | 'creada' | 'ficha' | 'lista'> &
+  Pick<ResumenObra, 'compra'> & { ultimoTurno: TurnoGuardado | null };
 
 /** Puerto. Toda lectura pide la empresa: una obra ajena es igual a una que no existe. */
 export interface RepositorioObras {
@@ -134,9 +138,16 @@ export class Obras {
   }
 
   async listar(quien: Usuario): Promise<ResumenObra[]> {
-    return (await this.#repo.listar(quien.empresa.id)).map(({ ficha, lista, ...o }) => {
+    return (await this.#repo.listar(quien.empresa.id)).map(({ ficha, lista, ultimoTurno, ...o }) => {
       const { listaPara, pendientes } = evaluar(ficha);
-      return { ...o, partidas: ficha.partidas.length, materiales: lista.length, listaPara, pendientes: pendientes.length };
+      return {
+        ...o,
+        partidas: ficha.partidas.length,
+        materiales: lista.length,
+        listaPara,
+        pendientes: pendientes.length,
+        aviso: ultimoTurno?.avisado && o.compra !== 'recibida' ? aMensaje(ultimoTurno).texto : null,
+      };
     });
   }
 
@@ -328,6 +339,23 @@ export class Obras {
         };
       }),
     );
+  }
+
+  /** El agente escribe en la conversación sin que nadie le pregunte. El texto sale de reglas fijas, sin IA. */
+  async avisar(empresaId: string, id: string, { texto, panel }: { texto: string; panel: Panel }): Promise<void> {
+    const r: RespuestaIA = {
+      tipo: 'respuesta',
+      mensaje: texto,
+      citas: [],
+      propuesta: null,
+      materiales: [],
+      agregar: false,
+      pedido: null,
+      nombre: null,
+      panel,
+    };
+    const turno: TurnoGuardado = { rol: 'agente', texto: JSON.stringify(r), avisado: new Date().toISOString() };
+    await this.#repo.actualizar(empresaId, id, (o) => ({ ...o, turnos: [...o.turnos, turno] }));
   }
 
   /** La IA dice qué buscar; los productos y sus precios salen del catálogo. */
@@ -639,7 +667,7 @@ const conNombre = (o: Obra, nombre: string): Obra => ({
 function aMensaje(t: TurnoGuardado): Mensaje {
   if (t.rol === 'persona') {
     const rol = t.aviso ? 'aviso' : 'persona';
-    return { rol, texto: t.texto, citas: [], propuestaId: null, recomendados: [], agregados: [], anotado: null, panel: null };
+    return { rol, texto: t.texto, citas: [], propuestaId: null, recomendados: [], agregados: [], anotado: null, panel: null, avisado: null };
   }
   // El turno del agente se guarda como lo respondió, para que la IA vea su propio formato.
   const r = JSON.parse(t.texto) as RespuestaIA;
@@ -653,6 +681,7 @@ function aMensaje(t: TurnoGuardado): Mensaje {
     anotado: anotadoEn(r),
     // Los turnos antiguos no lo traen.
     panel: r.panel ?? null,
+    avisado: t.avisado ?? null,
   };
 }
 

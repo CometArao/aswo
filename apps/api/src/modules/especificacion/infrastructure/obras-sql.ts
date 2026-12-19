@@ -68,7 +68,7 @@ export class ObrasSql implements RepositorioObras {
 
   async listar(empresaId: string) {
     const filas = await this.#db.sql<Omit<ObraListada, 'creada'> & { creada: Date }>(
-      `select o.id, o.nombre, o.estado, o.creada, o.ficha, o.lista, (
+      `select o.id, o.nombre, o.estado, o.creada, o.ficha, o.lista, o.turnos->-1 as "ultimoTurno", (
          select case when k.recibida is not null then 'recibida' when k.id is not null then 'comprada' else 'cotizada' end
          from cotizaciones c left join compras k on k.cotizacion_id = c.id and k.anulada is null
          where c.obra_id = o.id and c.estado = 'enviada' order by c.creada desc limit 1

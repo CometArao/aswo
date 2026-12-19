@@ -360,3 +360,13 @@ export interface Comparacion {
   masRapida: string | null;
   ahorro: number | null;
 }
+
+/** Entre el pedido rápido y la compra calzada: primero la oferta más completa y después la más barata. */
+export function mejorOferta(comparaciones: Comparacion[]): { oferta: Oferta; motivos: string[] } | undefined {
+  return comparaciones
+    .flatMap(({ recomendacion: r, ofertas }) => {
+      const oferta = ofertas.find((o) => o.id === r?.oferta);
+      return r && oferta ? [{ oferta, motivos: r.motivos }] : [];
+    })
+    .sort((a, b) => a.oferta.faltan.length - b.oferta.faltan.length || a.oferta.total - b.oferta.total)[0];
+}

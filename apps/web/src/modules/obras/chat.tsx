@@ -1,5 +1,6 @@
 import { useMutation, useMutationState, useQueryClient } from '@tanstack/react-query';
 import {
+  BellRing,
   Calculator,
   Check,
   ChevronDown,
@@ -40,6 +41,7 @@ import { dia, numero, pesos } from '../../ui/formato';
 import { Aviso, Boton, CAJA } from '../../ui/piezas';
 import { DetalleProducto, FotoProducto, InsigniaTienda } from '../catalogo/buscador';
 import { deProducto } from '../cotizaciones/lista';
+import { cuando } from '../cotizaciones/solicitud';
 import { listaPegada } from './carga';
 import { conEspecificacion, type Paso } from './flujo';
 import { pasosEjecutados, planearPensamiento, type IconoPaso } from './pensamiento';
@@ -60,6 +62,7 @@ const DE_PERSONA: Mensaje = {
   agregados: [],
   anotado: null,
   panel: null,
+  avisado: null,
 };
 const VER: Record<Panel, string> = {
   materiales: 'Ver materiales',
@@ -503,8 +506,19 @@ function Burbuja({
   const propuesta = obra.propuestas.find((p) => p.id === m.propuestaId);
   return (
     <li className={`anim-burbuja ${m.recomendados.length ? '' : 'mr-4 sm:mr-6'}`} data-ultimo={ultimo || undefined}>
-      <ProcesoAgente m={m} tienePropuesta={Boolean(propuesta)} />
-      <div className="w-fit rounded-2xl rounded-bl-sm border border-borde/70 bg-fondo/80 px-3.5 py-2.5 text-sm leading-relaxed break-words whitespace-pre-line text-marca">
+      {m.avisado ? (
+        <p className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-acento-texto">
+          <BellRing size={13} aria-hidden />
+          Te avisa el agente · {cuando(m.avisado)}
+        </p>
+      ) : (
+        <ProcesoAgente m={m} tienePropuesta={Boolean(propuesta)} />
+      )}
+      <div
+        className={`w-fit rounded-2xl rounded-bl-sm border px-3.5 py-2.5 text-sm leading-relaxed break-words whitespace-pre-line text-marca ${
+          m.avisado ? 'border-acento bg-acento-fondo' : 'border-borde/70 bg-fondo/80'
+        }`}
+      >
         {m.texto}
         {m.citas.map((c, i) => (
           <blockquote key={i} className="mt-2 border-l-2 border-acento pl-2 text-xs text-tenue">

@@ -1,6 +1,6 @@
 import type { Compra, Destinatario, Pago, Recepcion } from '@aswo/contracts';
 import type { Db } from '../../../shared/db.ts';
-import type { CotizacionGuardada, RepositorioCotizaciones } from '../application/cotizaciones.ts';
+import type { CotizacionGuardada, CotizacionVigilada, RepositorioCotizaciones } from '../application/cotizaciones.ts';
 
 type Fila = Omit<CotizacionGuardada, 'creada'> & { creada: Date };
 
@@ -117,5 +117,35 @@ export class CotizacionesSql implements RepositorioCotizaciones {
 
   async cortarEnvios(motivo: string): Promise<void> {
     await this.#db.sql("update cotizaciones set estado = 'error', error = $1 where estado = 'enviando'", [motivo]);
+  }
+
+  async abiertas(): Promise<CotizacionVigilada[]> {
+    const filas = await this.#db.sql<Fila & Pick<CotizacionVigilada, 'avisos'>>(
+      `select ${COLUMNAS}, c.avisos ${DESDE}
+       where c.estado = 'enviada' and c.obra_id is not null and c.aswo_id is not null and k.recibida is null
+         and c.creada > now() - case when k.id is null then interval '15 days' else interval '60 days' end
+         and (k.id is not null or not coalesce(c.avisos, '[]') @> '["nadie"]')
+       order by c.creada desc limit 30`,
+      [],
+    );
+    return filas.map((f) => ({ ...aCotizacion(f), avisos: f.avisos }));
+  }
+
+  async anotarAvisos(id: string, claves: string[]): Promise<boolean> {
+    const filas = await this.#db.sql(
+      `update cotizaciones set avisos = coalesce(avisos, '[]') || $2::jsonb
+       where id = $1 and (avisos is null or not avisos @> $2::jsonb) returning id`,
+      [id, JSON.stringify(claves)],
+    );
+    return filas.length > 0;
+  }
+
+  async olvidarAvisos(id: string, claves: string[]): Promise<void> {
+    await this.#db.sql(
+      `update cotizaciones set avisos = (
+         select coalesce(jsonb_agg(a), '[]') from jsonb_array_elements_text(avisos) a where not $2::jsonb @> to_jsonb(a)
+       ) where id = $1`,
+      [id, JSON.stringify(claves)],
+    );
   }
 }
