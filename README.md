@@ -59,7 +59,9 @@ Al conectarse se crean las tablas. La clave pública de Supabase no tiene acceso
 
 Pon la clave de la API de integraciones en `apps/api/.env` como `ASWO_API_KEY`. La usa solo el servidor. Con una clave de prueba, las solicitudes llegan únicamente a ferreterías de práctica.
 
-Solo se envían cantidades aprobadas, cuando una persona lo pide, y un reintento no manda la solicitud dos veces. Todas las empresas registradas aquí cotizan con la misma cuenta de ASWO.
+Solo se envían cantidades aprobadas, cuando una persona lo pide, y un reintento no manda la solicitud dos veces. La compra también la aprueba una persona y guarda una copia de la oferta. La orden se imprime o guarda en PDF; ASWO no le avisa al proveedor.
+
+Todas las empresas registradas aquí cotizan con la misma cuenta de ASWO.
 
 ## Cuentas
 
@@ -77,7 +79,7 @@ Las reglas están escritas en `agente/domain/reglas.ts`, y además el código re
 
 ## Estado
 
-Funciona desde la cuenta hasta comparar las ofertas de los proveedores. La cotización se probó contra un ASWO simulado; falta probarla con la API real. Faltan la compra, recuperar la contraseña y la lectura de imágenes dentro del PDF.
+Funciona desde la cuenta hasta la orden de compra aprobada. La cotización se probó contra un ASWO simulado; falta probarla con la API real. Faltan recuperar la contraseña y la lectura de imágenes dentro del PDF.
 
 ## Servicios y librerías externas
 
