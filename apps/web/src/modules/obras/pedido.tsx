@@ -1,8 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Check,
-  Clock,
-  ExternalLink,
+  ChevronDown,
   LocateFixed,
   MapPin,
   Send,
@@ -22,6 +20,7 @@ import {
   TIPOS_PEDIDO,
   type LineaLista,
   type PartidaCotizable,
+  type PropuestaEnvio,
   type Proveedor,
   type TipoPedido,
   type VistaCotizaciones,
@@ -34,12 +33,26 @@ import { FormularioEmpresa } from '../cuentas/empresa';
 import { useUsuario } from '../cuentas/sesion';
 import { claveCotizaciones, useCotizaciones } from './flujo';
 import {
-  InsigniaModalidad,
   MapaFerreterias,
   textoKm,
   type PuntoFerreteria,
 } from './mapa-ferreterias';
 import { usePedido } from './usar-obra';
+
+type Opcion =
+  | { clase: 'aswo'; x: PropuestaEnvio['registrados'][number] }
+  | { clase: 'cercana'; x: PropuestaEnvio['nuevos'][number] };
+
+const TONOS = {
+  acento: 'bg-acento-fondo text-acento-texto ring-acento/40',
+  gris: 'bg-suave text-tenue ring-borde',
+};
+
+function Etiqueta({ tono, children }: { tono: keyof typeof TONOS; children: string }) {
+  return (
+    <span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ring-1 ring-inset ${TONOS[tono]}`}>{children}</span>
+  );
+}
 
 /** Lo que ASWO ya conoce se distingue del directorio público. */
 function Confianza({ origen }: { origen: Proveedor['origen'] }) {
@@ -410,7 +423,81 @@ function Formulario({ obra, vista, enviada }: { obra: VistaObra; vista: VistaCot
       ].sort((a, b) => Number(b.mejorOpcion) - Number(a.mejorOpcion) || a.km - b.km)
     : [];
 
-  const mejoresOpciones = puntosMapa.filter((x) => x.mejorOpcion).slice(0, 3);
+  const [verOtros, setVerOtros] = useState(false);
+  const [verMapa, setVerMapa] = useState(false);
+
+  // Una sola lista: lo que el agente marcó va arriba; lo demás queda plegado.
+  const opciones: Opcion[] = p
+    ? [
+        ...p.registrados.map((x): Opcion => ({ clase: 'aswo', x })),
+        ...p.nuevos.map((x): Opcion => ({ clase: 'cercana', x })),
+      ]
+    : [];
+  const bloqueada = (o: Opcion) => o.clase === 'cercana' && Boolean(p?.soloPractica);
+  const recomendados = opciones
+    .filter((o) => o.x.elegido && !bloqueada(o))
+    .sort((a, b) => Number(Boolean(b.x.mejorOpcion)) - Number(Boolean(a.x.mejorOpcion)));
+  const otros = opciones.filter((o) => !recomendados.includes(o));
+  const otrosAswo = otros.filter((o) => o.clase === 'aswo');
+  const otrosCercanos = otros.filter((o) => o.clase === 'cercana');
+
+  const fila = (o: Opcion) => {
+    const { x } = o;
+    const fija = bloqueada(o);
+    const activo = !fija && marcado(x);
+    const precio = o.clase === 'aswo' ? o.x.precioLista : null;
+    // El precio va en su propia línea: no se repite en el motivo.
+    const motivo =
+      o.clase === 'aswo'
+        ? o.x.motivo
+            .split(' · ')
+            .filter((t) => !t.startsWith('Precio de lista'))
+            .join(' · ')
+        : null;
+    const sinCorreo = o.clase === 'cercana' && !o.x.correo;
+    return (
+      <div
+        key={x.id}
+        className={`rounded-xl border px-3 py-2.5 text-sm transition-colors ${
+          activo ? 'border-marca/50 bg-suave/40' : 'border-borde bg-white'
+        } ${fija ? 'opacity-70' : ''}`}
+      >
+        <label className="flex items-start gap-3">
+          {casilla(x, fija)}
+          <span className="min-w-0 flex-1 break-words">
+            <span className="flex flex-wrap items-center gap-1.5">
+              <span className="font-semibold text-marca">{x.nombre}</span>
+              {x.mejorOpcion && !fija ? <Etiqueta tono="acento">Mejor opción</Etiqueta> : null}
+              {o.clase === 'aswo' ? <Confianza origen={o.x.origen} /> : <Etiqueta tono="gris">Directorio</Etiqueta>}
+              {x.practica ? <Practica /> : null}
+            </span>
+            <span className="mt-0.5 block text-xs text-tenue">
+              {[x.km != null ? `A ${textoKm(x.km)}` : null, x.tiempoEstimado, x.comuna].filter(Boolean).join(' · ')}
+            </span>
+            {precio ? (
+              <span className="mt-0.5 block text-xs font-semibold text-emerald-700">
+                Precio de lista ${numero(precio.total)} · {precio.cubiertos} de {precio.pedidos} materiales
+              </span>
+            ) : null}
+            {motivo ? <span className="mt-0.5 block text-xs text-tenue">{motivo}</span> : null}
+            {sinCorreo && !fija ? <span className="mt-0.5 block text-xs text-tenue">Sin correo publicado</span> : null}
+          </span>
+        </label>
+        {sinCorreo && activo ? (
+          <input
+            type="email"
+            required
+            maxLength={200}
+            aria-label={`Correo de ${x.nombre}`}
+            placeholder="Correo para cotizar"
+            value={correos[x.id] ?? ''}
+            onChange={(e) => setCorreos({ ...correos, [x.id]: e.target.value })}
+            className={`${CAJA} mt-2 h-10`}
+          />
+        ) : null}
+      </div>
+    );
+  };
 
   const [problema, setProblema] = useState<string | null>(null);
   const enviar = useMutation({
@@ -581,12 +668,12 @@ function Formulario({ obra, vista, enviada }: { obra: VistaObra; vista: VistaCot
           <div>
             <h3 className="flex items-center gap-2 font-bold">
               <Sparkles size={18} className="text-acento-texto" aria-hidden />
-              Ferreterías y distancias
+              Proveedores
             </h3>
             <p className="text-sm text-tenue">
               {!comuna
                 ? 'Elige tu comuna o usa tu ubicación GPS para ver las ferreterías cercanas y sus distancias.'
-                : 'Calculamos la distancia y priorizamos las mejores opciones para tu modalidad. Nada sale sin tu aprobación.'}
+                : 'El agente elige por distancia, cobertura y condiciones. Nada sale sin tu aprobación.'}
             </p>
           </div>
           {!comuna ? (
@@ -601,206 +688,109 @@ function Formulario({ obra, vista, enviada }: { obra: VistaObra; vista: VistaCot
 
         {p && listo ? (
           <>
-            {/* Mapa / Radar interactivo animado */}
-            {puntosMapa.length ? (
-              <MapaFerreterias
-                origen={p.origen}
-                puntos={puntosMapa}
-                cargando={isFetching}
-                buscandoGps={buscandoGps}
-                usarGps={usarGps}
-                alternar={(pt) => alternarProveedor(pt.id, pt.elegido)}
-              />
-            ) : null}
-
-            {/* Mejores opciones destacadas (como en el PWA principal) */}
-            {mejoresOpciones.length ? (
-              <div className="space-y-2.5">
-                <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-acento-texto">
-                  <Sparkles size={13} aria-hidden />
-                  Mejores opciones para {TIPOS_PEDIDO[tipo].toLowerCase()}
-                </p>
-                <div className="grid gap-2.5 @lg:grid-cols-2">
-                  {mejoresOpciones.map((m, idx) => (
-                    <div
-                      key={m.id}
-                      style={{ animationDelay: `${idx * 60}ms` }}
-                      className={`anim-entrar flex flex-col justify-between gap-2.5 rounded-xl border p-3.5 text-sm transition-all ${
-                        m.elegido
-                          ? 'border-marca bg-marca/[0.025] ring-1 ring-marca/15'
-                          : 'border-acento/60 bg-acento-fondo/30'
-                      }`}
-                    >
-                      <div className="space-y-1.5">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-bold text-marca">{m.nombre}</span>
-                          <InsigniaModalidad modalidad={m.modalidad} />
-                          {m.practica ? <Practica /> : null}
-                        </div>
-                        <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-tenue">
-                          <span className="inline-flex items-center gap-1 font-bold text-marca">
-                            <MapPin size={12} aria-hidden /> A {textoKm(m.km)}
-                          </span>
-                          {m.tiempoEstimado ? (
-                            <span className="inline-flex items-center gap-1">
-                              <Clock size={12} aria-hidden /> {m.tiempoEstimado}
-                            </span>
-                          ) : null}
-                          {m.comuna ? <span>{m.comuna}</span> : null}
-                        </p>
-                        {m.direccion ? <p className="text-xs text-tenue">{m.direccion}</p> : null}
-                      </div>
-                      <div className="flex items-center justify-between gap-2 pt-1">
-                        <a
-                          href={`https://www.google.com/maps/search/?api=1&query=${m.lat},${m.lon}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 text-xs font-semibold text-tenue hover:text-marca hover:underline"
-                        >
-                          <ExternalLink size={12} aria-hidden /> Ver mapa
-                        </a>
-                        {m.seleccionable ? (
-                          <button
-                            type="button"
-                            onClick={() => alternarProveedor(m.id, m.elegido)}
-                            className={`inline-flex min-h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-semibold transition-all active:scale-[0.98] ${
-                              m.elegido
-                                ? 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200'
-                                : 'bg-marca text-white hover:bg-marca-claro'
-                            }`}
-                          >
-                            {m.elegido ? (
-                              <>
-                                <Check size={13} aria-hidden /> Seleccionada
-                              </>
-                            ) : (
-                              'Elegir'
-                            )}
-                          </button>
-                        ) : (
-                          <span className="text-[11px] text-tenue">Demo cobertura</span>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-
-            <p className="rounded-xl bg-suave/60 px-3 py-2 text-sm text-texto">
-              <span className="font-semibold text-marca">Agente: </span>
-              {p.resumen}
+            {/* 1. Lo que propone el agente, en una frase. */}
+            <p className="flex gap-2 rounded-xl bg-suave/70 px-3.5 py-3 text-sm text-texto">
+              <Sparkles size={16} className="mt-0.5 shrink-0 text-acento-texto" aria-hidden />
+              <span>{p.resumen}</span>
             </p>
 
-            <fieldset>
-              <legend className="mb-2 text-sm font-semibold">
-                Registrados en ASWO ({p.registrados.length})
+            {/* 2. La selección del agente: pocas filas, lo justo para decidir. */}
+            <fieldset className="space-y-2">
+              <legend className="mb-2 flex w-full items-center justify-between gap-2 text-sm font-semibold">
+                <span>Recomendados por el agente ({recomendados.length})</span>
+                <span className="text-xs font-normal text-tenue">
+                  {total} de {MAX_PROVEEDORES_ENVIO} seleccionados
+                </span>
               </legend>
-              {p.registrados.length ? null : (
-                <p className="text-sm text-tenue">No hay proveedores disponibles en ASWO.</p>
+              {recomendados.length ? (
+                recomendados.map((x) => fila(x))
+              ) : (
+                <p className="text-sm text-tenue">El agente no encontró proveedores que cumplan todo. Elige abajo.</p>
               )}
-              <div className="grid gap-2.5 @lg:grid-cols-2">
-                {p.registrados.map((r) => (
-                  <label
-                    key={r.id}
-                    className={`flex items-start gap-3 rounded-xl border p-3 text-sm transition-all hover:border-marca/40 ${
-                      marcado(r) ? 'border-marca/60 bg-suave/50' : 'border-borde bg-white'
-                    }`}
-                  >
-                    {casilla(r)}
-                    <span className="min-w-0 flex-1 space-y-1 break-words">
-                      <span className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-semibold text-marca">{r.nombre}</span>
-                        {r.modalidad ? <InsigniaModalidad modalidad={r.modalidad} /> : null}
-                        {r.practica ? <Practica /> : null}
-                        <Confianza origen={r.origen} />
-                      </span>
-                      {r.precioLista ? (
-                        <span className="block text-xs font-semibold text-emerald-700">
-                          Precio de lista ${numero(r.precioLista.total)} · {r.precioLista.cubiertos} de{' '}
-                          {r.precioLista.pedidos} materiales
-                          <span className="font-normal text-tenue"> · referencia, se confirma al cotizar</span>
-                        </span>
-                      ) : null}
-                      {r.km != null ? (
-                        <span className="flex flex-wrap items-center gap-x-2.5 text-xs text-tenue">
-                          <span className="font-semibold text-marca">A {textoKm(r.km)}</span>
-                          {r.tiempoEstimado ? <span>{r.tiempoEstimado}</span> : null}
-                          {r.comuna ? <span>{r.comuna}</span> : null}
-                        </span>
-                      ) : null}
-                      {r.direccion ? <span className="block text-xs text-tenue">{r.direccion}</span> : null}
-                      <span className="block text-xs text-tenue">{[r.motivo, ...r.rubros].join(' · ')}</span>
-                    </span>
-                  </label>
-                ))}
-              </div>
+              {p.registrados.some((r) => r.precioLista) ? (
+                <p className="text-[11px] text-tenue">El precio de lista es referencia: el definitivo llega en la cotización.</p>
+              ) : null}
             </fieldset>
 
-            <fieldset>
-              <legend className="mb-2 text-sm font-semibold">
-                Ferreterías cercanas a {p.origen.comuna} ({p.nuevos.length})
-              </legend>
-              {p.soloPractica && p.nuevos.length ? (
-                <p className="mb-2 rounded-xl bg-acento-fondo p-3 text-xs text-acento-texto">
-                  Con la clave de prueba de ASWO las solicitudes reales se envían solo a los proveedores registrados arriba; estas ferreterías muestran cobertura y distancias en tu zona.
-                </p>
-              ) : null}
-              {p.nuevos.length ? null : (
-                <p className="text-sm text-tenue">No encontramos ferreterías nuevas a menos de 50 km.</p>
-              )}
-              <div className="grid gap-2.5 @lg:grid-cols-2">
-                {p.nuevos.map((n) => (
-                  <div
-                    key={n.id}
-                    className={`space-y-2 rounded-xl border p-3 text-sm transition-all ${
-                      !p.soloPractica && marcado(n) ? 'border-marca/60 bg-suave/50' : 'border-borde bg-white'
-                    }`}
-                  >
-                    <label className="flex items-start gap-3">
-                      {casilla(n, p.soloPractica)}
-                      <span className="min-w-0 flex-1 space-y-1 break-words">
-                        <span className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-semibold text-marca">{n.nombre}</span>
-                          {n.modalidad ? <InsigniaModalidad modalidad={n.modalidad} /> : null}
-                          {n.practica ? <Practica /> : null}
-                        </span>
-                        <span className="flex flex-wrap items-center gap-x-2.5 text-xs text-tenue">
-                          <span className="font-semibold text-marca">A {textoKm(n.km)}</span>
-                          {n.tiempoEstimado ? <span>{n.tiempoEstimado}</span> : null}
-                          {n.comuna ? <span>{n.comuna}</span> : null}
-                        </span>
-                        {n.direccion ? <span className="block text-xs text-tenue">{n.direccion}</span> : null}
-                        <span className="block text-xs text-tenue">
-                          {[n.correo ?? 'Sin correo publicado', n.telefono].filter(Boolean).join(' · ')}
-                        </span>
-                      </span>
-                    </label>
-                    {!n.correo && !p.soloPractica && marcado(n) ? (
-                      <input
-                        type="email"
-                        required
-                        maxLength={200}
-                        aria-label={`Correo de ${n.nombre}`}
-                        placeholder="Correo para cotizar"
-                        value={correos[n.id] ?? ''}
-                        onChange={(e) => setCorreos({ ...correos, [n.id]: e.target.value })}
-                        className={`${CAJA} h-11`}
-                      />
+            {/* 3. Todo lo demás, plegado: quien quiera explorar lo abre. */}
+            {otros.length ? (
+              <div className="rounded-xl border border-borde">
+                <button
+                  type="button"
+                  aria-expanded={verOtros}
+                  onClick={() => setVerOtros(!verOtros)}
+                  className="flex w-full items-center justify-between gap-2 px-3.5 py-3 text-left text-sm font-semibold text-marca"
+                >
+                  <span>Agregar otros proveedores ({otros.length})</span>
+                  <ChevronDown size={16} className={`transition-transform ${verOtros ? 'rotate-180' : ''}`} aria-hidden />
+                </button>
+                {verOtros ? (
+                  <div className="space-y-4 border-t border-borde p-3.5">
+                    {otrosAswo.length ? (
+                      <div className="space-y-2">
+                        <p className="text-xs font-bold uppercase tracking-wide text-tenue">En ASWO</p>
+                        {otrosAswo.map((x) => fila(x))}
+                      </div>
+                    ) : null}
+                    {otrosCercanos.length ? (
+                      <div className="space-y-2">
+                        <p className="text-xs font-bold uppercase tracking-wide text-tenue">
+                          Cercanas a {p.origen.comuna} · directorio público
+                        </p>
+                        {p.soloPractica ? (
+                          <p className="rounded-lg bg-acento-fondo px-3 py-2 text-xs text-acento-texto">
+                            Con la clave de prueba de ASWO solo se envía a proveedores registrados. Estas se muestran para
+                            ver la cobertura de tu zona.
+                          </p>
+                        ) : null}
+                        {otrosCercanos.map((x) => fila(x))}
+                        <p className="text-[11px] text-tenue">
+                          Distancias en línea recta. Datos de{' '}
+                          <a
+                            href="https://www.openstreetmap.org/copyright"
+                            target="_blank"
+                            rel="noreferrer"
+                            className="underline"
+                          >
+                            OpenStreetMap
+                          </a>
+                          .
+                        </p>
+                      </div>
                     ) : null}
                   </div>
-                ))}
+                ) : null}
               </div>
-              {p.nuevos.length ? (
-                <p className="mt-2 text-xs text-tenue">
-                  Distancias en línea recta. Datos públicos de{' '}
-                  <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="underline">
-                    OpenStreetMap
-                  </a>{' '}
-                  y sedes de práctica en Santiago.
-                </p>
-              ) : null}
-            </fieldset>
+            ) : null}
+
+            {/* 4. El mapa, a pedido. */}
+            {puntosMapa.length ? (
+              <div className="rounded-xl border border-borde">
+                <button
+                  type="button"
+                  aria-expanded={verMapa}
+                  onClick={() => setVerMapa(!verMapa)}
+                  className="flex w-full items-center justify-between gap-2 px-3.5 py-3 text-left text-sm font-semibold text-marca"
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <MapPin size={15} aria-hidden /> Ver en el mapa
+                  </span>
+                  <ChevronDown size={16} className={`transition-transform ${verMapa ? 'rotate-180' : ''}`} aria-hidden />
+                </button>
+                {verMapa ? (
+                  <div className="border-t border-borde p-2">
+                    <MapaFerreterias
+                      origen={p.origen}
+                      puntos={puntosMapa}
+                      cargando={isFetching}
+                      buscandoGps={buscandoGps}
+                      usarGps={usarGps}
+                      alternar={(pt) => alternarProveedor(pt.id, pt.elegido)}
+                    />
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
           </>
         ) : null}
 
