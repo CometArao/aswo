@@ -39,6 +39,7 @@ Monolito modular con arquitectura hexagonal. Cada módulo de la API separa `doma
 | `apps/api/src/modules/cuentas` | Empresas, usuarios, sesiones e invitaciones |
 | `apps/api/src/modules/especificacion` | Obras, ficha técnica, niveles de avance y decisiones |
 | `apps/api/src/modules/catalogo` | Precios públicos de referencia y buscador |
+| `apps/api/src/modules/cotizacion` | Solicitudes a proveedores por ASWO y comparación de ofertas |
 | `apps/api/src/modules/cubicacion` | Materiales por partida, cálculo y aprobación |
 | `apps/api/src/modules/agente` | Reglas de la IA, revisión de sus respuestas y conexión con OpenCode |
 | `apps/api/src/modules/documentos` | Lectura del PDF por página |
@@ -53,6 +54,12 @@ Monolito modular con arquitectura hexagonal. Cada módulo de la API separa `doma
 3. `pnpm --filter @aswo/api catalogo:cargar datos-locales/catalogo.json`
 
 Al conectarse se crean las tablas. La clave pública de Supabase no tiene acceso a ellas: todo pasa por la API. El archivo del catálogo no está en el repositorio. Sus precios son referencias con fecha, no cotizaciones.
+
+## Cotizar por ASWO
+
+Pon la clave de la API de integraciones en `apps/api/.env` como `ASWO_API_KEY`. La usa solo el servidor. Con una clave de prueba, las solicitudes llegan únicamente a ferreterías de práctica.
+
+Solo se envían cantidades aprobadas, cuando una persona lo pide, y un reintento no manda la solicitud dos veces. Todas las empresas registradas aquí cotizan con la misma cuenta de ASWO.
 
 ## Cuentas
 
@@ -70,7 +77,7 @@ Las reglas están escritas en `agente/domain/reglas.ts`, y además el código re
 
 ## Estado
 
-Funciona desde la cuenta hasta la cubicación aprobada de cada partida. Faltan la cotización con proveedores, la compra, recuperar la contraseña y la lectura de imágenes dentro del PDF.
+Funciona desde la cuenta hasta comparar las ofertas de los proveedores. La cotización se probó contra un ASWO simulado; falta probarla con la API real. Faltan la compra, recuperar la contraseña y la lectura de imágenes dentro del PDF.
 
 ## Servicios y librerías externas
 
