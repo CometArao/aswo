@@ -51,6 +51,12 @@ test('reparte entre pedido rápido y compra calzada sin escribirle dos veces a n
   ]);
   assert.deepEqual(planes(propuesta({ id: 'a', modalidad: 'a_pedido' })), [['calzada', 24, ['a']]]);
   assert.deepEqual(planes(propuesta()), []);
+  // ASWO no acepta pedirle crédito a un solo proveedor que no lo da.
+  const credito = (p: PropuestaEnvio) => repartirEnvio(p, p, 'credito').map((x) => [x.tipo, x.proveedores.length]);
+  const [a, b] = [{ id: 'a', modalidad: 'inmediata' as const }, { id: 'b', modalidad: 'a_pedido' as const }];
+  assert.deepEqual(credito(propuesta(a, b)), [['rapido', 2]]);
+  assert.deepEqual(credito(propuesta({ ...a, credito: true }, { ...b, credito: true })), [['rapido', 1], ['calzada', 1]]);
+  assert.deepEqual(credito(propuesta(a)), []);
 });
 
 test('crédito y pedido mínimo solo pesan si se sabe que no se cumplen', () => {

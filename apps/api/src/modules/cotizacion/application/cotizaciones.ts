@@ -207,7 +207,7 @@ export class Cotizaciones {
       this.armar({ ...d, tipo: 'rapido' }, quien),
       this.armar({ ...d, tipo: 'calzada' }, quien),
     ]);
-    return { comuna: d.comuna, planes: repartirEnvio(rapido, calzada) };
+    return { comuna: d.comuna, planes: repartirEnvio(rapido, calzada, d.pago) };
   }
 
   /** Si este ASWO todavía no las expone, se sigue sin ellas. */

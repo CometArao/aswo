@@ -251,8 +251,14 @@ export class AswoPartner implements Aswo {
 
   async pedir(s: Solicitud): Promise<Enviada> {
     const r = await this.#pedir('POST', '/requests', Creada, {
-      projectName: s.obra,
-      items: s.items.map((i) => ({ name: i.nombre, unit: i.unidad, quantity: i.cantidad, specNote: i.nota })),
+      projectName: s.obra.slice(0, 160),
+      items: s.items.map((i) => ({
+        name: i.nombre.slice(0, 200),
+        unit: i.unidad.slice(0, 20),
+        // ASWO acepta hasta tres decimales.
+        quantity: Math.max(0.001, Math.round(i.cantidad * 1000) / 1000),
+        specNote: i.nota.slice(0, 1000),
+      })),
       recipients: s.proveedores.map((storeId) => ({ storeId })),
       needsDelivery: s.direccion !== null,
       ...(s.direccion ? { deliveryAddress: s.direccion } : {}),

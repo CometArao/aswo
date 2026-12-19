@@ -153,7 +153,11 @@ export function resumirEnvio(
   return `Encontré ${new Intl.ListFormat('es').format(partes)}. Revisa la selección y envía cuando estés de acuerdo.`;
 }
 
-type Candidato = PlanEnvio['proveedores'][number] & { modalidad: ModalidadFerreteria; automatica: boolean };
+type Candidato = PlanEnvio['proveedores'][number] & {
+  modalidad: ModalidadFerreteria;
+  automatica: boolean;
+  credito: boolean;
+};
 
 const candidatos = (p: PropuestaEnvio): Candidato[] => [
   ...p.registrados
@@ -168,6 +172,7 @@ const candidatos = (p: PropuestaEnvio): Candidato[] => [
       precioLista: r.precioLista ?? null,
       modalidad: r.modalidad ?? ('ambas' as const),
       automatica: r.origen === 'automatica',
+      credito: r.credito === true,
     })),
   ...p.nuevos
     .filter((n) => n.elegido)
@@ -181,6 +186,8 @@ const candidatos = (p: PropuestaEnvio): Candidato[] => [
       precioLista: null,
       modalidad: n.modalidad ?? ('inmediata' as const),
       automatica: false,
+      // Las nuevas quedan como proveedor propio: ASWO no les exige ofrecer crédito.
+      credito: true,
     })),
 ];
 
@@ -189,7 +196,11 @@ const candidatos = (p: PropuestaEnvio): Candidato[] => [
  * lo mismo. Quien tiene stock o precio al instante va al rápido, quien trabaja a pedido va a la
  * calzada y quien hace las dos cosas empareja los grupos.
  */
-export function repartirEnvio(rapido: PropuestaEnvio, calzada: PropuestaEnvio): PlanEnvio[] {
+export function repartirEnvio(
+  rapido: PropuestaEnvio,
+  calzada: PropuestaEnvio,
+  pago?: 'contado' | 'credito',
+): PlanEnvio[] {
   const todos = [...new Map([...candidatos(rapido), ...candidatos(calzada)].map((x) => [x.id, x])).values()];
   const grupos: Record<TipoPedido, Candidato[]> = { rapido: [], calzada: [] };
   const flexibles: Candidato[] = [];
@@ -206,12 +217,20 @@ export function repartirEnvio(rapido: PropuestaEnvio, calzada: PropuestaEnvio): 
   } else if (!grupos.rapido.length && grupos.calzada.length > 1) {
     grupos.rapido.push(...grupos.calzada.splice(0, 1));
   }
+  // ASWO rechaza pedirle crédito a un único proveedor que no lo ofrece: se suma al otro pedido.
+  if (pago === 'credito') {
+    for (const [tipo, otro] of [['calzada', 'rapido'], ['rapido', 'calzada']] as const) {
+      if (grupos[tipo].length !== 1 || grupos[tipo][0]!.credito) continue;
+      const [solo] = grupos[tipo].splice(0);
+      if (grupos[otro].length) grupos[otro].push(solo!);
+    }
+  }
   const plan = (tipo: TipoPedido, horas: PlanEnvio['horas']): PlanEnvio => ({
     tipo,
     horas,
     proveedores: grupos[tipo]
       .slice(0, MAX_PROVEEDORES_ENVIO)
-      .map(({ modalidad: _m, automatica: _a, ...x }) => x),
+      .map(({ modalidad: _m, automatica: _a, credito: _c, ...x }) => x),
   });
   return [plan('rapido', 4), plan('calzada', 24)].filter((p) => p.proveedores.length);
 }
