@@ -38,6 +38,7 @@ Monolito modular con arquitectura hexagonal. Cada módulo de la API separa `doma
 | `apps/web` | PWA: ingreso, equipo, obras, ficha y conversación |
 | `apps/api/src/modules/cuentas` | Empresas, usuarios, sesiones e invitaciones |
 | `apps/api/src/modules/especificacion` | Obras, ficha técnica, niveles de avance y decisiones |
+| `apps/api/src/modules/cubicacion` | Materiales por partida, cálculo y aprobación |
 | `apps/api/src/modules/agente` | Reglas de la IA, revisión de sus respuestas y conexión con OpenCode |
 | `apps/api/src/modules/documentos` | Lectura del PDF por página |
 | `apps/api/migraciones` | Tablas de la base de datos |
@@ -60,7 +61,7 @@ Las reglas están escritas en `agente/domain/reglas.ts`, y además el código re
 
 ## Estado
 
-Funciona desde la cuenta hasta la ficha completa. Faltan la cubicación por partida, la cotización con proveedores, la compra, recuperar la contraseña y la lectura de imágenes dentro del PDF.
+Funciona desde la cuenta hasta la cubicación aprobada de cada partida. Faltan la cotización con proveedores, la compra, recuperar la contraseña y la lectura de imágenes dentro del PDF.
 
 ## Servicios y librerías externas
 
