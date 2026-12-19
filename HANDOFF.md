@@ -25,11 +25,22 @@ Estado al 19 de diciembre de 2026. Rama de trabajo `feat/agente-abastecimiento`;
 
 **Migración `009_flujo.sql`** (se aplica sola al partir, solo agrega columnas): datos de la empresa, `obras.pedido`, `cotizaciones.pago/tipo`, `compras.pagos/recibida`.
 
-**Pruebas:** core 12 y API 61, todas en verde.
+**Después de esa base:**
+
+- Diseño adaptable para celular, tablet y PC, e instalación como app (`apps/web/src/lib/pwa.tsx`).
+- Catálogo con imágenes y detalle de cada producto; recomendaciones compactas en el chat.
+- Línea de pensamiento del agente, detallada o compacta (`modules/obras/pensamiento.ts`).
+- Mapa de ferreterías con distancias y mejores opciones (`modules/obras/mapa-ferreterias.tsx`, `cotizacion/domain/ubicaciones-santiago.ts`).
+- Guardia de permisos del agente: lista cerrada de acciones, los pedidos peligrosos se rechazan sin llamar a la IA (`agente/domain/guardia.ts`).
+- Si la persona pide agregar materiales, quedan en su lista sin elegirlos uno por uno.
+- Backend de ASWO: avance de la entrega, aviso de pago y recepción en `partner/v1`, ya en `develop` (`c697f71`).
+
+**Pruebas:** al cerrar el flujo completo (`4bd7343`), core 12 y API 61 en verde. Correr `pnpm test` de nuevo sobre el último commit antes de seguir.
 
 ## Lo pendiente
 
-- **Backend de ASWO:** en `ASWO-BACKEND` (develop) hay un commit local sin subir, `c697f71`, que agrega `fulfillment`, `payment` y `receipt` a `partner/v1`. Subirlo despliega api.aswo.cl a producción, así que espera el OK de Comet. Mientras no esté, el pago y la recepción se guardan aquí y la pantalla pide mandarle el comprobante al proveedor.
+- **Análisis largo de especificaciones (en curso):** lectura por bloques, OCR, auditoría y caché por documento. Está a medias y sin commit en el computador de Comet: `010_analisis_eett.sql`, `packages/contracts/src/analisis-eett.ts` y `apps/api/src/modules/documentos`. No empezarlo de cero en otro computador sin coordinarlo.
+- **Pago y entrega con ASWO real:** solo se probaron contra un ASWO simulado.
 - **IA real:** las respuestas nuevas del agente (`panel`, `pedido`, `nombre`) no se probaron con OpenCode, porque el `.env` local no tiene clave. Probarlo en obras.aswo.cl.
 - **Revisión visual:** la interfaz nueva no se revisó en un navegador. Hacer un recorrido en obras.aswo.cl después del despliegue.
 - **Confirmar con el equipo la regla rápido/calzada:** rápido = todo identificado exacto (del catálogo o con detalle) y con comuna, dirección y pago; calzada = el resto (a pedido).
