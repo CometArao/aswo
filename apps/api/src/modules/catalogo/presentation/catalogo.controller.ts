@@ -1,5 +1,5 @@
-import { Controller, Get, Inject, Query } from '@nestjs/common';
-import { BuscarProductos } from '@aswo/contracts';
+import { Body, Controller, Get, HttpCode, Inject, Post, Query } from '@nestjs/common';
+import { BuscarProductos, CruzarNombres } from '@aswo/contracts';
 import { validar } from '../../../shared/validar.ts';
 import { Catalogo } from '../application/catalogo.ts';
 
@@ -14,6 +14,12 @@ export class CatalogoController {
   @Get()
   buscar(@Query() consulta: unknown) {
     return this.catalogo.buscar(validar(BuscarProductos, consulta));
+  }
+
+  @Post('cruce')
+  @HttpCode(200)
+  cruzar(@Body() cuerpo: unknown) {
+    return this.catalogo.cruzar(validar(CruzarNombres, cuerpo).nombres);
   }
 
   @Get('portada')

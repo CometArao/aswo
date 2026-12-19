@@ -26,6 +26,19 @@ export const LineaLista = MaterialElegido.extend({
 });
 export type LineaLista = z.infer<typeof LineaLista>;
 
+/** Nombres de una lista cargada, para buscarlos todos juntos en el catálogo. */
+export const CruzarNombres = z.object({ nombres: z.array(z.string().trim().min(2).max(200)).min(1).max(MAX_MATERIALES) });
+
+/** Suma líneas a una lista: si el producto ya está, se suman las cantidades. */
+export function sumarLineas(lista: LineaLista[], nuevas: LineaLista[]): LineaLista[] {
+  const porClave = new Map(lista.map((l) => [l.clave, l]));
+  for (const l of nuevas) {
+    const ya = porClave.get(l.clave);
+    porClave.set(l.clave, ya ? { ...ya, cantidad: ya.cantidad + l.cantidad } : l);
+  }
+  return [...porClave.values()];
+}
+
 export const LineasLista = z.object({
   lineas: z.array(LineaLista).min(1, 'No hay materiales que agregar.').max(MAX_MATERIALES, `Máximo ${MAX_MATERIALES} materiales.`),
 });

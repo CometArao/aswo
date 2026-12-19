@@ -73,7 +73,7 @@ function Preparando() {
 
 function Mesa({ obra }: { obra: VistaObra }) {
   const { paso, hechas } = useFlujo(obra);
-  const { agregar, guardar } = useLista(obra.id);
+  const { agregar } = useLista(obra.id);
   const [consulta, setConsulta] = useSearchParams();
   // En celular se ve una a la vez; en pantalla grande, las dos.
   const [vista, setVista] = useState<'chat' | 'resultados'>('chat');
@@ -236,8 +236,7 @@ function Mesa({ obra }: { obra: VistaObra }) {
         <VentanaCarga
           inicial={carga}
           agregar={(lineas) => {
-            if (lineas.length === 1) agregar(lineas[0]!);
-            else guardar(...lineas);
+            agregar(...lineas);
             ver('materiales');
           }}
           cerrar={() => {

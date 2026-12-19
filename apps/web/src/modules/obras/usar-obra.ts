@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
-import { PEDIDO_VACIO, type CambioPedido, type LineaLista, type VistaObra } from '@aswo/contracts';
+import { PEDIDO_VACIO, sumarLineas, type CambioPedido, type LineaLista, type VistaObra } from '@aswo/contracts';
 import { api } from '../../lib/api';
 
 /**
@@ -77,9 +77,9 @@ export function useLista(id: string) {
     error,
     guardar,
     /** Elegir dos veces el mismo producto suma cantidad. */
-    agregar(l: LineaLista) {
-      const ya = lista().find((x) => x.clave === l.clave);
-      guardar(ya ? { ...ya, cantidad: ya.cantidad + l.cantidad } : l);
+    agregar(...nuevas: LineaLista[]) {
+      const claves = new Set(nuevas.map((l) => l.clave));
+      guardar(...sumarLineas(lista(), nuevas).filter((l) => claves.has(l.clave)));
     },
     quitar: (clave: string) =>
       editar({ lista: lista().filter((x) => x.clave !== clave) }, () => api.quitarDeLista(id, clave)),

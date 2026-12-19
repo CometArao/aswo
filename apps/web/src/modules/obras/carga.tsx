@@ -1,9 +1,20 @@
-import { FileSpreadsheet } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { FileSpreadsheet, LoaderCircle } from 'lucide-react';
 import { useState } from 'react';
-import { leerCarga, separarFilas, type Carga, type LineaLista } from '@aswo/contracts';
+import {
+  leerCarga,
+  lineaDeProducto,
+  separarFilas,
+  type Carga,
+  type CruceCatalogo,
+  type LineaLista,
+  type MaterialElegido,
+} from '@aswo/contracts';
+import { api } from '../../lib/api';
 import { leerPlanilla, TIPOS_PLANILLA } from '../../lib/planilla';
-import { numero } from '../../ui/formato';
+import { numero, pesos } from '../../ui/formato';
 import { Aviso, Boton, CAJA, Ventana } from '../../ui/piezas';
+import { FotoProducto } from '../catalogo/buscador';
 
 /** Con esto basta para tratar un mensaje como una lista y no como una pregunta. */
 const MINIMO = 3;
@@ -14,6 +25,143 @@ export function listaPegada(texto: string): Carga | null {
   if (filas.length < MINIMO) return null;
   const carga = leerCarga(filas);
   return carga.materiales.length >= MINIMO && carga.materiales.length > carga.omitidas.length ? carga : null;
+}
+
+/** La cantidad y la unidad son las que pidió la persona; el resto viene del catálogo. */
+function lineaCargada(m: MaterialElegido, cruce: CruceCatalogo): LineaLista {
+  if (!cruce) return { ...m, clave: crypto.randomUUID(), referencia: null };
+  const linea = lineaDeProducto(cruce.producto, m.cantidad);
+  return { ...linea, unidad: m.unidad, nota: [m.nota, linea.nota].filter(Boolean).join('. ').slice(0, 1000) };
+}
+
+const contar = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`;
+
+/** Cada fila con su producto del catálogo. Los que solo se parecen los confirma la persona. */
+function Revision({
+  carga,
+  agregar,
+  cambiar,
+}: {
+  carga: Carga;
+  agregar: (lineas: LineaLista[]) => void;
+  cambiar: () => void;
+}) {
+  const { materiales, omitidas } = carga;
+  const nombres = materiales.map((m) => m.nombre);
+  const { data: cruces, isPending, error, refetch } = useQuery({
+    queryKey: ['cruce-catalogo', nombres],
+    queryFn: () => api.cruzarCatalogo(nombres),
+    staleTime: 10 * 60_000,
+  });
+  const [aceptados, setAceptados] = useState<ReadonlySet<number>>(new Set());
+  const marcar = (filas: number[], usar: boolean) =>
+    setAceptados((antes) => {
+      const nuevos = new Set(antes);
+      for (const i of filas) usar ? nuevos.add(i) : nuevos.delete(i);
+      return nuevos;
+    });
+  const filas = materiales.map((m, i) => ({ m, i, cruce: cruces?.[i] ?? null }));
+  const exactos = filas.filter((f) => f.cruce?.exacto).length;
+  const parecidos = filas.filter((f) => f.cruce && !f.cruce.exacto);
+  const fuera = filas.length - exactos - parecidos.length;
+  const sinConfirmar = parecidos.filter((f) => !aceptados.has(f.i));
+
+  return (
+    <div className="space-y-4 text-sm">
+      {isPending ? (
+        <p role="status" className="flex items-center gap-2 text-tenue">
+          <LoaderCircle size={16} className="animate-spin" aria-hidden />
+          Buscando {contar(filas.length, 'material', 'materiales')} en el catálogo…
+        </p>
+      ) : error ? (
+        <div className="space-y-2">
+          <Aviso error={error} />
+          <Boton estilo="borde" onClick={() => void refetch()}>
+            Buscar de nuevo en el catálogo
+          </Boton>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p>
+            <strong>{exactos} en el catálogo</strong>
+            {parecidos.length ? `, ${contar(parecidos.length, 'parecido', 'parecidos')}` : ''}
+            {fuera ? `, ${fuera} fuera del catálogo` : ''}
+          </p>
+          {sinConfirmar.length > 1 ? (
+            <Boton estilo="borde" onClick={() => marcar(sinConfirmar.map((f) => f.i), true)}>
+              Usar los {sinConfirmar.length} parecidos
+            </Boton>
+          ) : null}
+        </div>
+      )}
+      <ul className="max-h-96 divide-y divide-borde overflow-y-auto rounded-lg border border-borde">
+        {filas.map(({ m, i, cruce }) => {
+          const usado = cruce && (cruce.exacto || aceptados.has(i)) ? cruce.producto : null;
+          return (
+            <li key={i} className="flex items-start gap-3 px-3 py-2.5">
+              <FotoProducto url={usado?.imagen} />
+              <div className="min-w-0 flex-1 space-y-1">
+                <p className="font-semibold break-words">{m.nombre}</p>
+                {m.nota ? <p className="text-xs break-words text-tenue">{m.nota}</p> : null}
+                {cruce?.exacto ? (
+                  <p className="text-xs text-emerald-700">
+                    En el catálogo
+                    {cruce.producto.precio ? `, ${pesos(cruce.producto.precio)} de referencia` : ', sin precio de referencia'}
+                    {cruce.producto.imagen ? '' : ', sin foto'}
+                  </p>
+                ) : cruce ? (
+                  <label className="flex cursor-pointer items-start gap-2 text-xs">
+                    <input
+                      type="checkbox"
+                      checked={aceptados.has(i)}
+                      onChange={(e) => marcar([i], e.target.checked)}
+                      className="mt-0.5 h-4 w-4 shrink-0 accent-marca"
+                    />
+                    <span className="min-w-0 break-words text-amber-800">
+                      Usar el parecido: {cruce.producto.nombre}
+                      {cruce.producto.precio ? `, ${pesos(cruce.producto.precio)}` : ''}
+                    </span>
+                  </label>
+                ) : cruces ? (
+                  <p className="text-xs text-tenue">Fuera del catálogo. Igual se cotiza con los proveedores.</p>
+                ) : null}
+              </div>
+              <span className="shrink-0 text-tenue">
+                {numero(m.cantidad)} {m.unidad}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      {omitidas.length ? (
+        <details className="rounded-lg bg-acento-fondo p-3">
+          <summary className="font-semibold">
+            {contar(omitidas.length, 'fila no se cargó', 'filas no se cargaron')}: falta el nombre o la cantidad
+          </summary>
+          <ul className="mt-2 list-disc pl-5">
+            {omitidas.slice(0, 20).map((o, i) => (
+              <li key={i} className="break-words">
+                {o}
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+      <div className="flex flex-wrap gap-2">
+        <Boton
+          disabled={isPending}
+          onClick={() =>
+            agregar(filas.map(({ m, i, cruce }) => lineaCargada(m, cruce?.exacto || aceptados.has(i) ? cruce : null)))
+          }
+        >
+          Agregar {contar(filas.length, 'material', 'materiales')}
+        </Boton>
+        <Boton estilo="borde" onClick={cambiar}>
+          Cambiar la lista
+        </Boton>
+      </div>
+    </div>
+  );
 }
 
 /** Muchos materiales de una vez. Se revisan antes de sumarlos a la lista. */
@@ -41,49 +189,14 @@ export function VentanaCarga({
   return (
     <Ventana titulo="Cargar una lista" cerrar={cerrar}>
       {carga ? (
-        <div className="space-y-4 text-sm">
-          <ul className="max-h-72 divide-y divide-borde overflow-y-auto rounded-lg border border-borde">
-            {carga.materiales.map((m, i) => (
-              <li key={i} className="flex justify-between gap-3 px-3 py-2">
-                <span className="min-w-0 break-words">
-                  <span className="font-semibold">{m.nombre}</span>
-                  {m.nota ? <span className="block text-xs text-tenue">{m.nota}</span> : null}
-                </span>
-                <span className="shrink-0 text-tenue">
-                  {numero(m.cantidad)} {m.unidad}
-                </span>
-              </li>
-            ))}
-          </ul>
-          {carga.omitidas.length ? (
-            <details className="rounded-lg bg-acento-fondo p-3">
-              <summary className="font-semibold">
-                {carga.omitidas.length === 1 ? '1 fila no se cargó' : `${carga.omitidas.length} filas no se cargaron`}:
-                falta el nombre o la cantidad
-              </summary>
-              <ul className="mt-2 list-disc pl-5">
-                {carga.omitidas.slice(0, 20).map((o, i) => (
-                  <li key={i} className="break-words">
-                    {o}
-                  </li>
-                ))}
-              </ul>
-            </details>
-          ) : null}
-          <div className="flex flex-wrap gap-2">
-            <Boton
-              onClick={() => {
-                agregar(carga.materiales.map((m) => ({ ...m, clave: crypto.randomUUID(), referencia: null })));
-                cerrar();
-              }}
-            >
-              Agregar {carga.materiales.length === 1 ? '1 material' : `${carga.materiales.length} materiales`}
-            </Boton>
-            <Boton estilo="borde" onClick={() => setCarga(null)}>
-              Cambiar la lista
-            </Boton>
-          </div>
-        </div>
+        <Revision
+          carga={carga}
+          agregar={(lineas) => {
+            agregar(lineas);
+            cerrar();
+          }}
+          cambiar={() => setCarga(null)}
+        />
       ) : (
         <form
           className="space-y-4"

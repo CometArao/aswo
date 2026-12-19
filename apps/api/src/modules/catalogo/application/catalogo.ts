@@ -1,6 +1,7 @@
 import {
   FAMILIAS,
   type BuscarProductos,
+  type CruceCatalogo,
   type Familia,
   type OrdenCatalogo,
   type PortadaCatalogo,
@@ -9,6 +10,7 @@ import {
   type ResultadoCatalogo,
 } from '@aswo/contracts';
 import { consultas } from '../domain/busqueda.ts';
+import { consultaCompleta, consultaParecida, elegirExacto, elegirParecido } from '../domain/cruce.ts';
 
 const POR_PAGINA = 20;
 const DESTACADOS = 4;
@@ -35,6 +37,8 @@ export interface RepositorioCatalogo {
   porCategoria(): Promise<Array<{ categoria: string | null; total: number }>>;
   /** Busca productos puntuales por su identificador. */
   porIds(ids: number[]): Promise<Producto[]>;
+  /** Para cada consulta, sus mejores productos. Incluye los que no tienen foto. */
+  candidatos(consultas: string[]): Promise<Producto[][]>;
   /** Deja en el catálogo exactamente estos productos. */
   reemplazar(productos: ProductoNuevo[]): Promise<void>;
 }
@@ -96,6 +100,19 @@ export class Catalogo {
   porIds(ids: number[]): Promise<Producto[]> {
     const unicos = [...new Set(ids.filter((n) => Number.isInteger(n) && n > 0))].slice(0, 100);
     return unicos.length ? this.#repo.porIds(unicos) : Promise.resolve([]);
+  }
+
+  /** Busca juntas todas las filas de una lista cargada. Responde en el mismo orden. */
+  async cruzar(nombres: string[]): Promise<CruceCatalogo[]> {
+    const completas = await this.#repo.candidatos(nombres.map(consultaCompleta));
+    const cruces = nombres.map((n, i) => elegirExacto(n, completas[i]!));
+    const sueltas = nombres.flatMap((nombre, i) => {
+      const consulta = cruces[i] || completas[i]!.length ? null : consultaParecida(nombre);
+      return consulta ? [{ i, consulta }] : [];
+    });
+    const parecidos = sueltas.length ? await this.#repo.candidatos(sueltas.map((s) => s.consulta)) : [];
+    sueltas.forEach(({ i }, n) => (completas[i] = parecidos[n]!));
+    return cruces.map((c, i) => c ?? elegirParecido(nombres[i]!, completas[i]!));
   }
 
   cargar(productos: ProductoNuevo[]): Promise<void> {

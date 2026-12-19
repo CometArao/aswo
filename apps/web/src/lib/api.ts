@@ -24,6 +24,7 @@ import type {
   RecomendacionEnvio,
   Registro,
   PortadaCatalogo,
+  CruceCatalogo,
   ResultadoCatalogo,
   ResumenObra,
   Usuario,
@@ -115,6 +116,7 @@ export const api = {
       'GET',
       `/catalogo?${new URLSearchParams(Object.entries(f).flatMap(([k, v]) => (v ? [[k, String(v)]] : [])))}`,
     ),
+  cruzarCatalogo: (nombres: string[]) => pedir<CruceCatalogo[]>('POST', '/catalogo/cruce', { nombres }),
   portadaCatalogo: () => pedir<PortadaCatalogo>('GET', '/catalogo/portada'),
   productosPorId: (ids: number[]) =>
     pedir<Producto[]>('GET', `/catalogo/por-id?${new URLSearchParams({ ids: ids.join(',') })}`),

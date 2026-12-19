@@ -6,6 +6,7 @@ import {
   DatosEmpresa,
   direccionDePunto,
   leerCarga,
+  sumarLineas,
   puntoDeDireccion,
   rutValido,
   separarFilas,
@@ -40,6 +41,16 @@ test('lee listas pegadas, de Excel y CSV sin inventar lo que falta', () => {
     ['Clavos · caja'],
   ]);
   assert.deepEqual(leer('descripción,cantidad,unidad\n"Pino 2x4"", seco",10,un'), [[['Pino 2x4", seco', 10, 'un', '']], []]);
+  // Como lo deja Excel al abrir un CSV en UTF-8.
+  assert.deepEqual(leer('CANTIDAD;DESCRIPCION ARTICULO;PRESENTACION DEL PRODUCTO\n3;Ã\x81cido rÃ\xadgido NÂ°10 FÃ“RMULA;caja'), [
+    [['Ácido rígido N°10 FÓRMULA', 3, 'caja', '']],
+    [],
+  ]);
+  const linea = (clave: string, cantidad: number) => ({ clave, cantidad, nombre: 'x', unidad: 'un', nota: '', referencia: null });
+  assert.deepEqual(
+    sumarLineas([linea('a', 2)], [linea('b', 1), linea('a', 3), linea('b', 4)]).map((l) => [l.clave, l.cantidad]),
+    [['a', 5], ['b', 5]],
+  );
   assert.deepEqual(leer('1;Cemento especial;25;saco'), [[['Cemento especial', 1, 'saco', '']], []]);
 });
 

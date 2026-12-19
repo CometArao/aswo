@@ -28,6 +28,13 @@ export type ProductoNuevo = z.infer<typeof ProductoNuevo>;
 
 export type Producto = ProductoNuevo & { id: number };
 
+/** El producto del catálogo para una fila cargada; null = no está. */
+export type CruceCatalogo = {
+  producto: Producto;
+  /** Se llama igual. Si no, es uno parecido y lo confirma la persona. */
+  exacto: boolean;
+} | null;
+
 export interface ResultadoCatalogo {
   productos: Producto[];
   hayMas: boolean;

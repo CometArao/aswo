@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ChevronRight, Minus, Plus, ShoppingCart, Trash2, Upload } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { LineaLista, MAX_MATERIALES } from '@aswo/contracts';
+import { LineaLista, MAX_MATERIALES, sumarLineas } from '@aswo/contracts';
 import { api } from '../../lib/api';
 import { numero, pesos } from '../../ui/formato';
 import { Aviso, Boton, TARJETA } from '../../ui/piezas';
@@ -33,6 +33,7 @@ function useBorrador(usuario: string) {
     lineas,
     guardar: (...nuevas: LineaLista[]) =>
       setLineas((antes) => [...new Map([...antes, ...nuevas].map((l) => [l.clave, l])).values()]),
+    agregar: (nuevas: LineaLista[]) => setLineas((antes) => sumarLineas(antes, nuevas)),
     quitar: (c: string) => setLineas((antes) => antes.filter((l) => l.clave !== c)),
     /** Borra también lo guardado: al salir de la pantalla ya no alcanza a hacerlo el efecto. */
     vaciar: () => {
@@ -49,7 +50,7 @@ function useBorrador(usuario: string) {
 export function PaginaCatalogo() {
   const ir = useNavigate();
   const cache = useQueryClient();
-  const { lineas, guardar, quitar, vaciar } = useBorrador(useUsuario().id);
+  const { lineas, guardar, agregar, quitar, vaciar } = useBorrador(useUsuario().id);
   const [importando, setImportando] = useState(false);
   // Si falla a la mitad, el segundo intento sigue con la misma compra.
   const creada = useRef<string | null>(null);
@@ -205,7 +206,7 @@ export function PaginaCatalogo() {
       ) : null}
 
       {importando ? (
-        <VentanaCarga inicial={null} agregar={(nuevas) => guardar(...nuevas)} cerrar={() => setImportando(false)} />
+        <VentanaCarga inicial={null} agregar={agregar} cerrar={() => setImportando(false)} />
       ) : null}
     </main>
   );

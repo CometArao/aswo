@@ -15,12 +15,22 @@ export interface Carga {
   omitidas: string[];
 }
 
+/** Los caracteres de Windows-1252 desde el byte 0x80 al 0x9F. Los que faltan quedan como vienen. */
+const W1252 = '€\x81‚ƒ„…†‡ˆ‰Š‹Œ\x8dŽ\x8f\x90‘’“”•–—˜™š›œ\x9džŸ';
+/** "HormigÃ³n" → "Hormigón": un CSV en UTF-8 que Excel abrió como si fuera de Windows. */
+const repararTildes = (t: string) =>
+  t.replace(/([ÂÃ])([\x80-\xBF\u0152-\u2122])/g, (par, primera: string, segunda: string) => {
+    const i = W1252.indexOf(segunda);
+    const byte = i >= 0 ? 0x80 + i : segunda.charCodeAt(0);
+    return byte <= 0xbf ? String.fromCharCode(primera === 'Ã' ? byte + 0x40 : byte) : par;
+  });
+
 const plano = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
 
 const COLUMNAS = {
-  nombre: /^(nombre|material(es)?|producto|descripcion|item|insumo|partida)$/,
+  nombre: /^(nombre|material(es)?|producto|descripcion|item|insumo|partida)( (de |del )?(articulo|producto|material)(es|s)?)?$/,
   cantidad: /^(cantidad|cant\.?|qty|total)$/,
-  unidad: /^(unidad(es)?|un\.?|und\.?|u\.?|medida|unidad de medida)$/,
+  unidad: /^(unidad(es)?|un\.?|und\.?|u\.?|medida|unidad de medida|(presentacion|formato)( del? (producto|articulo|material))?)$/,
   nota: /^(nota|detalle|observacion(es)?|especificacion(es)?|marca)$/,
 };
 type Columna = keyof typeof COLUMNAS;
@@ -59,7 +69,7 @@ const columnaDe = (celda: string): Columna | undefined =>
 
 /** Lee las filas de una planilla, un CSV o una lista escrita. Nada se inventa: lo que no calza se informa. */
 export function leerCarga(filas: string[][]): Carga {
-  const utiles = filas.filter((f) => f.some((c) => c.trim()));
+  const utiles = filas.filter((f) => f.some((c) => c.trim())).map((f) => f.map(repararTildes));
   // El encabezado puede venir después de un título.
   const encabezado = utiles.slice(0, 10).findIndex((f) => {
     const columnas = f.map(columnaDe);

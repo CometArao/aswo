@@ -141,3 +141,27 @@ test('entiende los nombres de obra aunque la tienda use otros', async () => {
   assert.equal((await nombres('cerámica de piso'))[0], 'Cerámica Piso 46 x 46 cm');
   assert.deepEqual(await nombres('plancha osb'), ['Tablero OSB 9,5 mm']);
 });
+
+test('cruza una lista cargada: iguales, parecidos con las mismas medidas y los que no están', async () => {
+  const con = (p: ReturnType<typeof producto>, grupo: string) => ({ ...p, grupo });
+  await catalogo.cargar([
+    producto('1', 'Bloque Hormigón Liso 10 x 20 x 40 cm', 900, 'construmart'),
+    producto('2', 'Bloque Hormigón Liso 15 x 20 x 40 cm', 1100, 'construmart'),
+    con(producto('3', 'Arena gruesa saco 25kg', 2500, 'imperial', null), 'arena'),
+    con(producto('4', 'Arena Gruesa 25 kg', 2900, 'sodimac', 'https://img.aswo.test/arena.jpg'), 'arena'),
+    producto('5', 'Adhesivo de montaje 370 gr', 4000, 'imperial', null),
+    producto('6', 'Plancha policarbonato 10 mm', 70000),
+    producto('7', 'Tablero OSB 11,1 x 1220 x 2440 mm', 14000),
+  ]);
+  const cruces = await catalogo.cruzar([
+    'bloque hormigon liso 10x20x40 cm',
+    'Arena gruesa saco 25 kg',
+    'Adhesivo de montaje 370 gr',
+    'Planchas OSB 11,1 mm',
+    'Plancha volcanita 10 mm',
+    'Bloque Hormigón Liso 12 x 20 x 40 cm',
+  ]);
+  assert.deepEqual(cruces.map((c) => c && [c.producto.sku, c.exacto]), [['1', true], ['3', true], ['5', true], ['7', false], null, null]);
+  // Sin foto propia usa la del mismo producto en otra tienda, y si no hay, igual calza.
+  assert.deepEqual(cruces.slice(1, 3).map((c) => c!.producto.imagen), ['https://img.aswo.test/arena.jpg', null]);
+});

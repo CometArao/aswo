@@ -11,6 +11,12 @@ export const palabras = (texto: string): string[] =>
     .replace(/(\d)\s*x\s*(?=\d)/g, '$1 ')
     .match(/\d+(?:\.\d+)*|[a-z][a-z0-9]*/g) ?? [];
 
+const COMUNES = new Set(['de', 'para']);
+
+/** Las palabras de un nombre sin importar el orden: dos iguales son el mismo producto. */
+export const huellaNombre = (nombre: string) =>
+  [...new Set(palabras(nombre))].filter((p) => !COMUNES.has(p)).sort().join(' ');
+
 const unaDe = (...opciones: string[]) => `(${opciones.map((o) => `'${o}':*`).join(' | ')})`;
 
 /**
@@ -19,7 +25,7 @@ const unaDe = (...opciones: string[]) => `(${opciones.map((o) => `'${o}':*`).joi
  * Algunas palabras se cambian por las que usan las tiendas.
  */
 export function consultas(texto: string): string[] {
-  const todas = [...new Set(palabras(texto))].filter((p) => p !== 'de' && p !== 'para');
+  const todas = [...new Set(palabras(texto))].filter((p) => !COMUNES.has(p));
   // "Piso cerámico" es una cerámica para piso, no un piso ni un limpiador.
   const superficie = todas.find((p) => /^(piso|muro)s?$/.test(p));
   if (superficie && todas.length === 2 && todas.some((p) => /^ceramic[ao]s?$/.test(p))) {

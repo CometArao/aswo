@@ -4,6 +4,7 @@ import type { FiltroCatalogo, RepositorioCatalogo } from '../application/catalog
 import { palabras } from '../domain/busqueda.ts';
 
 const LOTE = 1000;
+const CANDIDATOS = 40;
 const COLUMNAS = 'tienda, sku, nombre, marca, categoria, unidad, precio, precio_al, url, imagen, grupo, busqueda';
 /** Los productos sin imagen válida siguen en la BD, pero ocultos para el catálogo y el agente. */
 const CON_IMAGEN = "imagen is not null and btrim(imagen) <> '' and imagen ~* '^https?://'";
@@ -102,6 +103,28 @@ export class CatalogoSql implements RepositorioCatalogo {
        where id = any($1::bigint[]) and ${CON_IMAGEN}`,
       [ids],
     );
+  }
+
+  async candidatos(consultas: string[]): Promise<Producto[][]> {
+    const filas = await this.#db.sql<Producto & { n: number }>(
+      // Sin foto propia se usa la del mismo producto en otra tienda.
+      `select q.n::int, c.* from unnest($1::text[]) with ordinality q(texto, n)
+       cross join lateral (
+         select p.id::int, p.tienda, p.sku, p.nombre, p.marca, p.categoria, p.unidad, p.precio,
+                to_char(p.precio_al, 'YYYY-MM-DD') as "precioAl", p.url, p.grupo,
+                case when p.imagen ~* '^https?://' then p.imagen else (
+                  select imagen from productos where grupo = p.grupo and ${CON_IMAGEN} order by id limit 1
+                ) end as imagen
+         from productos p
+         where p.vector @@ to_tsquery('simple', q.texto)
+         order by ts_rank(p.vector, to_tsquery('simple', q.texto), 1) desc, length(p.busqueda), p.id
+         limit ${CANDIDATOS}
+       ) c order by q.n`,
+      [consultas],
+    );
+    const porConsulta: Producto[][] = consultas.map(() => []);
+    for (const { n, ...p } of filas) porConsulta[n - 1]!.push(p);
+    return porConsulta;
   }
 
   /** Todo o nada: si falla a la mitad, queda el catálogo anterior. */
