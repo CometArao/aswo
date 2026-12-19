@@ -169,6 +169,11 @@ export class ObrasController {
     return this.obras.licitacionAPartidas(quien, id);
   }
 
+  @Post(':id/licitacion/datos')
+  licitacionADatos(@Quien() quien: Usuario, @Param('id', ParseUUIDPipe) id: string) {
+    return this.obras.licitacionADatos(quien, id);
+  }
+
   @Post(':id/licitacion/lista')
   licitacionALista(@Quien() quien: Usuario, @Param('id', ParseUUIDPipe) id: string) {
     return this.obras.licitacionALista(quien, id);

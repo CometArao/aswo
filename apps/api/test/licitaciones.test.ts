@@ -176,6 +176,14 @@ test('la obra guarda la licitación, toma la comuna y crea partidas de una vez',
   assert.equal(v.licitacion?.codigo, '777-7-LE26');
   assert.equal(v.pedido.comuna, 'Río Ibáñez');
   assert.equal(v.ficha.partidas.length, 1);
+  // Los datos de la obra salen de la licitación, con su origen.
+  const datos = v.ficha.obra;
+  assert.ok(datos.comuna.estado === 'leido' && datos.comuna.valor === 'Río Ibáñez' && datos.comuna.origen.tipo === 'licitacion');
+  assert.ok(datos.alcance.estado === 'leido' && String(datos.alcance.valor).startsWith('Materiales para el cierre'));
+  assert.ok(datos.condiciones_sitio.estado === 'leido' && String(datos.condiciones_sitio.valor).includes('Calle Uno 123, Río Ibáñez'));
+  assert.ok(datos.documentos.estado === 'leido' && String(datos.documentos.valor).includes('Formato técnico'));
+  assert.equal(datos.fecha_requerida.estado, 'falta', 'el portal no dice cuándo se necesitan los materiales');
+  await assert.rejects(o.licitacionADatos(obra.id), /ya están en la obra/);
   await assert.rejects(o.licitacionAPartidas(obra.id), /ya están como partidas/);
   const conLista = await o.licitacionALista(obra.id);
   assert.equal(conLista.lista[0]?.clave, 'lic-1');

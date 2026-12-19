@@ -151,6 +151,7 @@ export const api = {
   vincularLicitacion: (id: string, codigo: string, partidas: boolean) =>
     pedir<VistaObra>('POST', obra(id, '/licitacion'), { texto: codigo, partidas }),
   licitacionAPartidas: (id: string) => pedir<VistaObra>('POST', obra(id, '/licitacion/partidas')),
+  licitacionADatos: (id: string) => pedir<VistaObra>('POST', obra(id, '/licitacion/datos')),
   licitacionALista: (id: string) => pedir<VistaObra>('POST', obra(id, '/licitacion/lista')),
   subirItemizado(id: string, archivo: File) {
     const f = new FormData();

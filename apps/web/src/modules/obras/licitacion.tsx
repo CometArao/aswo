@@ -517,12 +517,15 @@ export function PanelLicitacion({ obra }: { obra: VistaObra }) {
   const l = obra.licitacion;
   const aPartidas = useCambiarObra(obra.id, () => api.licitacionAPartidas(obra.id));
   const aLista = useCambiarObra(obra.id, () => api.licitacionALista(obra.id));
+  const aDatos = useCambiarObra(obra.id, () => api.licitacionADatos(obra.id));
   if (!l) return null;
   const codigos = new Set(obra.ficha.partidas.map((p) => p.codigo));
   const yaComoPartidas = obra.ficha.partidas.some((p) => Object.values(p.datos).some((d) => 'origen' in d && d.origen?.tipo === 'licitacion'));
   const enLista = obra.lista.some((x) => x.clave.startsWith('lic-'));
   const conCantidad = l.items.some((i) => i.cantidad !== null);
   const leyendo = obra.estado === 'leyendo';
+  // Datos de la obra que la licitación puede completar y todavía faltan.
+  const faltan = (['comuna', 'alcance', 'condiciones_sitio', 'documentos'] as const).filter((c) => obra.ficha.obra[c].estado === 'falta');
   return (
     <section className={`${TARJETA} space-y-4 p-5`} aria-label="Licitación">
       <details>
@@ -547,6 +550,17 @@ export function PanelLicitacion({ obra }: { obra: VistaObra }) {
         </div>
       </details>
       <EnlacesPortal l={l} />
+      {faltan.length && !leyendo ? (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl bg-acento-fondo p-3 text-sm">
+          <p className="min-w-0 flex-1">
+            La licitación trae datos que faltan en la obra:{' '}
+            {faltan.map((c) => ({ comuna: 'comuna', alcance: 'alcance', condiciones_sitio: 'lugar', documentos: 'documentos' })[c]).join(', ')}.
+          </p>
+          <Boton estilo="marca" cargando={aDatos.isPending} onClick={() => aDatos.mutate()}>
+            Completar datos de la obra
+          </Boton>
+        </div>
+      ) : null}
       {l.items.length ? (
         <div className="flex flex-wrap gap-2 border-t border-borde pt-3">
           {!yaComoPartidas && !leyendo ? (
@@ -562,7 +576,7 @@ export function PanelLicitacion({ obra }: { obra: VistaObra }) {
           {yaComoPartidas && codigos.size ? <p className="self-center text-xs text-tenue">Los ítems ya están en la ficha.</p> : null}
         </div>
       ) : null}
-      <Aviso error={aPartidas.error ?? aLista.error} />
+      <Aviso error={aDatos.error ?? aPartidas.error ?? aLista.error} />
     </section>
   );
 }

@@ -60,7 +60,7 @@ import { pideEmpezar } from '../domain/empezar.ts';
 import { dijoQueCancelo } from '../domain/cancelar.ts';
 import { eligeOpcion, ultimosMostrados } from '../domain/elegir.ts';
 import { cambiarLista, claveDe, type CambioPedidoLista } from '../domain/cambios-lista.ts';
-import { lineasDeLicitacion, partidasDeLicitacion } from '../domain/licitacion.ts';
+import { datosDeLicitacion, lineasDeLicitacion, partidasDeLicitacion } from '../domain/licitacion.ts';
 import { aplicarItemizado, leerItemizado, type HojaItemizado, type ItemizadoGuardado } from '../domain/itemizado.ts';
 import { cambiarParametro, leerPlanos, lineasDesdePlanos, vistaPlanos, type PlanosGuardados } from '../domain/planos.ts';
 
@@ -596,11 +596,25 @@ export class Obras {
         await this.#repo.actualizar(quien.empresa.id, id, (o) => {
           const comuna = l.comuna ? comunaEn(l.comuna) : '';
           const pedido = !o.pedido.comuna && comuna ? { ...o.pedido, comuna } : o.pedido;
-          const ficha = conPartidas && o.estado !== 'leyendo' && !o.ficha.partidas.length ? partidasDeLicitacion(o.ficha, l).ficha : o.ficha;
+          const conItems = conPartidas && o.estado !== 'leyendo' && !o.ficha.partidas.length ? partidasDeLicitacion(o.ficha, l).ficha : o.ficha;
+          // Mientras se lee la especificación, los datos de la obra salen de ella.
+          const ficha = o.estado === 'leyendo' ? conItems : datosDeLicitacion(conItems, l).ficha;
           return { ...o, licitacion: l, pedido, ficha };
         }),
       ),
     );
+  }
+
+  /** Completa con la licitación los datos de la obra que faltan (comuna, alcance, lugar, documentos). */
+  licitacionADatos(quien: Usuario, id: string): Promise<VistaObra> {
+    return this.#cambiar(quien, id, (o) => {
+      if (!o.licitacion) throw new ErrorNegocio('invalido', 'Esta obra no viene de una licitación.');
+      const r = datosDeLicitacion(o.ficha, o.licitacion);
+      if (!r.llenados.length) throw new ErrorNegocio('invalido', 'Los datos que trae la licitación ya están en la obra.');
+      const comuna = 'valor' in r.ficha.obra.comuna ? comunaEn(String(r.ficha.obra.comuna.valor)) : '';
+      const pedido = !o.pedido.comuna && comuna ? { ...o.pedido, comuna } : o.pedido;
+      return { ...o, ficha: r.ficha, pedido };
+    }).then(vista);
   }
 
   /** Los ítems de la licitación como partidas, sin repetir códigos. */

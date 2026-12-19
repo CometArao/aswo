@@ -1,4 +1,4 @@
-import { CircleAlert, CircleCheck, CircleDashed, FileText, Pencil, Plus, Sheet, TriangleAlert } from 'lucide-react';
+import { CircleAlert, CircleCheck, CircleDashed, FileText, Landmark, Pencil, Plus, Sheet, TriangleAlert } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import {
   CAMPOS_OBRA,
@@ -105,6 +105,14 @@ function Fila({
               <p className="flex items-center gap-1 text-xs text-tenue">
                 <Sheet size={12} aria-hidden /> Itemizado, fila {dato.origen.fila}: {dato.origen.cita}
               </p>
+            ) : dato.origen.tipo === 'licitacion' ? (
+              <details className="text-xs text-tenue">
+                <summary className="inline-flex items-center gap-1 py-1 underline-offset-2 hover:underline">
+                  <Landmark size={12} aria-hidden /> Licitación {dato.origen.codigo}
+                  {dato.origen.item ? `, ítem ${dato.origen.item}` : ''}
+                </summary>
+                <blockquote className="border-l-2 border-acento pl-2 italic">{dato.origen.cita}</blockquote>
+              </details>
             ) : (
               <p className="text-xs text-emerald-800">Confirmado por tu equipo</p>
             )}
@@ -158,6 +166,10 @@ function Editor({ obra, editando, cerrar }: { obra: string; editando: Editando; 
               ) : a.origen.tipo === 'itemizado' ? (
                 <span className="block text-xs text-tenue">
                   Itemizado, fila {a.origen.fila}: {a.origen.cita}
+                </span>
+              ) : a.origen.tipo === 'licitacion' ? (
+                <span className="block text-xs text-tenue">
+                  Licitación {a.origen.codigo}: {a.origen.cita}
                 </span>
               ) : null}
             </button>
