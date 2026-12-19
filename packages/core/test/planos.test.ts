@@ -119,3 +119,9 @@ test('lee las polilíneas «pesadas» que dejan los DWG convertidos', async () =
   assert.equal(area(poli!), 12);
   assert.equal(linea!.tipo, 'LINE');
 });
+
+test('limpia los códigos de formato de MTEXT', async () => {
+  const { leerDxf } = await import('../src/planos/dxf.ts');
+  const [t] = leerDxf('0\nSECTION\n2\nENTITIES\n0\nMTEXT\n8\nT\n10\n0\n20\n0\n1\n\\LRESUMEN\\l de {\\fArial|b1;BAÑO}\\PACCESIBLE\n0\nENDSEC\n');
+  assert.equal(t!.texto, 'RESUMEN de BAÑO ACCESIBLE');
+});

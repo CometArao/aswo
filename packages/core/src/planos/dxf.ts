@@ -22,6 +22,7 @@ const CON_PUNTOS = new Set(['LINE', 'LWPOLYLINE', 'VERTEX', 'TEXT', 'MTEXT', 'CI
 const textoPlano = (t: string) =>
   t
     .replace(/\\P/g, ' ')
+    .replace(/\\[LlOoKk]/g, '')
     .replace(/\\[A-Za-z][^;\\]*;/g, '')
     .replace(/[{}]/g, '')
     .trim();
