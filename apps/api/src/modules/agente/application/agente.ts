@@ -20,6 +20,7 @@ import {
   partidaDesdeChunk,
 } from '../../documentos/domain/auditoria-eett.ts';
 import {
+  nombreConContexto,
   paginasRelevantesParaChat,
   segmentarDocumento,
   type BloqueCapitulo,
@@ -256,7 +257,7 @@ export class Agente {
 
     const partidasEett = seg.partidas.length
       ? seg.partidas.map((chunk) => {
-          const base = partidaDesdeChunk(chunk);
+          const base = { ...partidaDesdeChunk(chunk), titulo: nombreConContexto(chunk, seg.partidas) };
           const ia = porCodigoIa.get(codigos.get(chunk.orden)!);
           if (ia) {
             const mats = ia.datos
@@ -340,7 +341,8 @@ export class Agente {
     /** Lee un grupo. Lo que la IA se saltó, o todo si falló, se pide una vez más. */
     const leerGrupo = async (grupo: string, partidas: PartidaChunk[], ultimo = false): Promise<PartidaLeida[]> => {
       const texto = partidas
-        .map((p) => `### id=${p.orden}\n${numerar(lineas, p.desde, p.hasta)}`)
+        // El grupo dice de qué es la partida: «Barniz» solo no dice si va en un escaño o en una viga.
+        .map((p) => `### id=${p.orden}\n${p.grupo ? `dentro de: ${p.grupo}\n` : ''}${numerar(lineas, p.desde, p.hasta)}`)
         .join('\n\n');
       const pedidas = new Set(partidas.map((p) => p.orden));
       const leidas = await pedir(grupo, texto).then(
@@ -408,7 +410,7 @@ export class Agente {
       return [
         {
           codigo: codigos.get(p.orden)!,
-          nombre: p.titulo,
+          nombre: nombreConContexto(p, seg.partidas),
           tipo: leida?.por_disenar ? ('por_disenar' as const) : ('definida' as const),
           datos: [...datos, ...datosFijos(p, lineas), ...(suministra ? [suministra] : [])],
         },

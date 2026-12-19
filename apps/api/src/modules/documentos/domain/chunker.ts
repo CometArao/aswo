@@ -64,6 +64,21 @@ const MEDIDA = /^[\d.,\s]*(x|mm|cm|mts?|m|ml|m2|m²|m3|m³|kg|lts?|metros?|pulga
 const FRASE =
   /^(se|adem[aá]s|tod[ao]s?|el|la|los|las|en|para|cuando|si|no)\s.*(?<![\p{L}])(se|deber\p{L}+|ser[aá]n?|podr[aá]n?|debe|deben)(?![\p{L}])|^se\s/iu;
 
+const simple = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
+
+/**
+ * Nombre para mostrar: el título y, si hace falta para distinguirlo, el del subtítulo que la agrupa.
+ * «9.1.4 Barniz» → «Barniz (Escaño de madera)». Hace falta si la partida está dentro de un grupo
+ * (tres niveles o más) o si otra partida del documento se llama igual.
+ */
+export function nombreConContexto(p: PartidaChunk, todas: PartidaChunk[]): string {
+  const padre = p.grupo?.replace(/^\d+(?:\.\d+)*\s+/, '');
+  if (!padre) return p.titulo;
+  const repetido = todas.some((o) => o !== p && simple(o.titulo) === simple(p.titulo));
+  if (p.codigo.split('.').length < 3 && !repetido) return p.titulo;
+  return `${p.titulo} (${padre})`.slice(0, 200);
+}
+
 /** Detecta si una página es principalmente Tabla de Contenido / Índice (para no confundirla con partidas reales). */
 export function esPaginaIndice(texto: string, numPagina: number): boolean {
   if (numPagina > 10) return false;

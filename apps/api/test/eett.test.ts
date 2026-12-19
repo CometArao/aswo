@@ -167,3 +167,32 @@ test('lee en paralelo, copia las citas por línea y repite solo lo que faltó', 
   assert.ok(tres!.datos.materiales.estado === 'leido' && tres!.datos.materiales.valor === 'PARTIDA 3');
   assert.ok(!pedidos.some((p) => p.nombre === 'lectura_capitulo' && !p.ids.length));
 });
+
+test('reconoce el capítulo sin espacio y nombra cada partida con su grupo si hace falta', async () => {
+  const { nombreConContexto, segmentarDocumento } = await import('../src/modules/documentos/domain/chunker.ts');
+  const cuerpo = 'Se consulta la aplicación de dos manos de barniz marina sobre toda la madera expuesta, según fabricante.';
+  const paginas = [
+    [
+      '3.TRABAJOS PREVIOS',
+      '3.1 INSTALACION DE FAENA',
+      cuerpo,
+      '4 MOBILIARIOS URBANOS',
+      '4.1 Escaño de madera',
+      '4.1.1 Barniz',
+      cuerpo,
+      '4.2 Estante para libros',
+      '4.2.1 Barniz',
+      cuerpo,
+      '4.3 LETRERO INDICATIVO',
+      cuerpo,
+    ].join('\n'),
+  ];
+  const { partidas } = segmentarDocumento(paginas);
+  const de = (c: string) => partidas.find((p) => p.codigo === c)!;
+  assert.equal(de('3.1').capituloTitulo, 'TRABAJOS PREVIOS');
+  assert.equal(de('4.1.1').grupo, '4.1 Escaño de madera');
+  assert.equal(nombreConContexto(de('4.1.1'), partidas), 'Barniz (Escaño de madera)');
+  assert.equal(nombreConContexto(de('4.2.1'), partidas), 'Barniz (Estante para libros)');
+  // Directo bajo el capítulo y sin nombre repetido: queda como está.
+  assert.equal(nombreConContexto(de('4.3'), partidas), 'LETRERO INDICATIVO');
+});

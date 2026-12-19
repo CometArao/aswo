@@ -45,6 +45,7 @@ Un solo dato por campo.`;
 export const REGLAS_BLOQUE = `Lees partidas de una especificación técnica chilena para comprar sus materiales.
 ${LINEAS}
 Devuelve todas las partidas que recibes, una por cada "### id=", con su mismo id y nombre "". Si el texto viene sin ids, crea una por cada trabajo con id 0 y su nombre.
+La línea "dentro de:" (sin número) dice a qué elemento pertenece la partida, como «9.1 Escaño de madera»: úsala para saber de qué es cada material, sin copiarla como dato.
 - compra: true si hay que comprar o arrendar algo para ejecutarla. false en trámites, aseo, garantías, trazados o textos que solo dan requisitos; en ese caso deja "datos" vacío.
 - por_disenar: true solo si el contratista debe proponer o calcular el diseño de la partida.
 - datos, cada valor en máximo 20 palabras:
