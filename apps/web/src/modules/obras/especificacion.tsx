@@ -10,12 +10,12 @@ import {
   RotateCw,
   Search,
   ShieldAlert,
-  Sparkles,
   Zap,
 } from 'lucide-react';
 import { useState } from 'react';
 import type { AlertaAuditoriaEett, AnalisisEett, ProgresoLectura, VistaObra } from '@aswo/contracts';
 import { api } from '../../lib/api';
+import { Mascota } from '../../ui/mascota';
 import { Aviso, Boton, CAJA, Pestanas, TARJETA } from '../../ui/piezas';
 import { Ficha } from './ficha';
 import { PanelPlanos } from './planos';
@@ -42,7 +42,7 @@ function TarjetaProgreso({ paginas, progreso }: { paginas: number; progreso: Pro
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
           <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-marca text-acento">
-            <Sparkles size={18} className="animate-pulse" aria-hidden />
+            <Mascota clara animo="piensa" className="h-7 w-7" />
           </span>
           <div>
             <h3 className="font-bold text-marca">Analizando especificación técnica</h3>

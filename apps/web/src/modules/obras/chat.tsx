@@ -7,7 +7,6 @@ import {
   ChevronRight,
   Eye,
   FileText,
-  LoaderCircle,
   MapPin,
   Paperclip,
   Plus,
@@ -37,6 +36,7 @@ import {
 import { api } from '../../lib/api';
 import { leerPlanilla, TIPOS_PLANILLA } from '../../lib/planilla';
 import { dia, numero, pesos } from '../../ui/formato';
+import { Mascota, TextoHablado, useHabla } from '../../ui/mascota';
 import { Aviso, Boton, CAJA } from '../../ui/piezas';
 import { DetalleProducto, FotoProducto, InsigniaTienda } from '../catalogo/buscador';
 import { deProducto } from '../cotizaciones/lista';
@@ -110,8 +110,8 @@ function LineaPensamiento({ obra }: { obra: string }) {
           })}
         </ol>
       ) : null}
-      <p role="status" className="flex items-center gap-2 font-semibold">
-        <LoaderCircle size={16} className="shrink-0 animate-spin text-acento-texto" aria-hidden />
+      <p role="status" className="flex items-center gap-2.5 font-semibold">
+        <Mascota animo="piensa" className="h-10 w-10" />
         {pasos.length ? 'Decidiendo qué sigue…' : 'Pensando…'}
       </p>
     </li>
@@ -489,13 +489,17 @@ function Burbuja({
   m,
   obra,
   ultimo = false,
+  nuevo = false,
   mostrar,
 }: {
   m: Mensaje;
   obra: VistaObra;
   ultimo?: boolean;
+  /** Llegó con la conversación abierta: la mascota lo dice. */
+  nuevo?: boolean;
   mostrar: (panel: Panel) => void;
 }) {
+  const habla = useHabla(nuevo && m.rol === 'agente' ? m.texto : null);
   if (m.hito) {
     return (
       <li className="anim-burbuja flex items-start gap-2 text-xs text-tenue">
@@ -537,17 +541,20 @@ function Burbuja({
       ) : (
         <ProcesoAgente m={m} tienePropuesta={Boolean(propuesta)} />
       )}
-      <div
-        className={`w-fit rounded-2xl rounded-bl-sm border px-3.5 py-2.5 text-sm leading-relaxed break-words whitespace-pre-line text-marca ${
-          m.avisado ? 'border-acento bg-acento-fondo' : 'border-borde/70 bg-fondo/80'
-        }`}
-      >
-        {m.texto}
-        {m.citas.map((c, i) => (
-          <blockquote key={i} className="mt-2 border-l-2 border-acento pl-2 text-xs text-tenue">
-            Página {c.pagina}: {c.cita}
-          </blockquote>
-        ))}
+      <div className="flex items-end gap-2">
+        <Mascota animo={habla ? 'habla' : ultimo ? 'quieta' : null} />
+        <div
+          className={`w-fit min-w-0 rounded-2xl rounded-bl-sm border px-3.5 py-2.5 text-sm leading-relaxed break-words whitespace-pre-line text-marca ${
+            m.avisado ? 'border-acento bg-acento-fondo' : 'border-borde/70 bg-fondo/80'
+          }`}
+        >
+          {nuevo ? <TextoHablado texto={m.texto} /> : m.texto}
+          {m.citas.map((c, i) => (
+            <blockquote key={i} className="mt-2 border-l-2 border-acento pl-2 text-xs text-tenue">
+              Página {c.pagina}: {c.cita}
+            </blockquote>
+          ))}
+        </div>
       </div>
       {m.anotado ? <Anotado datos={m.anotado} /> : null}
       {m.agregados.length ? (
@@ -669,11 +676,14 @@ function LoQueSigue({
   obra,
   paso,
   lugar,
+  callada,
   mostrar,
 }: {
   obra: VistaObra;
   paso: Paso;
   lugar: Lugar;
+  /** Ya está diciendo un mensaje: no habla dos veces a la vez. */
+  callada: boolean;
   mostrar: (panel: Panel, recomendar?: boolean) => void;
 }) {
   const { cambiar, error } = usePedido(obra.id);
@@ -687,6 +697,7 @@ function LoQueSigue({
           p.pago === 'credito' ? 'a crédito' : 'al contado'
         }. Revisa a quién se lo pido y, si te parece, aprieta «Sí, empezar».`
       : paso.texto;
+  const habla = useHabla(texto);
   const otras = [
     aqui && recomendar ? { texto: 'Cambiar los datos', panel: 'pedido' as const } : null,
     paso.panel === 'pedido' && lugar.panel !== 'materiales' ? { texto: 'Agregar materiales', panel: 'materiales' as const } : null,
@@ -695,11 +706,15 @@ function LoQueSigue({
   ].filter((x) => x !== null);
   return (
     <li className="anim-burbuja mr-4 space-y-2.5 rounded-2xl border border-acento bg-acento-fondo p-3.5 text-sm shadow-xs sm:mr-6">
-      <p className="flex items-center gap-1.5 text-xs font-semibold text-acento-texto">
-        <Sparkles size={14} aria-hidden />
-        {aqui ? 'Estás aquí' : 'Lo que sigue'}
-      </p>
-      <p className="break-words">{texto}</p>
+      <div className="flex items-start gap-2.5">
+        <Mascota animo={habla && !callada ? 'habla' : 'quieta'} className="h-11 w-11" />
+        <div className="min-w-0 flex-1 space-y-1">
+          <p className="text-xs font-semibold text-acento-texto">{aqui ? 'Estás aquí' : 'Lo que sigue'}</p>
+          <p className="break-words">
+            <TextoHablado key={texto} texto={texto} />
+          </p>
+        </div>
+      </div>
       {paso.faltaPago ? (
         <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Forma de pago">
           <span className="text-xs text-tenue">¿Cómo pagas?</span>
@@ -767,6 +782,11 @@ export function Chat({
   });
   // Agregar lo recomendado no cuenta como avanzar: la recomendación sigue a la vista.
   const ultimo = obra.mensajes.findLast((m) => m.hito !== 'lista');
+  // Los que ya estaban al abrir no se dicen de nuevo.
+  const [yaDichos] = useState(obra.mensajes.length);
+  const reciente = obra.mensajes.slice(yaDichos).findLast((m) => m.rol === 'agente');
+  const diciendo = useHabla(reciente ? `${obra.mensajes.indexOf(reciente)} ${reciente.texto}` : null);
+  const saluda = useHabla('Hola, soy el agente de ASWO y te ayudo con tu compra.');
   const recomienda = Boolean(ultimo?.recomendados.length);
 
   const enviar = async (texto: string) => {
@@ -817,8 +837,8 @@ export function Chat({
   return (
     <div className="flex h-full min-h-0 flex-col bg-white">
       <div className="hidden shrink-0 items-center gap-2.5 border-b border-borde px-4 py-3 md:flex">
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-marca text-acento shadow-2xs">
-          <Sparkles size={16} aria-hidden />
+        <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-marca shadow-2xs">
+          <Mascota clara animo={enviando ? 'piensa' : diciendo ? 'habla' : saluda ? 'saluda' : 'quieta'} />
         </span>
         <div className="min-w-0 flex-1">
           <p className="text-sm font-bold leading-tight text-marca">Agente de abastecimiento</p>
@@ -833,11 +853,14 @@ export function Chat({
         aria-label="Conversación"
       >
         <li className="mr-4 space-y-3 sm:mr-6">
-          <p className="w-fit rounded-2xl rounded-bl-sm border border-borde/70 bg-fondo/80 px-3.5 py-2.5 text-sm leading-relaxed text-marca">
-            {conEspecificacion(obra)
-              ? 'Partimos desde tu especificación técnica. Saco las partidas y te pido lo que falte, como las cantidades. Después cotizo con los proveedores.'
-              : 'Dime qué necesitas comprar o qué vas a construir. Busco los materiales, cotizo con los proveedores y te aviso cuando haya que decidir.'}
-          </p>
+          <div className="flex items-end gap-2">
+            <Mascota animo={obra.mensajes.length || paso ? null : saluda ? 'saluda' : 'quieta'} />
+            <p className="w-fit min-w-0 rounded-2xl rounded-bl-sm border border-borde/70 bg-fondo/80 px-3.5 py-2.5 text-sm leading-relaxed text-marca">
+              {conEspecificacion(obra)
+                ? 'Partimos desde tu especificación técnica. Saco las partidas y te pido lo que falte, como las cantidades. Después cotizo con los proveedores.'
+                : 'Dime qué necesitas comprar o qué vas a construir. Busco los materiales, cotizo con los proveedores y te aviso cuando haya que decidir.'}
+            </p>
+          </div>
           {obra.mensajes.length || enviando || obra.lista.length || conEspecificacion(obra) ? null : (
             <div className="flex flex-wrap gap-2">
               <Boton estilo="borde" onClick={() => cargar(null)}>
@@ -853,7 +876,7 @@ export function Chat({
           )}
         </li>
         {obra.mensajes.map((m, i) => (
-          <Burbuja key={i} m={m} obra={obra} ultimo={m === ultimo} mostrar={mostrar} />
+          <Burbuja key={i} m={m} obra={obra} ultimo={m === ultimo} nuevo={i >= yaDichos} mostrar={mostrar} />
         ))}
         {enviando ? (
           <>
@@ -861,7 +884,7 @@ export function Chat({
             <LineaPensamiento obra={obra.id} />
           </>
         ) : paso ? (
-          <LoQueSigue obra={obra} paso={paso} lugar={lugar} mostrar={mostrar} />
+          <LoQueSigue obra={obra} paso={paso} lugar={lugar} callada={diciendo} mostrar={mostrar} />
         ) : null}
         <li ref={fin} aria-hidden />
       </ul>

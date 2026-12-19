@@ -153,6 +153,120 @@
   animation: trazo-ruta 650ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+/* La mascota: el logo en partes. Las medidas son las del dibujo (1013 × 1013). */
+.mascota * {
+  transform-box: view-box;
+  transform-origin: 506px 520px;
+}
+.mascota .mascota-ojo {
+  transform-origin: 558px 518px;
+}
+@keyframes mascota-pestaneo {
+  0%,
+  92%,
+  100% {
+    transform: scaleY(1);
+  }
+  96% {
+    transform: scaleY(0.08);
+  }
+}
+@keyframes mascota-mirar {
+  0%,
+  40%,
+  100% {
+    transform: translateX(0);
+  }
+  50%,
+  75% {
+    transform: translateX(-95px);
+  }
+}
+@keyframes mascota-buscar {
+  0%,
+  100% {
+    transform: translateX(10px);
+  }
+  50% {
+    transform: translateX(-115px);
+  }
+}
+@keyframes mascota-girar {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes mascota-hablar {
+  0%,
+  100% {
+    transform: scaleY(1);
+  }
+  50% {
+    transform: scaleY(0.72);
+  }
+}
+@keyframes mascota-asentir {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-42px);
+  }
+}
+@keyframes mascota-saludo {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0);
+  }
+  25%,
+  65% {
+    transform: translateY(-130px) rotate(-14deg);
+  }
+  45% {
+    transform: translateY(-130px) rotate(8deg);
+  }
+}
+@keyframes mascota-salto {
+  0% {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.12);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.mascota-quieta .mascota-ojo,
+.mascota-saluda .mascota-ojo,
+.mascota-habla .mascota-ojo {
+  animation: mascota-pestaneo 4.2s ease-in-out infinite;
+}
+.mascota-quieta .mascota-mirada {
+  animation: mascota-mirar 9s ease-in-out infinite;
+}
+.mascota-saluda {
+  animation: mascota-salto 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.mascota-saluda .mascota-casco {
+  animation: mascota-saludo 1.3s ease-in-out 350ms both;
+}
+.mascota-piensa .mascota-engranaje {
+  animation: mascota-girar 3.2s linear infinite;
+}
+.mascota-piensa .mascota-mirada {
+  animation: mascota-buscar 1.6s ease-in-out infinite;
+}
+.mascota-habla .mascota-cara {
+  animation: mascota-hablar 260ms ease-in-out infinite;
+}
+.mascota-habla .mascota-casco {
+  animation: mascota-asentir 520ms ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     animation-duration: 1ms !important;

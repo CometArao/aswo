@@ -1,8 +1,9 @@
 import { useIsMutating } from '@tanstack/react-query';
-import { ArrowLeft, Check, ChevronRight, FileText, Sparkles } from 'lucide-react';
+import { ArrowLeft, Check, ChevronRight, FileText } from 'lucide-react';
 import { Fragment, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { PANELES, ultimoEnvio, type Carga, type Panel, type VistaObra } from '@aswo/contracts';
+import { Mascota } from '../../ui/mascota';
 import { Aviso, Cargando, Esqueleto, Pestanas, TARJETA } from '../../ui/piezas';
 import { TarjetaCompra } from '../cotizaciones/compra';
 import { Solicitud } from '../cotizaciones/solicitud';
@@ -59,7 +60,7 @@ function Preparando() {
     <div className="space-y-4">
       <div className={`${TARJETA} flex items-center gap-3 p-4`}>
         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-marca text-acento">
-          <Sparkles size={20} className="animate-pulse" aria-hidden />
+          <Mascota clara animo="piensa" className="h-8 w-8" />
         </span>
         <div className="min-w-0">
           <p className="font-bold">Buscando tus materiales</p>

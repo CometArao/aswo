@@ -36,6 +36,7 @@ import {
 } from '@aswo/contracts';
 import { api } from '../../lib/api';
 import { dia, pesos } from '../../ui/formato';
+import { Mascota } from '../../ui/mascota';
 import { Aviso, Boton, CAJA, Campo, Cargando, CASILLA, TARJETA } from '../../ui/piezas';
 import { FormularioEmpresa } from '../cuentas/empresa';
 import { useUsuario } from '../cuentas/sesion';
@@ -552,7 +553,7 @@ function Recomendado({
     return (
       <div role="status" className={`${TARJETA} flex flex-col items-center px-6 py-16 text-center`}>
         <span className="flex h-16 w-16 items-center justify-center rounded-full bg-marca text-acento">
-          <Sparkles size={28} className="animate-pulse" aria-hidden />
+          <Mascota clara animo="piensa" className="h-11 w-11" />
         </span>
         <p className="mt-5 text-lg font-bold text-marca">Preparando tu pedido</p>
         <p className="mt-1 max-w-sm text-sm text-tenue">
