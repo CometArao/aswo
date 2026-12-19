@@ -9,6 +9,19 @@ export function leerNumero(texto: string): number | null {
   return /^\d+\.\d+$/.test(limpio) ? Number(limpio) : null;
 }
 
+const NUMERO_DICHO = '(?:\\d|(?:una?|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez)\\s)';
+const CORTE = new RegExp(`(?:[,;.]\\s+(?:y\\s+|adem[aá]s\\s+)?|\\s+y\\s+|\\s+m[aá]s\\s+)(?=${NUMERO_DICHO})`, 'i');
+const MULETILLA = /^(?:(?:eh+|ya|mira|bueno|necesito|quiero|anota|agrega|ponme|dame|son|y)[,.\s]+)+/i;
+
+/** Una lista dicha de corrido, con un material por línea: «necesito 20 sacos de cemento y 3 cajas de clavos». */
+export const lineasDictadas = (texto: string): string =>
+  texto
+    .trim()
+    .split(CORTE)
+    .map((l) => l.trim().replace(MULETILLA, '').replace(/[.,;]+$/, ''))
+    .filter(Boolean)
+    .join('\n');
+
 export interface Carga {
   materiales: MaterialElegido[];
   /** Filas que no se pudieron leer, como venían. */

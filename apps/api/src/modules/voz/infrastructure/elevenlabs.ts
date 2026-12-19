@@ -38,10 +38,15 @@ export class ElevenLabs {
       throw new ErrorNegocio('servicio_externo', 'No pude conectarme con el servicio de voz. Intenta de nuevo.');
     }
     if (!r.ok) {
+      console.error('ElevenLabs rechazó', ruta.split('?')[0], r.status, (await r.text().catch(() => '')).slice(0, 300));
       // El detalle puede traer datos de la cuenta: no se muestra a la persona.
       throw new ErrorNegocio(
         'servicio_externo',
-        r.status === 429 ? 'El servicio de voz está ocupado. Intenta en un momento.' : 'El servicio de voz falló. Intenta de nuevo.',
+        r.status === 429
+          ? 'El servicio de voz está ocupado. Intenta en un momento.'
+          : [401, 402, 403].includes(r.status)
+            ? 'La cuenta de ElevenLabs no permite usar esta voz: revisa los permisos de la clave y los créditos.'
+            : 'El servicio de voz falló. Intenta de nuevo.',
       );
     }
     return r;

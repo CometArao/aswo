@@ -945,7 +945,7 @@ export function Chat({
   const [problema, setProblema] = useState<string | null>(null);
   const mutationKey = claveConversar(obra.id);
   const hayVoz = useVozDisponible();
-  const escuchar = useRespuestasConVoz();
+  const escuchar = useRespuestasConVoz(setProblema);
   const conversar = useMutation({
     mutationKey,
     mutationFn: (mensaje: string) => api.conversar(obra.id, mensaje, lugar.recomendar),
@@ -1126,7 +1126,7 @@ export function Chat({
           voz={
             hayVoz ? (
               <>
-                <BotonEscuchar activa={escuchar.activa} cambiar={escuchar.cambiar} />
+                <BotonEscuchar activa={escuchar.activa} cambiar={() => escuchar.cambiar(obra.mensajes.findLast((m) => m.rol === 'agente'))} />
                 <BotonMicrofono
                   enviar={enviar}
                   ocupado={Boolean(enviando) || !libre || subir.isPending}

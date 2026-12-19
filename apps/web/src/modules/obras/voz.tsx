@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { LoaderCircle, Mic, Square, Volume2, VolumeX } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Mensaje } from '@aswo/contracts';
 import { api } from '../../lib/api';
 import { hayInternet } from '../../lib/red';
@@ -56,33 +56,73 @@ export function textoParaVoz(m: Pick<Mensaje, 'texto' | 'propuestaId' | 'recomen
   return texto.slice(0, 1200);
 }
 
-let reproduciendo: HTMLAudioElement | null = null;
+/** Un solo reproductor: el celular deja sonar solo al que partió con un toque de la persona. */
+const parlante = typeof Audio === 'undefined' ? null : new Audio();
+/** Un instante de silencio, para habilitar el sonido con ese toque. */
+const SILENCIO = 'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQIAAAAAAA==';
+let habilitado = false;
+
+function habilitar() {
+  if (habilitado || !parlante) return;
+  habilitado = true;
+  parlante.src = SILENCIO;
+  parlante.play().catch(() => {
+    habilitado = false;
+  });
+}
+
+async function sonar(audio: Blob) {
+  if (!parlante) return;
+  const url = URL.createObjectURL(audio);
+  const anterior = parlante.src;
+  parlante.src = url;
+  if (anterior.startsWith('blob:')) URL.revokeObjectURL(anterior);
+  await parlante.play();
+}
 
 /** Si la persona lo eligió, lee en voz alta las respuestas del agente. */
-export function useRespuestasConVoz() {
+export function useRespuestasConVoz(alFallar: (mensaje: string) => void) {
   const [activa, setActiva] = useState(() => localStorage.getItem(CLAVE_ESCUCHAR) === '1');
-  const cambiar = () =>
-    setActiva((a) => {
-      localStorage.setItem(CLAVE_ESCUCHAR, a ? '0' : '1');
-      if (a) reproduciendo?.pause();
-      return !a;
-    });
-  const leer = useCallback(
-    async (m: Mensaje) => {
-      const texto = textoParaVoz(m);
-      if (!activa || !texto) return;
-      try {
-        const audio = new Audio(URL.createObjectURL(await api.hablar(texto)));
-        reproduciendo?.pause();
-        reproduciendo = audio;
-        audio.onended = () => URL.revokeObjectURL(audio.src);
-        await audio.play();
-      } catch {
-        // Leer en voz alta es un extra: si falla, la respuesta igual está escrita.
-      }
-    },
-    [activa],
-  );
+  const prendida = useRef(activa);
+  const turno = useRef(0);
+
+  const leer = async (m: Mensaje) => {
+    const texto = textoParaVoz(m);
+    if (!prendida.current || !texto) return;
+    const este = ++turno.current;
+    try {
+      const audio = await api.hablar(texto);
+      // Pudo apagarla, o llegar otra respuesta, mientras se preparaba el audio.
+      if (prendida.current && este === turno.current) await sonar(audio);
+    } catch (e) {
+      if (e instanceof DOMException && e.name === 'AbortError') return;
+      alFallar(
+        e instanceof DOMException
+          ? 'Tu navegador no dejó sonar la respuesta. Toca el parlante dos veces para volver a activarla.'
+          : (e as Error).message,
+      );
+    }
+  };
+
+  /** Al activarla lee la última respuesta: así se sabe al tiro que funciona. */
+  const cambiar = (ultima?: Mensaje) => {
+    const nueva = !prendida.current;
+    prendida.current = nueva;
+    setActiva(nueva);
+    localStorage.setItem(CLAVE_ESCUCHAR, nueva ? '1' : '0');
+    if (!nueva) return parlante?.pause();
+    habilitar();
+    if (ultima) void leer(ultima);
+  };
+
+  // Si ya estaba activada de antes, el primer toque en la página habilita el sonido.
+  useEffect(() => {
+    if (!activa) return;
+    document.addEventListener('click', habilitar, { once: true });
+    return () => document.removeEventListener('click', habilitar);
+  }, [activa]);
+  useEffect(() => () => parlante?.pause(), []);
+
   return { activa, cambiar, leer };
 }
 
@@ -102,15 +142,17 @@ export function BotonEscuchar({ activa, cambiar }: { activa: boolean; cambiar: (
 }
 
 /**
- * Graba lo que dice la persona, lo transcribe con ElevenLabs y lo envía como un mensaje escrito:
- * pasa por las mismas reglas y revisiones que el texto.
+ * Graba lo que dice la persona y lo transcribe con ElevenLabs. En la conversación se envía como un mensaje
+ * escrito, con las mismas reglas y revisiones; con `dictar` solo se escribe en el formulario.
  */
 export function BotonMicrofono({
   enviar,
   ocupado,
   alFallar,
+  dictar = false,
 }: {
-  enviar: (texto: string) => Promise<unknown>;
+  enviar: (texto: string) => Promise<unknown> | void;
+  dictar?: boolean;
   ocupado: boolean;
   alFallar: (mensaje: string | null) => void;
 }) {
@@ -183,14 +225,22 @@ export function BotonMicrofono({
       disabled={ocupado && !grabando}
       onClick={() => (grabando ? parar() : void empezar())}
       aria-pressed={grabando}
-      title={grabando ? 'Toca para terminar y enviar' : 'Habla con el agente'}
+      title={grabando ? (dictar ? 'Toca para terminar' : 'Toca para terminar y enviar') : dictar ? 'Dicta con tu voz' : 'Habla con el agente'}
       className={`flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl px-3 disabled:opacity-50 ${
-        grabando ? 'bg-red-600 text-white' : 'text-tenue hover:bg-suave hover:text-marca'
+        grabando
+          ? 'bg-red-600 text-white'
+          : dictar
+            ? 'border border-borde bg-white text-sm font-semibold text-texto hover:bg-suave'
+            : 'text-tenue hover:bg-suave hover:text-marca'
       }`}
     >
       {grabando ? <Square size={16} aria-hidden /> : <Mic size={20} aria-hidden />}
       {grabando ? <span className="text-sm font-semibold tabular-nums">0:{String(segundos).padStart(2, '0')}</span> : null}
-      <span className="sr-only">{grabando ? 'Terminar y enviar' : 'Hablar con el agente'}</span>
+      {dictar ? (
+        <span>{grabando ? 'Terminar' : 'Dictar'}</span>
+      ) : (
+        <span className="sr-only">{grabando ? 'Terminar y enviar' : 'Hablar con el agente'}</span>
+      )}
     </button>
   );
 }

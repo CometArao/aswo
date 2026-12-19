@@ -15,7 +15,12 @@ app.use(
   helmet({
     contentSecurityPolicy: {
       // Las fotos del catálogo están en los sitios de cada tienda.
-      directives: { upgradeInsecureRequests: null, imgSrc: ["'self'", 'data:', 'https:'] },
+      // La voz del agente llega como un archivo armado en la página (blob:). Sin mediaSrc el navegador la bloquea.
+      directives: {
+        upgradeInsecureRequests: null,
+        imgSrc: ["'self'", 'data:', 'https:'],
+        mediaSrc: ["'self'", 'blob:', 'data:'],
+      },
     },
   }),
 );

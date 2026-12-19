@@ -13,11 +13,12 @@ import {
   PencilRuler,
   Ruler,
 } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
-import { COMUNAS, leerCarga, separarFilas } from '@aswo/contracts';
+import { useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
+import { COMUNAS, leerCarga, lineasDictadas, separarFilas } from '@aswo/contracts';
 import { TIPOS_PLANILLA } from '../../lib/planilla';
 import { Aviso, Boton, Campo, CAJA, TARJETA } from '../../ui/piezas';
 import { revisarPlanos } from './planos';
+import { BotonMicrofono, useVozDisponible } from './voz';
 
 /** Desde dónde parte una compra. */
 export type Camino = 'licitacion' | 'especificacion' | 'materiales';
@@ -399,6 +400,8 @@ const PROYECTOS: readonly Proyecto[] = [
 ];
 
 const MAX_MENSAJE = 2000;
+/** Lo dictado va después de lo que ya estaba escrito. */
+const sumar = (antes: string, nuevo: string, entre: string) => (antes.trim() ? `${antes.trimEnd()}${entre}${nuevo}` : nuevo);
 
 function FormularioProyecto({
   proyecto,
@@ -410,6 +413,9 @@ function FormularioProyecto({
   ocupado: boolean;
 }) {
   const { frase, medidas, preguntas, ayuda } = proyecto;
+  const hayVoz = useVozDisponible();
+  const detalle = useRef<HTMLTextAreaElement>(null);
+  const [fallo, setFallo] = useState<string | null>(null);
   const mandar = (f: FormData) => {
     const valor = (n: string) => String(f.get(n) ?? '').trim();
     const dadas = medidas.filter(([n]) => valor(n)).map(([n, u]) => `${n.toLowerCase()} ${valor(n)} ${u}`);
@@ -466,17 +472,34 @@ function FormularioProyecto({
           </div>
         </fieldset>
       ))}
-      <label className="block text-sm font-semibold text-texto">
-        <span className="mb-2 block">{frase ? 'Algo más que deba saber' : 'Qué vas a construir'}</span>
+      <div className="text-sm">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <label htmlFor="detalle" className="font-semibold text-texto">
+            {frase ? 'Algo más que deba saber' : 'Qué vas a construir'}
+          </label>
+          {hayVoz ? (
+            <BotonMicrofono
+              dictar
+              ocupado={ocupado}
+              alFallar={setFallo}
+              enviar={(dicho) => {
+                if (detalle.current) detalle.current.value = sumar(detalle.current.value, dicho, ' ').slice(0, 1500);
+              }}
+            />
+          ) : null}
+        </div>
         <textarea
+          id="detalle"
+          ref={detalle}
           name="detalle"
           rows={frase ? 2 : 6}
           required={!frase}
           maxLength={1500}
           placeholder={ayuda}
-          className={`${CAJA} py-3 font-normal`}
+          className={`${CAJA} py-3`}
         />
-      </label>
+        <Aviso error={fallo} />
+      </div>
       <div className="space-y-2">
         <Boton type="submit" className="min-h-12 w-full text-base" cargando={ocupado}>
           {ocupado ? 'Preparando tu pedido…' : 'Buscar materiales'}
@@ -497,11 +520,13 @@ function FormularioLista({
   ocupado,
 }: {
   texto: string;
-  escribir: (texto: string) => void;
+  escribir: Dispatch<SetStateAction<string>>;
   enviar: (texto: string) => void;
   adjuntar: (archivo: File) => void;
   ocupado: boolean;
 }) {
+  const hayVoz = useVozDisponible();
+  const [fallo, setFallo] = useState<string | null>(null);
   const reconocidos = texto.trim() ? leerCarga(separarFilas(texto)).materiales.length : 0;
   return (
     <form
@@ -516,6 +541,15 @@ function FormularioLista({
           <label htmlFor="lista" className="text-sm font-semibold text-texto">
             Escribe o pega tu lista
           </label>
+          <div className="flex flex-wrap items-center gap-2">
+          {hayVoz ? (
+            <BotonMicrofono
+              dictar
+              ocupado={ocupado}
+              alFallar={setFallo}
+              enviar={(dicho) => escribir((antes) => sumar(antes, lineasDictadas(dicho), '\n').slice(0, 20_000))}
+            />
+          ) : null}
           <label className="relative inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-borde px-4 text-sm font-semibold hover:bg-suave has-focus-visible:outline-3 has-focus-visible:outline-acento">
             <FileSpreadsheet size={16} aria-hidden />
             Subir Excel o CSV
@@ -531,7 +565,9 @@ function FormularioLista({
               }}
             />
           </label>
+          </div>
         </div>
+        <Aviso error={fallo} />
         <textarea
           id="lista"
           value={texto}

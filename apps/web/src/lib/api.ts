@@ -111,7 +111,10 @@ export const api = {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ texto }),
     }).catch(() => null);
-    if (!r?.ok) throw new ErrorApi(r?.status ?? 0, 'No pude leer la respuesta en voz alta.');
+    if (!r?.ok) {
+      const motivo = (await r?.json().catch(() => null))?.message;
+      throw new ErrorApi(r?.status ?? 0, typeof motivo === 'string' ? motivo : 'No pude leer la respuesta en voz alta.');
+    }
     return r.blob();
   },
   sesion: () => pedir<Usuario>('GET', '/sesion'),
