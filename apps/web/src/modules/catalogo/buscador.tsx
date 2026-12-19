@@ -97,7 +97,7 @@ function Precio({ p }: { p: Producto }) {
   return p.precio ? (
     <p className="leading-tight">
       <strong className="text-base text-marca">{pesos(p.precio)}</strong>{' '}
-      <span className="text-xs text-tenue">IVA incl. · {mes(p.precioAl)}</span>
+      <span className="block text-[11px] whitespace-nowrap text-tenue">IVA incl. · {mes(p.precioAl)}</span>
     </p>
   ) : (
     <p className="text-xs font-medium text-tenue">Precio referencial no disponible</p>
