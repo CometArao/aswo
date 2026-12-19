@@ -10,13 +10,17 @@ import { useCambiarObra } from './usar-obra';
 export const planosFallidos = new Map<string, string>();
 
 const MAX_DXF = 20 * 1024 * 1024;
+const MAX_DWG = 10 * 1024 * 1024;
 
 export function revisarPlanos(archivos: File[]): string | null {
   if (archivos.length > MAX_PLANOS) return `Máximo ${MAX_PLANOS} planos.`;
   const malo = archivos.find((a) => !/\.(dxf|dwg)$/i.test(a.name));
   if (malo) return `${malo.name} no es un plano DXF ni DWG. Expórtalo desde AutoCAD o Revit.`;
-  const pesado = archivos.find((a) => a.size > MAX_DXF);
-  return pesado ? `${pesado.name} pesa más de 20 MB.` : null;
+  const pesado = archivos.find((a) => a.size > (/\.dwg$/i.test(a.name) ? MAX_DWG : MAX_DXF));
+  if (!pesado) return null;
+  return /\.dwg$/i.test(pesado.name)
+    ? `${pesado.name} pesa más de 10 MB. Sube solo las láminas que se miden, o expórtalas a DXF.`
+    : `${pesado.name} pesa más de 20 MB.`;
 }
 
 const TIPOS: Record<TipoLamina, string> = {

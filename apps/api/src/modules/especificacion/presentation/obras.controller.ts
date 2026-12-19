@@ -44,6 +44,8 @@ function exigirPdf(archivo: Uint8Array): void {
 }
 
 const MAX_PLANO = 20 * 1024 * 1024;
+/** Un DWG se expande unas 35 veces al pasarlo a DXF: más grande dejaría sin memoria al servidor. */
+const MAX_DWG = 10 * 1024 * 1024;
 
 /** Texto de un DXF. Si trae letras que no son UTF-8 (DXF antiguos), se lee como Windows-1252. */
 function decodificar(datos: Uint8Array): string {
@@ -56,6 +58,9 @@ async function leerPlano(archivo: { buffer: Uint8Array; originalname: string }):
   const nombre = Buffer.from(archivo.originalname, 'latin1').toString('utf8').slice(0, 120);
   if (/\.dwg$/i.test(nombre)) {
     if (!esDwg(archivo.buffer)) throw new ErrorNegocio('invalido', `${nombre} no es un DWG de AutoCAD.`);
+    if (archivo.buffer.byteLength > MAX_DWG) {
+      throw new ErrorNegocio('invalido', `${nombre} pesa más de 10 MB. Sube solo las láminas que se miden, o expórtalas a DXF.`);
+    }
     return { nombre, texto: decodificar(await dwgADxf(nombre, archivo.buffer)) };
   }
   const inicio = Buffer.from(archivo.buffer.subarray(0, 400)).toString('latin1');
