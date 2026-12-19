@@ -6,6 +6,7 @@ import {
   NIVELES,
   type Alternativa,
   type Avance,
+  type Cubicacion,
   type Dato,
   type DatoPersona,
   type Nivel,
@@ -14,6 +15,8 @@ import {
 } from '@aswo/contracts';
 import { api } from '../../lib/api';
 import { Aviso, Boton, CAJA, Campo, Ventana } from '../../ui/piezas';
+import { PanelCubicacion } from './cubicacion';
+import { leerNumero } from './numeros';
 import { useCambiarObra } from './usar-obra';
 
 type Clave = DatoPersona['campo'];
@@ -28,15 +31,6 @@ const ACCION: Record<Nivel, string> = { cubicar: 'Cubicar', cotizar: 'Cotizar', 
 
 const texto = ({ valor, unidad }: Pick<Alternativa, 'valor' | 'unidad'>) =>
   `${typeof valor === 'number' ? valor.toLocaleString('es-CL') : valor}${unidad ? ` ${unidad}` : ''}`;
-
-/** Acepta 1.250,5 y 1250.5. Si no es un número puro, queda como texto. */
-function leerValor(t: string): string | number {
-  const limpio = t.trim();
-  if (/^\d{1,3}(\.\d{3})+(,\d+)?$|^\d+(,\d+)?$/.test(limpio)) {
-    return Number(limpio.replaceAll('.', '').replace(',', '.'));
-  }
-  return /^\d+\.\d+$/.test(limpio) ? Number(limpio) : limpio;
-}
 
 export function Progreso({ avance }: { avance: Avance }) {
   const logrado = avance.listaPara ? NIVELES.indexOf(avance.listaPara) : -1;
@@ -124,7 +118,7 @@ function Editor({ obra, editando, cerrar }: { obra: string; editando: Editando; 
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     const valor = String(f.get('valor'));
-    enviar({ valor: conUnidad ? leerValor(valor) : valor, unidad: String(f.get('unidad') ?? '') || null });
+    enviar({ valor: conUnidad ? (leerNumero(valor) ?? valor) : valor, unidad: String(f.get('unidad') ?? '') || null });
   };
   return (
     <Ventana titulo={nombre} cerrar={cerrar}>
@@ -159,7 +153,14 @@ function Editor({ obra, editando, cerrar }: { obra: string; editando: Editando; 
               defaultValue={actual ? texto({ valor: actual.valor, unidad: null }) : ''}
               required
             />
-            <Campo etiqueta="Unidad" name="unidad" maxLength={20} placeholder="m²" defaultValue={actual?.unidad ?? ''} />
+            <Campo
+              etiqueta="Unidad"
+              name="unidad"
+              maxLength={20}
+              placeholder="m²"
+              defaultValue={actual?.unidad ?? ''}
+              required
+            />
           </div>
         ) : (
           <textarea
@@ -209,12 +210,14 @@ function TarjetaPartida({
   obra,
   partida,
   avance,
+  cubicacion,
   abierta,
   editar,
 }: {
   obra: string;
   partida: Partida;
   avance: Avance;
+  cubicacion: Cubicacion | undefined;
   abierta: boolean;
   editar: (e: Editando) => void;
 }) {
@@ -254,6 +257,7 @@ function TarjetaPartida({
           );
         })}
       </ul>
+      {cubicacion ? <PanelCubicacion obra={obra} cubicacion={cubicacion} /> : null}
     </details>
   );
 }
@@ -303,6 +307,7 @@ export function Ficha({ obra }: { obra: VistaObra }) {
             obra={obra.id}
             partida={p}
             avance={avance}
+            cubicacion={obra.cubicaciones.find((c) => c.partida === p.codigo)}
             abierta={ficha.partidas.length === 1}
             editar={setEditando}
           />

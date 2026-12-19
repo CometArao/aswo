@@ -1,9 +1,11 @@
 import type {
   AceptarInvitacion,
+  AprobarCubicacion,
   DatoPersona,
   Decision,
   Equipo,
   Ingreso,
+  MaterialesPartida,
   NuevaPartida,
   Registro,
   ResumenObra,
@@ -65,6 +67,9 @@ export const api = {
   guardarDato: (id: string, d: DatoPersona) => pedir<VistaObra>('PUT', obra(id, '/datos'), d),
   sumarPartida: (id: string, d: NuevaPartida) => pedir<VistaObra>('POST', obra(id, '/partidas'), d),
   aprobarDiseno: (id: string, partida: string) => pedir<VistaObra>('POST', obra(id, '/disenos'), { partida }),
+  guardarMateriales: (id: string, d: MaterialesPartida) => pedir<VistaObra>('PUT', obra(id, '/materiales'), d),
+  aprobarCubicacion: (id: string, d: AprobarCubicacion) =>
+    pedir<VistaObra>('POST', obra(id, '/cubicaciones/aprobacion'), d),
   conversar: (id: string, mensaje: string) => pedir<VistaObra>('POST', obra(id, '/mensajes'), { mensaje }),
   responder: (id: string, propuesta: string, d: Decision) =>
     pedir<VistaObra>('POST', obra(id, `/propuestas/${propuesta}/respuesta`), d),
