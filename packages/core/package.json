@@ -1,0 +1,13 @@
+{
+  "name": "@aswo/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "node --experimental-strip-types --test test/agente.test.ts",
+    "demo": "node --experimental-strip-types demo/caso-demo.ts"
+  },
+  "devDependencies": { "typescript": "^5.9.2" }
+}

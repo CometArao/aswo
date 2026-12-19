@@ -1,17 +1,14 @@
-# Agente de abastecimiento: núcleo de cálculo
+# Núcleo de cálculo
 
-Convierte el texto de una especificación en una compra lista para aprobar: cubica con margen, revisa cotizaciones y reparte el pedido al menor costo total. El cálculo no tiene dependencias; solo la lectura del PDF usa `unpdf` (licencia MIT).
+Cubica con margen, revisa cotizaciones y reparte el pedido al menor costo total. No usa IA ni dependencias.
 
 ```
-npm install
-npm test        # pruebas
-npm run demo    # caso completo por consola, con datos simulados
+pnpm --filter @aswo/core test    # pruebas
+pnpm --filter @aswo/core demo    # caso completo por consola, con datos simulados
 ```
 
 | Archivo | Qué resuelve |
 |---|---|
-| `src/pdf.ts` | Texto del PDF separado por página |
-| `src/lectura.ts` | Lectura con IA y comprobación de cada cita contra el PDF |
 | `src/cubicacion.ts` | Capas del sistema, cantidades, margen, envases y fuentes |
 | `src/riesgos.ts` | Letra chica: validez, anticipo, flete, plazo y sustitutos |
 | `src/optimizador.ts` | Reparto exacto entre proveedores y ahorro |
@@ -19,7 +16,7 @@ npm run demo    # caso completo por consola, con datos simulados
 
 ## Decisiones
 
-- La IA solo lee y clasifica. Los números los calcula este código y cada uno cita su fuente.
+- Los números los calcula este código y cada uno cita su fuente.
 - Si falta un dato se pregunta; no se inventa.
 - El ahorro se compara con el mejor proveedor único que tenga todo. Si no existe, no se informa ahorro.
 - Las vistas por rol se arman en el servidor, para que nadie reciba datos que no le corresponden.
