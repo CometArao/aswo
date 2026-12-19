@@ -340,6 +340,8 @@ export class Obras {
     compra: object | null = null,
     consultas: Herramientas = {},
     viendoRecomendacion = false,
+    /** Solo si nadie de los nuestros llega a la comuna. */
+    cobertura: object | null = null,
   ): Promise<VistaObra> {
     const obra = await this.#obtener(quien, id);
     exigirLibre(obra);
@@ -362,6 +364,7 @@ export class Obras {
       nombre: SIN_NOMBRE.test(obra.nombre) ? null : obra.nombre,
       pedido: pedidoDe(obra),
       compra,
+      cobertura,
       paginas: obra.paginas,
       ficha: obra.ficha,
       avance: evaluar(obra.ficha),

@@ -24,6 +24,7 @@ import {
   empresaCompleta,
   faltaEnPedido,
   FORMAS_PAGO,
+  notaAfuera,
   PedirCotizacion,
   puntoDeDireccion,
   TIPOS_PEDIDO,
@@ -40,6 +41,7 @@ import { Mascota } from '../../ui/mascota';
 import { Aviso, Boton, CAJA, Campo, Cargando, CASILLA, TARJETA } from '../../ui/piezas';
 import { FormularioEmpresa } from '../cuentas/empresa';
 import { useUsuario } from '../cuentas/sesion';
+import { PanelAfuera, useAfuera } from './afuera';
 import { claveCotizaciones, useCotizaciones } from './flujo';
 import { usePedido } from './usar-obra';
 
@@ -485,6 +487,8 @@ function Recomendado({
       api.recomendarEnvio({ comuna: p.comuna!, despacho: p.despacho, obra: obra.id, pago: p.pago!, punto }),
     staleTime: 5 * 60_000,
   });
+  const afuera = useAfuera(data?.afuera);
+  const planes = data?.afuera ? (afuera.plan ? [afuera.plan] : []) : (data?.planes ?? []);
 
   const enviarPlan = async ({ tipo, horas, proveedores }: PlanEnvio): Promise<Resultado> => {
     const r = PedirCotizacion.safeParse({
@@ -492,11 +496,11 @@ function Recomendado({
       partidas: partidas.map(({ partida, huella }) => ({ partida, huella })),
       materiales: materiales.map(({ clave, cantidad }) => ({ clave, cantidad })),
       proveedores: proveedores.filter((x) => !x.correo).map((x) => x.id),
-      nuevos: proveedores.flatMap((x) => (x.correo ? [{ id: x.id, correo: x.correo }] : [])),
+      nuevos: proveedores.flatMap((x) => (x.correo ? [{ id: x.id, correo: x.correo, ...(x.propio ? { nombre: x.nombre } : {}) }] : [])),
       direccion: p.despacho ? `${p.calle}, ${p.comuna}` : null,
       fecha: p.fecha,
       horas,
-      notas: null,
+      notas: data?.afuera ? notaAfuera(p.comuna!) : null,
       pago: p.pago,
       tipo,
     });
@@ -512,7 +516,7 @@ function Recomendado({
     }
   };
 
-  const pendientes = (data?.planes ?? []).filter((x) => resultados[x.tipo]?.estado !== 'enviada');
+  const pendientes = planes.filter((x) => resultados[x.tipo]?.estado !== 'enviada');
   const empezar = useMutation({
     mutationKey: clavePedir(obra.id),
     onMutate: alEnviar,
@@ -578,7 +582,7 @@ function Recomendado({
       </div>
     );
   }
-  if (!data.planes.length) {
+  if (!data.planes.length && !data.afuera) {
     return (
       <div className="space-y-4">
         {regresar}
@@ -596,12 +600,34 @@ function Recomendado({
   return (
     <div className="space-y-4">
       {regresar}
-      <Titulo titulo={ambos ? 'Te recomiendo pedir por las dos vías' : 'Te recomiendo este pedido'}>
-        {ambos
+      <Titulo
+        titulo={
+          data.afuera
+            ? `No tengo proveedores en ${data.comuna}, pero busqué afuera`
+            : ambos
+              ? 'Te recomiendo pedir por las dos vías'
+              : 'Te recomiendo este pedido'
+        }
+      >
+        {data.afuera
+          ? 'Estos son los más cercanos a los que les puedo preguntar. Revisa a quién le pido antes de empezar.'
+          : ambos
           ? 'Mando las dos solicitudes a la vez, comparo lo que respondan y te digo cuál conviene.'
           : 'Para tu ubicación y forma de pago solo hay proveedores de este tipo.'}
       </Titulo>
 
+      {data.afuera ? (
+        <>
+          <PanelAfuera
+            comuna={data.comuna}
+            despacho={p.despacho}
+            afuera={data.afuera}
+            seleccion={afuera}
+            fijo={empezar.isPending || resultados.calzada?.estado === 'enviada'}
+          />
+          <Aviso error={resultados.calzada?.estado === 'error' ? resultados.calzada.error : null} />
+        </>
+      ) : null}
       <div className="grid gap-4 @2xl:grid-cols-2">
         {data.planes.map((x) => (
           <Plan
@@ -619,10 +645,12 @@ function Recomendado({
         <div className="min-w-0">
           <p className="text-lg font-bold text-marca">{fallaron ? 'Algo no salió' : '¿Empezamos?'}</p>
           <p className="text-sm text-tenue">
-            {fallaron
+            {data.afuera && !planes.length
+              ? 'Marca o agrega al menos un proveedor para poder pedir.'
+              : fallaron
               ? 'Puedes intentar de nuevo lo que falló: lo que ya salió no se repite.'
               : `Pido ${contar(total, 'material', 'materiales')} a ${contar(destinatarios, 'proveedor', 'proveedores')}, ${
-                  p.despacho ? `con despacho en ${p.comuna}` : 'con retiro en tienda'
+                  p.despacho ? `con despacho en ${p.comuna}` : data.afuera ? `para ${p.comuna}` : 'con retiro en tienda'
                 }, ${p.fecha ? `para el ${dia(p.fecha)}` : 'lo antes posible'}. No se compra nada sin tu aprobación.`}
           </p>
           {sinAprobar ? (

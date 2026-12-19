@@ -14,7 +14,12 @@ const ENVIO = {
   proveedores: z.array(z.uuid()),
   /** Ferreterías que todavía no están en ASWO. El correo puede haberlo escrito la persona. */
   nuevos: z.array(
-    z.object({ id: z.string().max(40), correo: z.string().trim().toLowerCase().pipe(z.email('Revisa el correo.').max(200)) }),
+    z.object({
+      id: z.string().max(40),
+      correo: z.string().trim().toLowerCase().pipe(z.email('Revisa el correo.').max(200)),
+      /** Solo si la agregó la persona y no está en el directorio. */
+      nombre: z.string().trim().min(2, 'Escribe el nombre de la ferretería.').max(120).optional(),
+    }),
   ),
   /** null = se retira en tienda. */
   direccion: z.string().trim().min(5, 'Escribe la dirección de entrega.').max(300).nullable(),
@@ -116,7 +121,7 @@ export interface PropuestaEnvio {
 export interface PlanEnvio {
   tipo: TipoPedido;
   /** Plazo para responder, en horas hábiles. */
-  horas: 4 | 24;
+  horas: 4 | 24 | 48;
   proveedores: Array<{
     id: string;
     nombre: string;
@@ -126,13 +131,50 @@ export interface PlanEnvio {
     km: number | null;
     comuna: string | null;
     precioLista: PrecioLista | null;
+    /** La agregó la persona: no está en el directorio. */
+    propio?: boolean;
   }>;
 }
+
+/** Alguien de otra zona, o de la zona pero sin correo conocido. */
+export interface CandidatoAfuera {
+  id: string;
+  nombre: string;
+  comuna: string | null;
+  direccion: string | null;
+  km: number | null;
+  /** Ya está en ASWO: recibe la solicitud sin escribir su correo. */
+  registrado: boolean;
+  practica: boolean;
+  /** null = no lo publica: la persona lo puede escribir. */
+  correo: string | null;
+  telefono: string | null;
+  web: string | null;
+  /** Marcado de entrada. La persona lo puede quitar. */
+  elegido: boolean;
+}
+
+/** Cuando nadie de los nuestros llega a la comuna. */
+export interface Afuera {
+  /** A quién pedirle: los de ASWO y las ferreterías con correo, por distancia. */
+  candidatos: CandidatoAfuera[];
+  /** Ferreterías de la zona que no publican su correo. */
+  sinCorreo: CandidatoAfuera[];
+  /** La clave de ASWO no deja escribirle a empresas reales. */
+  soloPractica: boolean;
+}
+
+/** Lo que se les explica a los proveedores de otra zona. */
+export const notaAfuera = (comuna: string) =>
+  `La entrega es en ${comuna}, fuera de tu zona habitual. Si puedes llegar, incluye el flete y el plazo de entrega, o indica flete por pagar. ` +
+  'Si no puedes, recházala y le avisamos al cliente.';
 
 /** Nadie recibe las dos solicitudes. Un plan sin proveedores no viene. */
 export interface RecomendacionEnvio {
   comuna: string;
   planes: PlanEnvio[];
+  /** Solo si no hay planes: alternativas de otras zonas. null = alguien de los nuestros llega. */
+  afuera: Afuera | null;
 }
 
 /** De dónde sale el proveedor. */
@@ -172,6 +214,8 @@ export interface Proveedor {
   credito?: boolean;
   minimo?: number | null;
   precioLista?: PrecioLista | null;
+  /** No dijo que llegue a la comuna y está demasiado lejos para suponerlo. */
+  lejos?: boolean;
 }
 
 export interface ItemCotizado {

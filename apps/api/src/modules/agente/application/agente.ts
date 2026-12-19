@@ -484,6 +484,8 @@ export class Agente {
       /** Lo medido en los planos, si los hay. */
       planos?: object | null;
       compra: object | null;
+      /** Nadie de los nuestros llega a la comuna, y lo que hay en otras zonas. */
+      cobertura?: object | null;
       turnos: Turno[];
     },
     herramientas: Herramientas = {},
@@ -508,6 +510,7 @@ export class Agente {
       `<pedido>\n${JSON.stringify({ ...obra.pedido, fecha: obra.pedido.fecha ?? 'lo antes posible' })}\n</pedido>`,
       ...(obra.planos ? [`<planos>\n${JSON.stringify(obra.planos)}\n</planos>`] : []),
       `<compra>\n${obra.compra ? JSON.stringify(obra.compra) : 'Todavía no se ha cotizado.'}\n</compra>`,
+      ...(obra.cobertura ? [`<cobertura>\n${JSON.stringify(obra.cobertura)}\n</cobertura>`] : []),
       `<nombre>${obra.nombre ?? 'Sin nombre'}</nombre>`,
       `<hoy>${hoy}</hoy>`,
     ].join('\n\n');
@@ -515,7 +518,7 @@ export class Agente {
     const iniciales: Turno[] = [{ rol: 'persona', texto: contexto }, ...obra.turnos.slice(-MEMORIA)];
     const resultados: string[] = [];
     const pasos: PasoAgente[] = [];
-    const revisar = (r: RespuestaIA) => revisarRespuesta(r, { ...obra, hoy, mensajesPersona, resultados: [JSON.stringify([obra.planos ?? '', mostradoBreve(obra.mostrados ?? [])]), ...resultados] });
+    const revisar = (r: RespuestaIA) => revisarRespuesta(r, { ...obra, hoy, mensajesPersona, resultados: [JSON.stringify([obra.planos ?? '', obra.cobertura ?? '', mostradoBreve(obra.mostrados ?? [])]), ...resultados] });
     const responder = async (turnos: Turno[]) => ({
       respuesta: await pedirJson(
         this.#ia,

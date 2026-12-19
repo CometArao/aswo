@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   COMUNAS,
+  comunaEn,
   empresaCompleta,
   faltaParaRecibir,
   MAX_MATERIALES,
@@ -39,6 +40,7 @@ import type { Herramientas } from '../../agente/domain/herramientas.ts';
 import type { Obras } from '../../especificacion/application/obras.ts';
 import { confirmaCancelar, pideCancelar } from '../../especificacion/domain/cancelar.ts';
 import { elegirNuevos, elegirRegistrados, RADIO_KM, repartirEnvio, resumirEnvio, sucursalCercana } from '../domain/armar-envio.ts';
+import { buscarAfuera } from '../domain/afuera.ts';
 import { FERRETERIAS_DEMO_SANTIAGO } from '../domain/ubicaciones-santiago.ts';
 import { impedimentoCompra } from '../domain/comprable.ts';
 import { cotizables } from '../domain/cotizables.ts';
@@ -167,6 +169,11 @@ export interface RepositorioCotizaciones {
   olvidarAvisos(id: string, claves: string[]): Promise<void>;
 }
 
+/** Todo Chile cabe en este radio. */
+const TODO_CHILE_KM = 4_500;
+/** Lo que se sabe de una comuna cambia poco: no se le pregunta a ASWO en cada mensaje. */
+const MEMORIA_COBERTURA_MS = 10 * 60_000;
+
 export const INCIERTO = 'No sabemos si ASWO recibió la solicitud. Revísalo en ASWO antes de enviar otra.';
 
 export class Cotizaciones {
@@ -250,7 +257,49 @@ export class Cotizaciones {
       this.armar({ ...d, tipo: 'rapido' }, quien),
       this.armar({ ...d, tipo: 'calzada' }, quien),
     ]);
-    return { comuna: d.comuna, planes: repartirEnvio(rapido, calzada, d.pago) };
+    // Con proveedores de ASWO en la zona no se le escribe a empresas que no lo conocen.
+    const hay = [...rapido.registrados, ...calzada.registrados].some((r) => r.elegido);
+    const propios = (p: PropuestaEnvio) => (hay ? { ...p, nuevos: [] } : p);
+    const planes = repartirEnvio(propios(rapido), propios(calzada), d.pago);
+    if (planes.length) return { comuna: d.comuna, planes, afuera: null };
+    const directorio = await this.#directorio.cerca(rapido.origen, TODO_CHILE_KM);
+    return {
+      comuna: d.comuna,
+      planes,
+      afuera: buscarAfuera(rapido.registrados, directorio, rapido.origen, rapido.soloPractica, d.pago),
+    };
+  }
+
+  readonly #coberturas = new Map<string, { hasta: number; datos: object | null }>();
+
+  /**
+   * Lo que el agente debe saber cuando nadie llega a la comuna que nombró la persona, o a la del pedido.
+   * null = alguien llega, todavía no se sabe la comuna o ya se pidió. Si ASWO no responde, se sigue sin esto.
+   */
+  async cobertura(quien: Usuario, obraId: string, mensaje: string, yaSePidio: boolean): Promise<object | null> {
+    if (yaSePidio) return null;
+    const { pedido } = await this.#obras.ver(quien, obraId);
+    const comuna = comunaEn(mensaje) || pedido.comuna;
+    if (!comuna) return null;
+    const clave = `${comuna}|${pedido.despacho}`;
+    const guardada = this.#coberturas.get(clave);
+    if (guardada && guardada.hasta > Date.now()) return guardada.datos;
+    try {
+      const { afuera } = await this.recomendar({ comuna, despacho: pedido.despacho }, quien);
+      const datos = afuera && {
+        comuna,
+        proveedoresQueLlegan: 0,
+        alternativasDeAfuera: afuera.candidatos
+          .filter((c) => c.elegido)
+          .map(({ nombre, comuna: de, km }) => ({ nombre: sinDemo(nombre), comuna: de, distanciaKm: km })),
+        ferreteriasDeLaZonaSinCorreo: afuera.sinCorreo.map((c) => c.nombre),
+      };
+      this.#coberturas.set(clave, { hasta: Date.now() + MEMORIA_COBERTURA_MS, datos });
+      return datos;
+    } catch (e) {
+      console.warn('No se pudo revisar la cobertura', comuna, e instanceof Error ? e.message : e);
+      return null;
+    }
   }
 
   /** Si este ASWO todavía no las expone, se sigue sin ellas. */
@@ -309,10 +358,21 @@ export class Cotizaciones {
             detalle: 'Falta saber la comuna',
           };
         }
-        const { registrados, nuevos } = await this.armar(
-          { comuna: pedido.comuna, despacho: pedido.despacho, obra: obraId, ...(pedido.pago ? { pago: pedido.pago } : {}) },
-          quien,
-        );
+        const destino = { comuna: pedido.comuna, despacho: pedido.despacho, obra: obraId, ...(pedido.pago ? { pago: pedido.pago } : {}) };
+        const armado = await this.armar(destino, quien);
+        const { nuevos } = armado;
+        const registrados = armado.registrados.filter((p) => !p.lejos && !/^Despacha a |^No ofrece despacho/.test(p.motivo) || p.elegido);
+        if (!registrados.length && !nuevos.some((n) => n.elegido)) {
+          const datos = await this.cobertura(quien, obraId, '', false);
+          const cuantas = (datos as { alternativasDeAfuera?: unknown[] } | null)?.alternativasDeAfuera?.length ?? 0;
+          return {
+            datos: datos ?? { comuna: pedido.comuna, proveedoresQueLlegan: 0 },
+            titulo: `Buscó ferreterías para ${pedido.comuna}`,
+            detalle: cuantas
+              ? `Ninguna de las nuestras llega. Encontró ${cuantas} de otras zonas`
+              : 'Ninguna puede recibir el pedido',
+          };
+        }
         const proveedores = registrados.slice(0, 10).map((p) => ({
           nombre: p.nombre,
           distanciaKm: p.km == null ? null : Math.round(p.km * 10) / 10,
@@ -506,8 +566,8 @@ export class Cotizaciones {
       throw new ErrorNegocio('invalido', 'La clave de ASWO solo permite ferreterías de práctica.');
     }
     const fichas = await this.#directorio.buscar(pedidos.map((n) => n.id));
-    return pedidos.map(({ id, correo }) => {
-      const f = fichas.find((x) => x.id === id);
+    return pedidos.map(({ id, correo, nombre }) => {
+      const f = fichas.find((x) => x.id === id) ?? (nombre ? { nombre, telefono: null } : null);
       if (!f) throw new ErrorNegocio('invalido', 'Una ferretería ya no está disponible. Actualiza la lista.');
       return { id, nombre: f.nombre, practica: false, nuevo: true, telefono: f.telefono, enlace: null, correo };
     });
@@ -843,6 +903,7 @@ export const sinPagosInformados = (e: EstadoOrden, { pagos }: Compra): EstadoOrd
   pagos.some((p) => p.tipo === e.porPagar?.tipo || p.tipo === 'total') ? { ...e, porPagar: null } : e;
 
 const NOMBRE_TIPO = { rapido: 'el pedido rápido', calzada: 'la compra calzada' } as const;
+const sinDemo = (nombre: string) => nombre.replace(/\s*\(Demo\)$/, '');
 const pesos = (n: number) => `$${Math.round(n).toLocaleString('es-CL')}`;
 
 /** Los mismos materiales en el mismo envío: uno como pedido rápido y otro como compra calzada. */

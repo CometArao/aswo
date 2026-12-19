@@ -24,6 +24,8 @@ const NUEVOS_VISIBLES = 12;
 /** Cupo de ferreterías del reparto automático marcadas de entrada: el resto queda para la vitrina a pedido. */
 const AUTOMATICAS_ELEGIDAS = 3;
 export const RADIO_KM = 50;
+/** Hasta aquí se supone que llega quien no informó su zona. Más lejos, hay que preguntarle. */
+const CERCA_KM = 150;
 
 const plano = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
 const pesos = (n: number) => `$${Math.round(n).toLocaleString('es-CL')}`;
@@ -70,10 +72,19 @@ export function elegirRegistrados(
     return { ...ev, nivel: Math.min(nivel, 3), motivo: [...lista, ev.motivo, ...notas].join(' · ') };
   };
 
+  const informa = (p: Proveedor) =>
+    p.zonas.map(plano).some((z) => zonas.some((x) => z.includes(x)) || z === 'todo chile' || z === 'nacional');
+  /** Solo cuenta la distancia si no dijo dónde despacha. Sin distancia conocida, tampoco se supone que llega. */
+  const lejos = (p: Proveedor) =>
+    destino.desde !== undefined && !esRm && (p.km == null || p.km > CERCA_KM) && (!p.zonas.length || !destino.despacho) && !informa(p);
+
   const evaluar = (p: Proveedor): { nivel: number; motivo: string; calza: boolean } => {
     const mod = p.modalidad ?? 'ambas';
     const calza = calzaConTipo(mod, destino.tipo);
     const modTxt = MODALIDADES_FERRETERIA[mod];
+    if (lejos(p)) {
+      return { nivel: 3, motivo: p.km == null ? 'No informó si llega a tu zona' : `Está a ${Math.round(p.km)} km`, calza };
+    }
     if (!destino.despacho) {
       return { nivel: calza ? 0 : 1, motivo: `Retiro en tienda · ${modTxt}`, calza };
     }
@@ -81,8 +92,7 @@ export function elegirRegistrados(
     if (!p.zonas.length) {
       return { nivel: calza ? 1 : 2, motivo: `${modTxt} · confirma despacho al cotizar`, calza };
     }
-    const si = p.zonas.map(plano).some((z) => zonas.some((x) => z.includes(x)) || z === 'todo chile' || z === 'nacional');
-    return si
+    return informa(p)
       ? { nivel: calza ? 0 : 1, motivo: `Despacha a ${destino.comuna} · ${modTxt}`, calza }
       : { nivel: 3, motivo: `Despacha a ${p.zonas.join(', ')}`, calza };
   };
@@ -109,7 +119,7 @@ export function elegirRegistrados(
       total += 1;
       if (automatica) automaticas += 1;
     }
-    return { ...p, motivo: ev.motivo, mejorOpcion: ev.nivel <= 1 && ev.calza && i < 2, elegido };
+    return { ...p, motivo: ev.motivo, mejorOpcion: ev.nivel <= 1 && ev.calza && i < 2, elegido, lejos: lejos(p) };
   });
 }
 

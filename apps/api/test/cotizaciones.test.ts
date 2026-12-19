@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, test } from 'node:test';
-import { faltaParaRecibir, PedirCotizacion, type Pago, type Usuario } from '@aswo/contracts';
+import { notaAfuera, faltaParaRecibir, PedirCotizacion, type Pago, type Usuario } from '@aswo/contracts';
 import { Agente } from '../src/modules/agente/application/agente.ts';
 import { Cotizaciones } from '../src/modules/cotizacion/application/cotizaciones.ts';
 import { AswoPartner } from '../src/modules/cotizacion/infrastructure/aswo-partner.ts';
@@ -595,4 +595,86 @@ test('cancelar cierra la solicitud en los dos lados, una vez, y ya no se compra'
   const c = await ver();
   assert.deepEqual([c.estado, c.cancelada?.por, c.compra], ['cancelada', ana.nombre, null]);
   await assert.rejects(cotizaciones.comprar(ana, id, { oferta: 'x', total: 1 }), /cancelada/);
+});
+
+test('en una comuna sin proveedores busca afuera y les pide por correo', async () => {
+  const antes = { automaticas, soloPractica, alCrear };
+  const DON_RAUL = randomUUID();
+  automaticas = [
+    {
+      id: DON_RAUL,
+      name: 'Don Raúl',
+      sectors: [],
+      delivery_regions: [],
+      offers_delivery: true,
+      offers_credit: true,
+      min_order_amount: null,
+      is_sandbox: true,
+      reachable: true,
+      can_send: true,
+      branches: [{ address: 'Matta 100, Santiago', lat: -33.46, lng: -70.64 }],
+    },
+  ];
+  soloPractica = false;
+  alCrear = 201;
+  const f = { direccion: null, telefono: null, web: null };
+  await directorio.reemplazar([
+    { ...f, id: 'node/10', nombre: 'Del Puerto', comuna: 'Arica', lat: -18.48, lon: -70.31, correo: null },
+    { ...f, id: 'node/11', nombre: 'Easy', comuna: 'Arica', lat: -18.48, lon: -70.31, correo: null },
+    { ...f, id: 'node/12', nombre: 'Del Norte', comuna: 'Iquique', lat: -20.21, lon: -70.15, correo: 'ventas@norte.cl' },
+    { ...f, id: 'node/13', nombre: 'Del Norte 2', comuna: 'Calama', lat: -22.45, lon: -68.93, correo: 'ventas@norte.cl' },
+    { ...f, id: 'node/14', nombre: 'Capital', comuna: 'Santiago', lat: -33.45, lon: -70.65, correo: 'ventas@capital.cl' },
+  ]);
+  try {
+    const destino = { comuna: 'Arica', despacho: true, pago: 'contado' as const };
+    const r = await cotizaciones.recomendar(destino, ana);
+    assert.deepEqual(r.planes, []);
+    const nombres = r.afuera!.candidatos.map((c) => c.nombre);
+    assert.equal(nombres[0], 'Del Norte');
+    assert.ok(nombres.includes('Don Raúl') && nombres.includes('Capital') && !nombres.includes('Del Norte 2'));
+    assert.ok(r.afuera!.candidatos.every((c) => c.elegido));
+    assert.deepEqual(r.afuera!.sinCorreo.map((c) => c.nombre), ['Del Puerto']);
+    // Cerca de los nuestros no se sale a buscar, ni se le escribe a quien no nos conoce.
+    const cerca = await cotizaciones.recomendar({ ...destino, comuna: 'Santiago' }, ana);
+    assert.equal(cerca.afuera, null);
+    assert.ok(cerca.planes.flatMap((p) => p.proveedores).every((p) => !p.correo));
+
+    // Sin permiso para escribirle a empresas reales, quedan a la vista pero sin marcar.
+    soloPractica = true;
+    const practica = (await cotizaciones.recomendar(destino, ana)).afuera!;
+    assert.deepEqual(practica.candidatos.filter((c) => c.elegido).map((c) => c.registrado), practica.candidatos.filter((c) => c.registrado).map(() => true));
+    soloPractica = false;
+
+    // El agente lo sabe apenas la persona nombra la comuna.
+    const norte = (await obras.crear(ana, 'Bodega norte')).id;
+    await obras.guardarEnLista(ana, norte, [linea]);
+    const sabe = (await cotizaciones.cobertura(ana, norte, 'Necesito materiales para un radier en la zona de ARICA', false)) as {
+      comuna: string;
+      alternativasDeAfuera: Array<{ nombre: string }>;
+    };
+    assert.equal(sabe.comuna, 'Arica');
+    assert.equal(sabe.alternativasDeAfuera[0]!.nombre, 'Del Norte');
+    assert.equal(await cotizaciones.cobertura(ana, norte, 'Es en Santiago', false), null);
+    assert.equal(await cotizaciones.cobertura(ana, norte, 'Arica', true), null);
+
+    // Una que agregó la persona, con su nombre. Sin nombre y fuera del directorio, no.
+    const envio = await pedido({
+      partidas: [],
+      materiales: [{ clave: 'p1', cantidad: 4 }],
+      proveedores: [],
+      nuevos: [{ id: randomUUID(), correo: 'ventas@nueva.cl', nombre: 'La de mi primo' }],
+      horas: 48,
+      notas: notaAfuera('Arica'),
+    });
+    await assert.rejects(
+      cotizaciones.pedir(ana, norte, { ...envio, nuevos: [{ id: randomUUID(), correo: 'x@y.cl' }] }),
+      /ya no está disponible/,
+    );
+    const c = await cotizaciones.pedir(ana, norte, envio);
+    assert.deepEqual([c.estado, c.proveedores[0]!.nombre], ['enviada', 'La de mi primo']);
+    assert.match(String(recibidas.at(-1)!.notes), /La entrega es en Arica.*flete/);
+    assert.equal(recibidas.at(-1)!.responseHours, 48);
+  } finally {
+    ({ automaticas, soloPractica, alCrear } = antes);
+  }
 });

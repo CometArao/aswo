@@ -222,7 +222,8 @@ export class ObrasController {
       this.cotizaciones.situacion(quien, id),
       this.cotizaciones.consultas(quien, id),
     ]);
-    return this.obras.conversar(quien, id, mensaje, situacion, consultas, viendoRecomendacion);
+    const cobertura = await this.cotizaciones.cobertura(quien, id, mensaje, situacion !== null);
+    return this.obras.conversar(quien, id, mensaje, situacion, consultas, viendoRecomendacion, cobertura);
   }
 
   /** Se pregunta seguido mientras el agente responde, para mostrar lo que va haciendo. */
