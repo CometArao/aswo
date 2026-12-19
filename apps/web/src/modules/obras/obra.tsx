@@ -1,0 +1,80 @@
+import { ArrowLeft, RotateCw } from 'lucide-react';
+import { useState } from 'react';
+import { Link, useParams } from 'react-router';
+import { api } from '../../lib/api';
+import { Aviso, Boton, Cargando } from '../../ui/piezas';
+import { PanelAgente } from './agente';
+import { Ficha } from './ficha';
+import { useCambiarObra, useObra } from './usar-obra';
+
+const VISTAS = { ficha: 'Ficha', agente: 'Agente' } as const;
+
+export function PaginaObra() {
+  const { id = '' } = useParams();
+  const { data: obra, error } = useObra(id);
+  const leer = useCambiarObra(id, () => api.leerDeNuevo(id));
+  // En celular se ve una a la vez; en pantalla grande, las dos.
+  const [vista, setVista] = useState<keyof typeof VISTAS>('ficha');
+
+  return (
+    <main className="mx-auto w-full max-w-7xl space-y-4 p-4">
+      <div className="flex items-center gap-2">
+        <Link
+          to="/obras"
+          aria-label="Volver a las obras"
+          className="-ml-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg hover:bg-white"
+        >
+          <ArrowLeft size={20} />
+        </Link>
+        <h1 className="min-w-0 truncate text-xl font-bold">{obra?.nombre ?? 'Obra'}</h1>
+      </div>
+
+      {!obra ? error ? <Aviso error={error} /> : <Cargando /> : null}
+
+      {obra?.estado === 'leyendo' ? (
+        <div className="rounded-xl border border-borde bg-white">
+          <Cargando texto={`Leyendo ${obra.paginas} páginas. Puede tardar unos minutos; puedes salir y volver.`} />
+        </div>
+      ) : null}
+
+      {obra?.estado === 'error' ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm">
+          <p className="text-red-700">
+            <strong>No se pudo leer el documento.</strong> {obra.error} También puedes completar la ficha a mano.
+          </p>
+          <Boton estilo="borde" cargando={leer.isPending} onClick={() => leer.mutate(undefined)}>
+            <RotateCw size={16} aria-hidden />
+            Leer de nuevo
+          </Boton>
+          <Aviso error={leer.error} />
+        </div>
+      ) : null}
+
+      {obra && obra.estado !== 'leyendo' ? (
+        <>
+          <div className="grid grid-cols-2 gap-1 rounded-lg bg-borde p-1 lg:hidden">
+            {Object.entries(VISTAS).map(([clave, nombre]) => (
+              <button
+                key={clave}
+                type="button"
+                aria-pressed={vista === clave}
+                onClick={() => setVista(clave as keyof typeof VISTAS)}
+                className={`min-h-11 rounded-md text-sm font-semibold ${vista === clave ? 'bg-white' : 'text-tenue'}`}
+              >
+                {nombre}
+              </button>
+            ))}
+          </div>
+          <div className="grid items-start gap-5 lg:grid-cols-[1fr_26rem]">
+            <div className={`min-w-0 ${vista === 'ficha' ? '' : 'hidden lg:block'}`}>
+              <Ficha obra={obra} />
+            </div>
+            <div className={`min-w-0 lg:sticky lg:top-4 ${vista === 'agente' ? '' : 'hidden lg:block'}`}>
+              <PanelAgente obra={obra} />
+            </div>
+          </div>
+        </>
+      ) : null}
+    </main>
+  );
+}
