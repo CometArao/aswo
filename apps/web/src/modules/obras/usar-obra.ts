@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
-import { PEDIDO_VACIO, sumarLineas, type CambioPedido, type LineaLista, type VistaObra } from '@aswo/contracts';
+import { PEDIDO_VACIO, mismoMaterial, sumarLineas, type CambioPedido, type LineaLista, type VistaObra } from '@aswo/contracts';
 import { api } from '../../lib/api';
 
 /**
@@ -83,6 +83,18 @@ export function useLista(id: string) {
     },
     quitar: (clave: string) =>
       editar({ lista: lista().filter((x) => x.clave !== clave) }, () => api.quitarDeLista(id, clave)),
+  };
+}
+
+/** Lo que la persona no necesita: el agente no se lo vuelve a recomendar. */
+export function useDescartes(id: string) {
+  const { error, actual, editar } = useEdicion(id);
+  return {
+    error,
+    descartar(nombre: string, descartar = true) {
+      const otros = (actual()?.descartados ?? []).filter((x) => !mismoMaterial(x, nombre));
+      editar({ descartados: descartar ? [...otros, nombre] : otros }, () => api.descartar(id, { nombre, descartar }));
+    },
   };
 }
 

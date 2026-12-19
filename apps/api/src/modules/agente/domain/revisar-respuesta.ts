@@ -1,4 +1,4 @@
-import { comunaEn, type Ficha, type LineaLista, type Pedido, type RespuestaIA } from '@aswo/contracts';
+import { comunaEn, estaDescartado, type Ficha, type LineaLista, type Pedido, type RespuestaIA } from '@aswo/contracts';
 import { citaExiste, lecturasDe, numerosDe, numerosEscritos } from '../../especificacion/domain/citas.ts';
 import { datoDe } from '../../especificacion/domain/ficha.ts';
 import { revisarLimites } from './guardia.ts';
@@ -8,6 +8,8 @@ export interface Contexto {
   ficha: Ficha;
   /** Materiales que la persona ya eligió. */
   lista: LineaLista[];
+  /** Lo que la persona no quiere que le recomienden. */
+  descartados?: string[];
   pedido: Pedido;
   /** Cotizaciones y compra de la obra, si ya hay. */
   compra: object | null;
@@ -93,6 +95,12 @@ export function revisarRespuesta(r: RespuestaIA, ctx: Contexto): string[] {
   if (r.agregar && (r.tipo !== 'materiales' || !pidioAgregar(ctx.mensajesPersona.at(-1) ?? ''))) {
     errores.push('"agregar" va en true solo si la persona pidió agregar o comprar materiales en su último mensaje.');
   }
+
+  // Si lo pide de nuevo, vuelve a servir.
+  const vetados = pidioAgregar(ctx.mensajesPersona.at(-1) ?? '')
+    ? []
+    : r.materiales.filter((m) => estaDescartado(m.nombre, ctx.descartados ?? [])).map((m) => m.nombre);
+  if (vetados.length) errores.push(`La persona no quiere que consideres: ${vetados.join(', ')}. Sácalos de "materiales".`);
 
   const grupos = [ctx.ficha.obra, ...ctx.ficha.partidas.map((p) => p.datos)];
   const valores = grupos.flatMap((g) => Object.values(g)).flatMap((d) => ('valor' in d ? [d.valor] : []));

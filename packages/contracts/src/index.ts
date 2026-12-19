@@ -2,6 +2,7 @@ export * from './ficha.ts';
 export * from './agente.ts';
 export * from './analisis-eett.ts';
 export * from './cuentas.ts';
+export * from './descartes.ts';
 export * from './lista.ts';
 export * from './carga.ts';
 export * from './empresa.ts';

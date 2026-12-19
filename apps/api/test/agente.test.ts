@@ -39,6 +39,7 @@ const RESPUESTA: RespuestaIA = {
   materiales: [],
   agregar: false,
   cambios: [],
+  noConsiderar: [],
   pedido: null,
   nombre: null,
   panel: null,
@@ -547,6 +548,39 @@ test('cambia la lista cuando la persona lo pide: quita, ajusta, reemplaza y vac�
   assert.deepEqual([falta.m.cambios.length, falta.m.sinCambiar.length], [0, 1]);
 
   assert.deepEqual((await pide('quita todo')).lista, []);
+});
+
+test('lo que la persona no necesita no se le vuelve a recomendar', async () => {
+  const sugiere = (...nombres: string[]) => ({
+    ...RESPUESTA,
+    tipo: 'materiales',
+    mensaje: 'Te sugiero esto.',
+    herramienta: null,
+    materiales: nombres.map((nombre) => ({ nombre, busqueda: nombre.toLowerCase(), motivo: 'Para el baño.', cantidad: null })),
+  });
+  const { ia, pedidos } = iaFija(
+    sugiere('Inodoro', 'Lavamanos'),
+    { ...RESPUESTA, mensaje: '¿Qué cerámica prefieres?', noConsiderar: ['Espejo'], herramienta: null },
+    // Insiste con lo descartado: se le devuelve.
+    sugiere('Inodoros one piece', 'Fragüe'),
+    sugiere('Flexible para inodoro', 'Fragüe'),
+    { ...sugiere('Inodoro'), agregar: true },
+  );
+  const obras = await obrasCon(ia);
+  const { id } = await obras.crearSinDocumento();
+  await obras.conversar(id, 'materiales para un baño');
+  assert.deepEqual((await obras.descartar(id, 'Inodoro')).descartados, ['Inodoro']);
+  const repetido = await obras.descartar(id, 'inodoros');
+  assert.equal(repetido.mensajes.filter((m) => m.hito === 'descarte').length, 1);
+  assert.deepEqual((await obras.conversar(id, 'el espejo ya lo tengo')).descartados, ['Inodoro', 'Espejo']);
+
+  const v = await obras.conversar(id, '¿qué me falta?');
+  assert.match(pedidos[2]!.turnos[0]!.texto, /<no_considerar>\n\["Inodoro","Espejo"\]/);
+  assert.match(pedidos[3]!.turnos.at(-1)!.texto, /no quiere que consideres: Inodoros one piece/);
+  assert.deepEqual(v.mensajes.at(-1)!.recomendados.map((r) => r.nombre), ['Flexible para inodoro', 'Fragüe']);
+
+  assert.deepEqual((await obras.descartar(id, 'Espejo', false)).descartados, ['Inodoro']);
+  assert.deepEqual((await obras.conversar(id, 'agrega un inodoro')).descartados, []);
 });
 
 test('los cambios a la lista solo salen de lo que pidió la persona', () => {

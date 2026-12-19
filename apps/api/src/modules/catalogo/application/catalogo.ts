@@ -10,10 +10,13 @@ import {
   type ResultadoCatalogo,
 } from '@aswo/contracts';
 import { consultas } from '../domain/busqueda.ts';
+import { soloMaterial } from '../domain/material.ts';
 import { consultaCompleta, consultaParecida, elegirExacto, elegirParecido } from '../domain/cruce.ts';
 
 const POR_PAGINA = 20;
 const DESTACADOS = 4;
+/** Entre cuántos se eligen los que son de verdad el material. */
+const A_REVISAR = 80;
 
 export interface FiltroCatalogo {
   tienda?: string | undefined;
@@ -51,6 +54,27 @@ export class Catalogo {
   }
 
   /** Si nada tiene todas las palabras, entrega los parecidos: las tiendas no escriben todas igual. */
+  /**
+   * Lo que se le recomienda a la persona: solo productos que son el material, no sus accesorios.
+   * Se busca con las palabras de la IA y, si no hay, con el nombre del material. Vacío = no está.
+   */
+  async recomendar(busqueda: string, nombre = busqueda): Promise<Producto[]> {
+    for (const texto of new Set([busqueda, nombre])) {
+      const hallados = soloMaterial(texto, await this.#candidatosDe(texto));
+      if (hallados.length) return hallados;
+    }
+    return [];
+  }
+
+  async #candidatosDe(texto: string): Promise<Producto[]> {
+    const c = consultas(texto);
+    if (!c.length) return [];
+    const filtro = { desde: 0, limite: A_REVISAR };
+    const completos = await this.#repo.buscar(c, { ...filtro, minimo: c.length });
+    if (completos.length || c.length === 1) return completos;
+    return this.#repo.buscar(c, { ...filtro, minimo: Math.ceil(c.length / 2) });
+  }
+
   async buscar({ q, tienda, familia, orden, pagina }: BuscarProductos): Promise<ResultadoCatalogo> {
     const filtro = {
       tienda,

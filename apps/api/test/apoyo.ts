@@ -42,6 +42,7 @@ export async function armar(ia: ModeloIA, leerPdf: (a: Uint8Array) => Promise<st
     guardarDato: (obra: string, d: DatoPersona) => obras.guardarDato(quien, obra, d),
     sumarPartida: (obra: string, p: NuevaPartida) => obras.sumarPartida(quien, obra, p),
     guardarEnLista: (obra: string, ...l: LineaLista[]) => obras.guardarEnLista(quien, obra, l),
+    descartar: (obra: string, nombre: string, descartar = true) => obras.descartar(quien, obra, { nombre, descartar }),
     quitarDeLista: (obra: string, clave: string) => obras.quitarDeLista(quien, obra, clave),
     subirPlanos: (obra: string, archivos: Array<{ nombre: string; texto: string }>) =>
       obras.subirPlanos(quien, obra, archivos),

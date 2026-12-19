@@ -18,6 +18,7 @@ import {
   CambioParametroPlano,
   CambioPedido,
   DatoPersona,
+  Descarte,
   Decision,
   DisenoAprobado,
   LineasLista,
@@ -174,6 +175,11 @@ export class ObrasController {
   @Put(':id/lista')
   guardarEnLista(@Quien() quien: Usuario, @Param('id', ParseUUIDPipe) id: string, @Body() cuerpo: unknown) {
     return this.obras.guardarEnLista(quien, id, validar(LineasLista, cuerpo).lineas);
+  }
+
+  @Put(':id/descartes')
+  descartar(@Quien() quien: Usuario, @Param('id', ParseUUIDPipe) id: string, @Body() cuerpo: unknown) {
+    return this.obras.descartar(quien, id, validar(Descarte, cuerpo));
   }
 
   @Delete(':id/lista/:clave')

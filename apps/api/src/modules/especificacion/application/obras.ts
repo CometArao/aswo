@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   comunaEn,
+  mismoMaterial,
   lineaDeProducto,
   MAX_MATERIALES,
   PEDIDO_VACIO,
@@ -10,6 +11,7 @@ import {
   type CambioParametroPlano,
   type CambioPedido,
   type DatoPersona,
+  type Descarte,
   type Decision,
   type EstadoObra,
   type Ficha,
@@ -61,6 +63,8 @@ export interface TurnoGuardado extends Turno {
   /** Avance de la persona en las pantallas. No se le manda a la IA: ya recibe la lista, el pedido y la compra. */
   hito?: Hito;
   panel?: Panel;
+  /** Material que la persona descartó, o que quiso de vuelta. */
+  descarte?: Descarte;
   propuestaId?: string | null;
   recomendados?: Recomendado[];
   /** Materiales que se sumaron a la lista porque la persona lo pidió. */
@@ -134,7 +138,7 @@ export class Obras {
   readonly #agente: Agente;
   readonly #leerPdf: LeerPdf;
   readonly #extraerPdf?: ExtraerPdf;
-  readonly #catalogo: Pick<Catalogo, 'buscar'>;
+  readonly #catalogo: Pick<Catalogo, 'buscar' | 'recomendar'>;
   /** Lo que va consultando el agente mientras responde, por obra. Se borra al terminar. */
   readonly #enCurso = new Map<string, AgenteEnCurso>();
 
@@ -142,7 +146,7 @@ export class Obras {
     repo: RepositorioObras,
     agente: Agente,
     leerPdf: LeerPdf,
-    catalogo: Pick<Catalogo, 'buscar'>,
+    catalogo: Pick<Catalogo, 'buscar' | 'recomendar'>,
     extraerPdf?: ExtraerPdf,
   ) {
     this.#repo = repo;
@@ -337,6 +341,7 @@ export class Obras {
       ficha: obra.ficha,
       avance: evaluar(obra.ficha),
       lista: obra.lista,
+      descartados: descartadosDe(obra),
       planos: planosBreve(obra),
       turnos: [...obra.turnos.filter((t) => !t.hito), pregunta],
     };
@@ -406,6 +411,7 @@ export class Obras {
       materiales: [],
       agregar: false,
       cambios: [],
+      noConsiderar: [],
       pedido: null,
       nombre: null,
       panel,
@@ -439,7 +445,7 @@ export class Obras {
     return Promise.all(
       materiales.map(async ({ busqueda, ...m }) => ({
         ...m,
-        opciones: (await this.#catalogo.buscar({ q: busqueda, pagina: 1 })).productos.slice(0, OPCIONES),
+        opciones: (await this.#catalogo.recomendar(busqueda, m.nombre)).slice(0, OPCIONES),
       })),
     );
   }
@@ -498,6 +504,19 @@ export class Obras {
 
   quitarDeLista(quien: Usuario, id: string, clave: string): Promise<VistaObra> {
     return this.#cambiarLista(quien, id, (lista) => lista.filter((l) => l.clave !== clave));
+  }
+
+  /** Lo que la persona no necesita no se le vuelve a recomendar. Queda en la conversación y se puede devolver. */
+  async descartar(quien: Usuario, id: string, d: Descarte): Promise<VistaObra> {
+    const texto = d.descartar ? `No voy a considerar: ${d.nombre}.` : `Vuelvo a considerar: ${d.nombre}.`;
+    const turno: TurnoGuardado = { rol: 'persona', aviso: true, hito: 'descarte', texto, panel: 'materiales', descarte: d };
+    return vista(
+      existente(
+        await this.#repo.actualizar(quien.empresa.id, id, (o) =>
+          descartadosDe(o).some((x) => mismoMaterial(x, d.nombre)) === d.descartar ? o : { ...o, turnos: [...o.turnos, turno] },
+        ),
+      ),
+    );
   }
 
   /** La lista no depende del documento: se puede cambiar mientras la IA lo lee. */
@@ -768,6 +787,24 @@ function lineasPedidas(recomendados: Recomendado[], lista: LineaLista[]): LineaL
   return nuevas;
 }
 
+/** Se arma desde la conversación: lo último que dijo la persona sobre cada material es lo que vale. */
+function descartadosDe({ turnos }: Pick<Obra, 'turnos'>): string[] {
+  let fuera: string[] = [];
+  const devolver = (nombre: string) => (fuera = fuera.filter((x) => !mismoMaterial(x, nombre)));
+  const sacar = (nombre: string) => {
+    devolver(nombre);
+    fuera.push(nombre);
+  };
+  for (const t of turnos) {
+    if (t.descarte) (t.descarte.descartar ? sacar : devolver)(t.descarte.nombre);
+    if (t.rol !== 'agente') continue;
+    const r = JSON.parse(t.texto) as Partial<RespuestaIA>;
+    if (r.agregar) r.materiales?.forEach((m) => devolver(m.nombre));
+    r.noConsiderar?.forEach(sacar);
+  }
+  return fuera;
+}
+
 /** Lo que el agente anotó del pedido, sin los datos que la persona no dijo. */
 function anotadoEn({ pedido }: RespuestaIA): CambioPedido | null {
   const dichos = Object.entries(pedido ?? {}).filter(([, v]) => v !== null);
@@ -842,6 +879,7 @@ const vista = (o: Obra): VistaObra => {
     mensajes: o.turnos.map(aMensaje),
     descartes: o.descartes,
     lista: o.lista,
+    descartados: descartadosDe(o),
     pedido: pedidoDe(o),
     lecturaProgreso: o.lecturaProgreso ?? null,
     analisis: o.analisis ?? null,

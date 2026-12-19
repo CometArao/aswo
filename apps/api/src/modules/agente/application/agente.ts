@@ -466,6 +466,8 @@ export class Agente {
       ficha: Ficha;
       avance: Avance;
       lista: LineaLista[];
+      /** Materiales que la persona no quiere que le recomienden. */
+      descartados?: string[];
       pedido: Pedido;
       /** Lo medido en los planos, si los hay. */
       planos?: object | null;
@@ -488,6 +490,7 @@ export class Agente {
       `<ficha>\n${JSON.stringify(fichaBreve(obra.ficha))}\n</ficha>`,
       `<pendientes>\n${JSON.stringify(avanceBreve(obra.avance))}\n</pendientes>`,
       `<lista>\n${JSON.stringify(obra.lista.map(({ nombre, cantidad, unidad }, i) => ({ n: i + 1, nombre, cantidad, unidad })))}\n</lista>`,
+      ...(obra.descartados?.length ? [`<no_considerar>\n${JSON.stringify(obra.descartados)}\n</no_considerar>`] : []),
       `<pedido>\n${JSON.stringify(obra.pedido)}\n</pedido>`,
       ...(obra.planos ? [`<planos>\n${JSON.stringify(obra.planos)}\n</planos>`] : []),
       `<compra>\n${obra.compra ? JSON.stringify(obra.compra) : 'Todavía no se ha cotizado.'}\n</compra>`,

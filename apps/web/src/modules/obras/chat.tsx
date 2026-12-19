@@ -19,6 +19,7 @@ import {
   ShoppingBag,
   Sparkles,
   Undo2,
+  X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -49,7 +50,7 @@ import { cuando } from '../cotizaciones/solicitud';
 import { listaPegada } from './carga';
 import { conEspecificacion, type Lugar, type Paso } from './flujo';
 import { pasosEjecutados, pasosEnCurso, type IconoPaso } from './pensamiento';
-import { useSugeridos } from './sugeridos';
+import { Descartados, useSugeridos } from './sugeridos';
 import { useCambiarObra, useLista, usePedido } from './usar-obra';
 
 /** Mensajes escritos en el inicio, por obra: salen al abrir la conversación. */
@@ -276,24 +277,24 @@ function TarjetaPropuesta({ obra, p }: { obra: string; p: Propuesta }) {
 }
 
 /** El agente sugiere en una lista compacta y colapsable; la persona despliega si quiere comparar opciones. */
-function Recomendados({ obra, recomendados }: { obra: VistaObra; recomendados: Recomendado[] }) {
-  const { agregar, error, tiene, faltan, sugerida, enLista, agregarTodos } = useSugeridos(obra, recomendados);
-  const [abiertos, setAbiertos] = useState<Set<number>>(() =>
-    recomendados.length === 1 ? new Set([0]) : new Set(),
-  );
+function Recomendados({ obra, recomendados: todos }: { obra: VistaObra; recomendados: Recomendado[] }) {
+  const { agregar, error, tiene, visibles, descartados, descartar, devolver, faltan, sugerida, enLista, agregarTodos } =
+    useSugeridos(obra, todos);
+  const recomendados = visibles;
+  const [abiertos, setAbiertos] = useState<Set<string>>(() => new Set(todos.length === 1 ? [todos[0]!.nombre] : []));
   const [viendo, setViendo] = useState<{ p: Producto; cantidadSugerida: number } | null>(null);
 
   const agregados = recomendados.length - faltan.length;
-  const todosAbiertos = recomendados.length > 0 && abiertos.size === recomendados.length;
+  const todosAbiertos = recomendados.length > 0 && recomendados.every((r) => abiertos.has(r.nombre));
 
-  const alternar = (i: number) =>
+  const alternar = (nombre: string) =>
     setAbiertos((prev) => {
       const next = new Set(prev);
-      if (!next.delete(i)) next.add(i);
+      if (!next.delete(nombre)) next.add(nombre);
       return next;
     });
   const alternarTodos = () =>
-    setAbiertos(todosAbiertos ? new Set() : new Set(recomendados.map((_, i) => i)));
+    setAbiertos(todosAbiertos ? new Set() : new Set(recomendados.map((r) => r.nombre)));
 
   return (
     <div className="mt-2 space-y-2">
@@ -336,7 +337,7 @@ function Recomendados({ obra, recomendados }: { obra: VistaObra; recomendados: R
 
         <ul className="divide-y divide-borde/80">
           {recomendados.map((r, i) => {
-            const abierto = abiertos.has(i);
+            const abierto = abiertos.has(r.nombre);
             const elegida = r.opciones.find((p) => enLista(p.id) > 0);
             const enMiLista = tiene(r);
             const portada = elegida ?? r.opciones.find((p) => p.imagen) ?? r.opciones[0];
@@ -348,7 +349,7 @@ function Recomendados({ obra, recomendados }: { obra: VistaObra; recomendados: R
                 <div className="flex items-center gap-2.5 px-3 py-2 transition-colors hover:bg-suave/50">
                   <button
                     type="button"
-                    onClick={() => alternar(i)}
+                    onClick={() => alternar(r.nombre)}
                     aria-expanded={abierto}
                     className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
                   >
@@ -400,10 +401,21 @@ function Recomendados({ obra, recomendados }: { obra: VistaObra; recomendados: R
                       <span className="hidden @[22rem]:inline">Sumar</span>
                     </button>
                   )}
+                  {enMiLista ? null : (
+                    <button
+                      type="button"
+                      onClick={() => descartar(r.nombre)}
+                      aria-label={`No necesito ${r.nombre}`}
+                      title="No lo necesito"
+                      className="-mr-1.5 flex h-8 w-7 shrink-0 items-center justify-center rounded-lg text-tenue hover:bg-suave hover:text-marca"
+                    >
+                      <X size={15} aria-hidden />
+                    </button>
+                  )}
 
                   <button
                     type="button"
-                    onClick={() => alternar(i)}
+                    onClick={() => alternar(r.nombre)}
                     aria-label={abierto ? `Contraer ${r.nombre}` : `Ver opciones de ${r.nombre}`}
                     className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-tenue hover:bg-suave hover:text-marca"
                   >
@@ -512,6 +524,7 @@ function Recomendados({ obra, recomendados }: { obra: VistaObra; recomendados: R
         </ul>
       </div>
       <Aviso error={error} />
+      <Descartados lista={descartados} devolver={devolver} />
       {viendo ? (
         <DetalleProducto
           p={viendo.p}
@@ -787,6 +800,7 @@ function LoQueSigue({
   paso,
   lugar,
   callada,
+  preguntar,
   mostrar,
 }: {
   obra: VistaObra;
@@ -794,6 +808,7 @@ function LoQueSigue({
   lugar: Lugar;
   /** Ya está diciendo un mensaje: no habla dos veces a la vez. */
   callada: boolean;
+  preguntar: (mensaje: string) => void;
   mostrar: (panel: Panel, recomendar?: boolean) => void;
 }) {
   const { cambiar, error } = usePedido(obra.id);
@@ -841,6 +856,11 @@ function LoQueSigue({
         <Boton className={aqui ? 'md:hidden' : ''} onClick={() => mostrar(paso.panel, recomendar)}>
           {paso.boton}
         </Boton>
+        {obra.lista.length && (lugar.panel === 'materiales' || paso.panel === 'materiales') ? (
+          <Boton estilo="borde" onClick={() => preguntar('¿Qué me falta según lo que ya tengo en la lista?')}>
+            ¿Qué me falta?
+          </Boton>
+        ) : null}
         {otras.map((o) => (
           <Boton key={o.panel} estilo="borde" onClick={() => mostrar(o.panel)}>
             {o.texto}
@@ -891,7 +911,7 @@ export function Chat({
     select: (m) => m.state.variables as string,
   });
   // Agregar lo recomendado no cuenta como avanzar: la recomendación sigue a la vista.
-  const ultimo = obra.mensajes.findLast((m) => m.hito !== 'lista');
+  const ultimo = obra.mensajes.findLast((m) => m.hito !== 'lista' && m.hito !== 'descarte');
   // Los que ya estaban al abrir no se dicen de nuevo.
   const [yaDichos] = useState(obra.mensajes.length);
   const reciente = obra.mensajes.slice(yaDichos).findLast((m) => m.rol === 'agente');
@@ -994,7 +1014,7 @@ export function Chat({
             <LineaPensamiento obra={obra} />
           </>
         ) : paso ? (
-          <LoQueSigue obra={obra} paso={paso} lugar={lugar} callada={diciendo} mostrar={mostrar} />
+          <LoQueSigue obra={obra} paso={paso} lugar={lugar} callada={diciendo} preguntar={(m) => conversar.mutate(m)} mostrar={mostrar} />
         ) : null}
         <li ref={fin} aria-hidden />
       </ul>

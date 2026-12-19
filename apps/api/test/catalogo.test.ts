@@ -78,6 +78,28 @@ test('primero el material y después sus accesorios', async () => {
   await catalogo.cargar([producto('1', 'Plancha OSB 11,1 mm', 15000)]);
 });
 
+test('lo que se recomienda es el material y no un accesorio', async () => {
+  await catalogo.cargar([
+    producto('1', 'Sopapo para baños inodoro', 5990),
+    producto('2', 'Adhesivo Para Inodoro Aroma Cítrico', 2190),
+    producto('3', 'WC One Piece blanco', 79990),
+    producto('4', 'Asiento WC redondo', 4990),
+    producto('5', 'Flexible agua 30 cm Sanitario', 5090),
+    producto('6', 'Aireador Grifería Baño', 3990),
+    producto('7', 'Monomando lavamanos Capri', 31990),
+    producto('8', 'WC a piso con sello antifuga', 129990),
+  ]);
+  const recomienda = async (q: string, nombre?: string) => (await catalogo.recomendar(q, nombre)).map((p) => p.sku);
+  for (const q of ['inodoro', 'taza inodoro', 'inodoro baño']) assert.deepEqual(await recomienda(q), ['3', '8'], q);
+  assert.deepEqual(await recomienda('grifería lavamanos'), ['7']);
+  assert.deepEqual(await recomienda('flexible inodoro'), ['5']);
+  assert.deepEqual(await recomienda('asiento wc'), ['4']);
+  // Antes que ofrecer otra cosa, dice que no está.
+  assert.deepEqual(await recomienda('sello wc'), []);
+  assert.deepEqual(await recomienda('zzz', 'Monomando lavamanos'), ['7']);
+  await catalogo.cargar([producto('1', 'Plancha OSB 11,1 mm', 15000)]);
+});
+
 test('una carga nueva actualiza, quita lo que ya no está y conserva los id', async () => {
   const antes = (await catalogo.buscar({ q: 'osb', tienda: 'easy', pagina: 1 })).productos[0]!;
   await catalogo.cargar([producto('1', 'Plancha OSB 11,1 mm', 16000)]);

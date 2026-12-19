@@ -1,11 +1,11 @@
-import { Check, Plus } from 'lucide-react';
+import { Check, Plus, Undo2 } from 'lucide-react';
 import { useState } from 'react';
-import { lineaDeProducto, NOMBRE_TIENDA, type LineaLista, type Producto, type Recomendado, type VistaObra } from '@aswo/contracts';
+import { estaDescartado, lineaDeProducto, mismoMaterial, NOMBRE_TIENDA, type LineaLista, type Producto, type Recomendado, type VistaObra } from '@aswo/contracts';
 import { numero, pesos } from '../../ui/formato';
 import { Aviso, Boton, TARJETA } from '../../ui/piezas';
 import { DetalleProducto, FotoProducto } from '../catalogo/buscador';
 import { Sumar } from '../catalogo/explorador';
-import { useLista } from './usar-obra';
+import { useDescartes, useLista } from './usar-obra';
 
 /** Lo último que recomendó el agente y en qué mensaje. null = todavía no recomienda nada. */
 export function ultimaSugerencia({ mensajes }: VistaObra): { mensaje: number; recomendados: Recomendado[] } | null {
@@ -23,8 +23,12 @@ const yaElegido = (lista: LineaLista[], r: Recomendado) =>
 /** Las sugerencias frente a la lista: lo usan la conversación y el panel del lado. */
 export function useSugeridos(obra: VistaObra, recomendados: Recomendado[]) {
   const { agregar, guardar, quitar, error } = useLista(obra.id);
+  const { descartar, error: errorDescarte } = useDescartes(obra.id);
   const tiene = (r: Recomendado) => yaElegido(obra.lista, r);
-  const faltan = recomendados.filter((r) => !tiene(r));
+  // Si igual lo agregó, se sigue viendo.
+  const fuera = (r: Recomendado) => !tiene(r) && estaDescartado(r.nombre, obra.descartados);
+  const visibles = recomendados.filter((r) => !fuera(r));
+  const faltan = visibles.filter((r) => !tiene(r));
   const sugerida = (r: Recomendado): LineaLista =>
     r.opciones[0]
       ? lineaDeProducto(r.opciones[0], r.cantidad ?? 1)
@@ -40,8 +44,14 @@ export function useSugeridos(obra: VistaObra, recomendados: Recomendado[]) {
     agregar,
     guardar,
     quitar,
-    error,
+    error: error ?? errorDescarte,
     tiene,
+    visibles,
+    descartados: recomendados.filter(fuera),
+    descartar,
+    /** Vuelve a servir aunque se haya descartado con un nombre más corto. */
+    devolver: (nombre: string) =>
+      obra.descartados.filter((d) => mismoMaterial(d, nombre)).forEach((d) => descartar(d, false)),
     faltan,
     sugerida,
     enLista: (id: number) => obra.lista.find((l) => l.clave === `p${id}`)?.cantidad ?? 0,
@@ -49,12 +59,33 @@ export function useSugeridos(obra: VistaObra, recomendados: Recomendado[]) {
   };
 }
 
-/** Lo que recomendó el agente, en grande: cada material con sus opciones para comparar y sumar. */
-export function PanelSugeridos({ obra, recomendados }: { obra: VistaObra; recomendados: Recomendado[] }) {
-  const { agregar, guardar, quitar, error, tiene, faltan, sugerida, enLista, agregarTodos } = useSugeridos(
-    obra,
-    recomendados,
+/** Lo descartado se puede traer de vuelta. */
+export function Descartados({ lista, devolver }: { lista: Recomendado[]; devolver: (nombre: string) => void }) {
+  if (!lista.length) return null;
+  return (
+    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-tenue">
+      No lo considero:
+      {lista.map((r) => (
+        <button
+          key={r.nombre}
+          type="button"
+          onClick={() => devolver(r.nombre)}
+          aria-label={`Volver a considerar ${r.nombre}`}
+          className="inline-flex min-h-8 items-center gap-1 rounded-full border border-borde bg-white px-2.5 font-medium text-texto hover:border-marca"
+        >
+          <span className="line-through">{r.nombre}</span>
+          <Undo2 size={12} aria-hidden />
+        </button>
+      ))}
+    </p>
   );
+}
+
+/** Lo que recomendó el agente, en grande: cada material con sus opciones para comparar y sumar. */
+export function PanelSugeridos({ obra, recomendados: todos }: { obra: VistaObra; recomendados: Recomendado[] }) {
+  const { agregar, guardar, quitar, error, tiene, visibles, descartados, descartar, devolver, faltan, sugerida, enLista, agregarTodos } =
+    useSugeridos(obra, todos);
+  const recomendados = visibles;
   const [viendo, setViendo] = useState<{ p: Producto; cantidad: number } | null>(null);
   // La primera vez entra con la cantidad que sugirió el agente.
   const fijar = (p: Producto, n: number, sugerido: number) => {
@@ -99,7 +130,16 @@ export function PanelSugeridos({ obra, recomendados }: { obra: VistaObra; recome
                     <Check size={16} aria-hidden />
                     En tu lista
                   </span>
-                ) : null}
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => descartar(r.nombre)}
+                    aria-label={`No necesito ${r.nombre}`}
+                    className="-my-1 min-h-8 shrink-0 text-xs font-medium text-tenue underline underline-offset-2 hover:text-marca"
+                  >
+                    No lo necesito
+                  </button>
+                )}
               </div>
               <p className="mt-0.5 text-sm break-words text-tenue">{r.motivo}</p>
             </div>
@@ -138,6 +178,7 @@ export function PanelSugeridos({ obra, recomendados }: { obra: VistaObra; recome
           </li>
         ))}
       </ul>
+      <Descartados lista={descartados} devolver={devolver} />
       {viendo ? (
         <DetalleProducto
           p={viendo.p}

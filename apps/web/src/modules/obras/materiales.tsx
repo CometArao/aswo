@@ -14,7 +14,7 @@ type Parte = 'sugeridos' | 'lista' | 'catalogo';
 export function PanelMateriales({ obra, cargar, seguir }: { obra: VistaObra; cargar: () => void; seguir: () => void }) {
   const { error, agregar, guardar, quitar } = useLista(obra.id);
   const sugerencia = ultimaSugerencia(obra);
-  const { faltan } = useSugeridos(obra, sugerencia?.recomendados ?? []);
+  const { faltan, visibles } = useSugeridos(obra, sugerencia?.recomendados ?? []);
   // Lo elegido vale hasta que el agente sugiere algo nuevo.
   const [eleccion, setEleccion] = useState<{ parte: Parte; mensaje: number | undefined } | null>(null);
   const setElegida = (parte: Parte) => setEleccion({ parte, mensaje: sugerencia?.mensaje });
@@ -32,7 +32,7 @@ export function PanelMateriales({ obra, cargar, seguir }: { obra: VistaObra; car
         <Pestanas
           nombre="Materiales"
           opciones={{
-            ...(sugerencia ? { sugeridos: `Sugeridos (${sugerencia.recomendados.length})` } : {}),
+            ...(sugerencia ? { sugeridos: `Sugeridos (${visibles.length})` } : {}),
             lista: `Tu lista${lista.length ? ` (${lista.length})` : ''}`,
             catalogo: 'Catálogo',
           } as Record<Parte, string>}

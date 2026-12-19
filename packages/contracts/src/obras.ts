@@ -47,7 +47,7 @@ export interface ResumenObra {
 }
 
 /** Avance que hizo la persona fuera de la conversación y que queda en su historial. */
-export type Hito = 'lista' | 'pedido' | 'documento' | 'cubicacion' | 'envio' | 'compra';
+export type Hito = 'lista' | 'descarte' | 'pedido' | 'documento' | 'cubicacion' | 'envio' | 'compra';
 
 export interface Mensaje {
   rol: 'persona' | 'agente' | 'aviso';
@@ -90,6 +90,8 @@ export interface VistaObra {
   descartes: string[];
   /** Materiales elegidos. No dependen de la ficha. */
   lista: LineaLista[];
+  /** Materiales que la persona no quiere que se le recomienden. */
+  descartados: string[];
   pedido: Pedido;
   /** Avance detallado mientras `estado === 'leyendo'`. */
   lecturaProgreso?: ProgresoLectura | null;
