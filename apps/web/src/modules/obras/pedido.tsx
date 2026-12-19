@@ -1,10 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ChevronDown,
+  FlaskConical,
   LocateFixed,
   MapPin,
   Send,
   Sparkles,
+  Store,
   Truck,
   Zap,
 } from 'lucide-react';
@@ -28,7 +30,7 @@ import {
 } from '@aswo/contracts';
 import { api } from '../../lib/api';
 import { numero } from '../../ui/formato';
-import { Aviso, Boton, CAJA, Campo, Cargando, CASILLA, Practica, TARJETA } from '../../ui/piezas';
+import { Aviso, Boton, CAJA, Campo, Cargando, CASILLA, TARJETA } from '../../ui/piezas';
 import { FormularioEmpresa } from '../cuentas/empresa';
 import { useUsuario } from '../cuentas/sesion';
 import { claveCotizaciones, useCotizaciones } from './flujo';
@@ -42,6 +44,13 @@ import { usePedido } from './usar-obra';
 type Opcion =
   | { clase: 'aswo'; x: PropuestaEnvio['registrados'][number] }
   | { clase: 'cercana'; x: PropuestaEnvio['nuevos'][number] };
+
+interface Grupo {
+  clave: 'practica' | 'reales';
+  titulo: string;
+  ayuda: string;
+  opciones: Opcion[];
+}
 
 const TONOS = {
   acento: 'bg-acento-fondo text-acento-texto ring-acento/40',
@@ -423,10 +432,9 @@ function Formulario({ obra, vista, enviada }: { obra: VistaObra; vista: VistaCot
       ].sort((a, b) => Number(b.mejorOpcion) - Number(a.mejorOpcion) || a.km - b.km)
     : [];
 
-  const [verOtros, setVerOtros] = useState(false);
+  const [abiertos, setAbiertos] = useState<Record<string, boolean>>({});
   const [verMapa, setVerMapa] = useState(false);
 
-  // Una sola lista: lo que el agente marcó va arriba; lo demás queda plegado.
   const opciones: Opcion[] = p
     ? [
         ...p.registrados.map((x): Opcion => ({ clase: 'aswo', x })),
@@ -434,12 +442,36 @@ function Formulario({ obra, vista, enviada }: { obra: VistaObra; vista: VistaCot
       ]
     : [];
   const bloqueada = (o: Opcion) => o.clase === 'cercana' && Boolean(p?.soloPractica);
-  const recomendados = opciones
-    .filter((o) => o.x.elegido && !bloqueada(o))
-    .sort((a, b) => Number(Boolean(b.x.mejorOpcion)) - Number(Boolean(a.x.mejorOpcion)));
-  const otros = opciones.filter((o) => !recomendados.includes(o));
-  const otrosAswo = otros.filter((o) => o.clase === 'aswo');
-  const otrosCercanos = otros.filter((o) => o.clase === 'cercana');
+  const propuesta = (o: Opcion) => o.x.elegido && !bloqueada(o);
+  // Lo que propuso el agente va primero; después, lo más cerca.
+  const orden = (a: Opcion, b: Opcion) =>
+    Number(propuesta(b)) - Number(propuesta(a)) ||
+    Number(Boolean(b.x.mejorOpcion)) - Number(Boolean(a.x.mejorOpcion)) ||
+    (a.x.km ?? 9999) - (b.x.km ?? 9999);
+  const practica = opciones.filter((o) => o.x.practica).sort(orden);
+  const reales = opciones.filter((o) => !o.x.practica).sort(orden);
+  const grupos: Grupo[] = [
+    {
+      clave: 'practica' as const,
+      titulo: 'Ferreterías de práctica',
+      ayuda:
+        'Empresas ficticias de ASWO para probar el flujo completo: reciben la solicitud y respondes tú desde su enlace. No se compra ni se cobra nada real.',
+      opciones: practica,
+    },
+    {
+      clave: 'reales' as const,
+      titulo: 'Ferreterías reales',
+      ayuda: reales.some(bloqueada)
+        ? 'Empresas reales cerca de tu obra. Con la clave de prueba de ASWO, a las del directorio no se les envía nada: se muestran como referencia.'
+        : 'Empresas reales cerca de tu obra, registradas en ASWO o del directorio público.',
+      opciones: reales,
+    },
+  ].filter((g) => g.opciones.length);
+  // Lo que se puede enviar va arriba.
+  if (!p?.soloPractica) grupos.reverse();
+  const VISIBLES = 4;
+  const visibles = (g: Grupo) =>
+    abiertos[g.clave] ? g.opciones : g.opciones.slice(0, Math.max(VISIBLES, g.opciones.filter(propuesta).length));
 
   const fila = (o: Opcion) => {
     const { x } = o;
@@ -455,21 +487,21 @@ function Formulario({ obra, vista, enviada }: { obra: VistaObra; vista: VistaCot
             .join(' · ')
         : null;
     const sinCorreo = o.clase === 'cercana' && !o.x.correo;
+    const sello = fija ? null : x.mejorOpcion ? 'Mejor opción' : x.elegido ? 'Recomendado' : null;
     return (
       <div
         key={x.id}
-        className={`rounded-xl border px-3 py-2.5 text-sm transition-colors ${
-          activo ? 'border-marca/50 bg-suave/40' : 'border-borde bg-white'
-        } ${fija ? 'opacity-70' : ''}`}
+        className={`rounded-lg border px-3 py-2.5 text-sm transition-colors ${
+          activo ? 'border-marca/50 bg-white' : 'border-borde bg-white'
+        } ${fija ? 'opacity-60' : ''}`}
       >
         <label className="flex items-start gap-3">
           {casilla(x, fija)}
           <span className="min-w-0 flex-1 break-words">
             <span className="flex flex-wrap items-center gap-1.5">
-              <span className="font-semibold text-marca">{x.nombre}</span>
-              {x.mejorOpcion && !fija ? <Etiqueta tono="acento">Mejor opción</Etiqueta> : null}
+              <span className="font-semibold text-marca">{x.nombre.replace(/\s*\(Demo\)$/, '')}</span>
+              {sello ? <Etiqueta tono="acento">{sello}</Etiqueta> : null}
               {o.clase === 'aswo' ? <Confianza origen={o.x.origen} /> : <Etiqueta tono="gris">Directorio</Etiqueta>}
-              {x.practica ? <Practica /> : null}
             </span>
             <span className="mt-0.5 block text-xs text-tenue">
               {[x.km != null ? `A ${textoKm(x.km)}` : null, x.tiempoEstimado, x.comuna].filter(Boolean).join(' · ')}
@@ -694,76 +726,84 @@ function Formulario({ obra, vista, enviada }: { obra: VistaObra; vista: VistaCot
               <span>{p.resumen}</span>
             </p>
 
-            {/* 2. La selección del agente: pocas filas, lo justo para decidir. */}
-            <fieldset className="space-y-2">
-              <legend className="mb-2 flex w-full items-center justify-between gap-2 text-sm font-semibold">
-                <span>Recomendados por el agente ({recomendados.length})</span>
-                <span className="text-xs font-normal text-tenue">
-                  {total} de {MAX_PROVEEDORES_ENVIO} seleccionados
-                </span>
-              </legend>
-              {recomendados.length ? (
-                recomendados.map((x) => fila(x))
-              ) : (
-                <p className="text-sm text-tenue">El agente no encontró proveedores que cumplan todo. Elige abajo.</p>
-              )}
-              {p.registrados.some((r) => r.precioLista) ? (
-                <p className="text-[11px] text-tenue">El precio de lista es referencia: el definitivo llega en la cotización.</p>
-              ) : null}
-            </fieldset>
+            <div className="flex items-baseline justify-between gap-2">
+              <h4 className="text-sm font-bold text-marca">¿A quién se envía?</h4>
+              <span className="text-xs text-tenue">
+                {total} de {MAX_PROVEEDORES_ENVIO} seleccionados
+              </span>
+            </div>
 
-            {/* 3. Todo lo demás, plegado: quien quiera explorar lo abre. */}
-            {otros.length ? (
-              <div className="rounded-xl border border-borde">
-                <button
-                  type="button"
-                  aria-expanded={verOtros}
-                  onClick={() => setVerOtros(!verOtros)}
-                  className="flex w-full items-center justify-between gap-2 px-3.5 py-3 text-left text-sm font-semibold text-marca"
+            {/* 2. Un bloque por tipo: práctica y reales nunca se mezclan. */}
+            {grupos.map((g) => {
+              const vistos = visibles(g);
+              const elegidas = g.opciones.filter((o) => !bloqueada(o) && marcado(o.x)).length;
+              const demo = g.clave === 'practica';
+              return (
+                <fieldset
+                  key={g.clave}
+                  className={`space-y-2 rounded-xl p-3 ${
+                    demo ? 'border border-dashed border-violet-300 bg-violet-50/50' : 'border border-borde bg-suave/30'
+                  }`}
                 >
-                  <span>Agregar otros proveedores ({otros.length})</span>
-                  <ChevronDown size={16} className={`transition-transform ${verOtros ? 'rotate-180' : ''}`} aria-hidden />
-                </button>
-                {verOtros ? (
-                  <div className="space-y-4 border-t border-borde p-3.5">
-                    {otrosAswo.length ? (
-                      <div className="space-y-2">
-                        <p className="text-xs font-bold uppercase tracking-wide text-tenue">En ASWO</p>
-                        {otrosAswo.map((x) => fila(x))}
-                      </div>
-                    ) : null}
-                    {otrosCercanos.length ? (
-                      <div className="space-y-2">
-                        <p className="text-xs font-bold uppercase tracking-wide text-tenue">
-                          Cercanas a {p.origen.comuna} · directorio público
-                        </p>
-                        {p.soloPractica ? (
-                          <p className="rounded-lg bg-acento-fondo px-3 py-2 text-xs text-acento-texto">
-                            Con la clave de prueba de ASWO solo se envía a proveedores registrados. Estas se muestran para
-                            ver la cobertura de tu zona.
-                          </p>
-                        ) : null}
-                        {otrosCercanos.map((x) => fila(x))}
-                        <p className="text-[11px] text-tenue">
-                          Distancias en línea recta. Datos de{' '}
-                          <a
-                            href="https://www.openstreetmap.org/copyright"
-                            target="_blank"
-                            rel="noreferrer"
-                            className="underline"
-                          >
-                            OpenStreetMap
-                          </a>
-                          .
-                        </p>
-                      </div>
-                    ) : null}
+                  <legend className="sr-only">{g.titulo}</legend>
+                  <div className="flex items-start gap-2.5 pb-1">
+                    <span
+                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                        demo ? 'bg-violet-100 text-violet-700' : 'bg-marca text-white'
+                      }`}
+                    >
+                      {demo ? <FlaskConical size={16} aria-hidden /> : <Store size={16} aria-hidden />}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex flex-wrap items-baseline gap-x-2 text-sm font-bold text-marca">
+                        {g.titulo}
+                        <span className="text-xs font-normal text-tenue">
+                          {elegidas} de {g.opciones.length} elegidas
+                        </span>
+                      </span>
+                      <span className="block text-xs text-tenue">{g.ayuda}</span>
+                    </span>
                   </div>
-                ) : null}
-              </div>
+                  {vistos.map((o) => fila(o))}
+                  {g.opciones.length > VISIBLES && (abiertos[g.clave] || vistos.length < g.opciones.length) ? (
+                    <button
+                      type="button"
+                      onClick={() => setAbiertos({ ...abiertos, [g.clave]: !abiertos[g.clave] })}
+                      className="inline-flex items-center gap-1 px-1 text-xs font-semibold text-marca hover:underline"
+                    >
+                      <ChevronDown
+                        size={14}
+                        className={`transition-transform ${abiertos[g.clave] ? 'rotate-180' : ''}`}
+                        aria-hidden
+                      />
+                      {abiertos[g.clave] ? 'Ver menos' : `Ver ${g.opciones.length - vistos.length} más`}
+                    </button>
+                  ) : null}
+                  {!demo && g.opciones.some((o) => o.clase === 'cercana') ? (
+                    <p className="px-1 text-[11px] text-tenue">
+                      Distancias en línea recta. Directorio de{' '}
+                      <a
+                        href="https://www.openstreetmap.org/copyright"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="underline"
+                      >
+                        OpenStreetMap
+                      </a>
+                      .
+                    </p>
+                  ) : null}
+                </fieldset>
+              );
+            })}
+            {grupos.length ? null : (
+              <p className="text-sm text-tenue">No encontramos proveedores para esta comuna. Prueba con otra o usa tu ubicación.</p>
+            )}
+            {p.registrados.some((r) => r.precioLista) ? (
+              <p className="text-[11px] text-tenue">El precio de lista es referencia: el definitivo llega en la cotización.</p>
             ) : null}
 
-            {/* 4. El mapa, a pedido. */}
+            {/* 3. El mapa, a pedido. */}
             {puntosMapa.length ? (
               <div className="rounded-xl border border-borde">
                 <button
