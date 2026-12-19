@@ -38,7 +38,7 @@ function Enlaces({ c, empresa }: { c: SolicitudVista; empresa: string }) {
               <span className="min-w-0 break-words">{p.nombre}</span>
               <a
                 // Sin celular conocido, WhatsApp pregunta a quién enviarlo.
-                href={`https://wa.me/${numeroWa ?? ''}?${new URLSearchParams({ text: texto })}`}
+                href={`https://wa.me/${numeroWa ?? ''}?text=${encodeURIComponent(texto)}`}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-borde px-3 font-semibold hover:bg-suave"
@@ -262,7 +262,6 @@ export function Solicitud({ obra, c, abierta }: { obra: string | null; c: Solici
         {c.estado === 'enviando' ? <p className="text-sm text-tenue">Enviando a ASWO…</p> : null}
         {c.estado === 'enviada' ? (
           <>
-            <Enlaces c={c} empresa={empresa} />
             <CompraAprobada obra={obra} c={c} />
             {!c.compra && c.impedimento && data?.ofertas.length ? (
               <p className="rounded-lg bg-acento-fondo p-3 text-sm">
@@ -271,6 +270,7 @@ export function Solicitud({ obra, c, abierta }: { obra: string | null; c: Solici
             ) : null}
             <Aviso error={error} />
             {data ? <Cuadro c={data} elegir={c.compra || c.impedimento ? null : setElegida} /> : error ? null : <Cargando texto="Consultando respuestas…" />}
+            <Enlaces c={c} empresa={empresa} />
             <Boton estilo="borde" cargando={isFetching} onClick={() => void refetch()}>
               Actualizar
             </Boton>

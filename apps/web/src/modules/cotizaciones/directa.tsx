@@ -79,17 +79,19 @@ function Cantidad({ linea, cambiar }: { linea: Linea; cambiar: (n: number) => vo
       >
         <Minus size={16} />
       </button>
-      <input
-        inputMode="decimal"
-        aria-label={`Cantidad de ${linea.nombre}`}
-        value={texto}
-        onChange={(e) => setTexto(e.target.value)}
-        onBlur={confirmar}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') confirmar();
-        }}
-        className={`${CAJA} h-11 w-20 text-center`}
-      />
+      <div className="w-20 shrink-0">
+        <input
+          inputMode="decimal"
+          aria-label={`Cantidad de ${linea.nombre}`}
+          value={texto}
+          onChange={(e) => setTexto(e.target.value)}
+          onBlur={confirmar}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') confirmar();
+          }}
+          className={`${CAJA} h-11 text-center`}
+        />
+      </div>
       <button
         type="button"
         className={boton}
