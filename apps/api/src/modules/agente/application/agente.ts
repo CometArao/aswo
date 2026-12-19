@@ -5,6 +5,8 @@ import {
   type Avance,
   type Ficha,
   type LineaLista,
+  type NombreHerramienta,
+  type PasoAgente,
   type Pedido,
   type ProgresoLectura,
 } from '@aswo/contracts';
@@ -25,6 +27,14 @@ import {
 } from '../../documentos/domain/chunker.ts';
 import { datosFijos, suministroGeneral } from '../../documentos/domain/datos-fijos.ts';
 import { citar, lineasDe, numerar, type Linea } from '../../documentos/domain/lineas.ts';
+import {
+  claveUso,
+  pasoDe,
+  reglasHerramientas,
+  revisarUso,
+  TurnoIA,
+  type Herramientas,
+} from '../domain/herramientas.ts';
 import { fueraDePermiso, rechazo } from '../domain/guardia.ts';
 import { revisarRespuesta } from '../domain/revisar-respuesta.ts';
 import { ErrorIA, type ModeloIA, type Turno } from './modelo-ia.ts';
@@ -46,6 +56,11 @@ const documentoSeleccionado = (paginas: string[], pregunta: string) => {
 
 /** Turnos que se recuerdan; la ficha ya resume lo anterior. */
 const MEMORIA = 12;
+/** Consultas por respuesta: alcanza para comparar sin hacer esperar de más. */
+const MAX_PASOS = 5;
+/** Pasado este tiempo responde con lo que ya averiguó. */
+const TOPE_PASOS_MS = 60_000;
+const MAX_RESULTADO = 12_000;
 const CONCURRENCIA_MAP = 8;
 const ESPERA_BLOQUE_MS = 45_000;
 /** Texto inicial que se revisa para los datos generales de la obra. */
@@ -403,7 +418,11 @@ export class Agente {
     return conCita(lineas, r.obra);
   }
 
-  conversar(
+  /**
+   * El modelo elige qué consultar, mira el resultado y decide el paso siguiente, hasta responder.
+   * Sin herramientas, o si una consulta lo deja sin respuesta, contesta con lo que ya se sabe.
+   */
+  async conversar(
     sesion: string,
     obra: {
       /** null = todavía no tiene nombre propio. */
@@ -416,13 +435,15 @@ export class Agente {
       compra: object | null;
       turnos: Turno[];
     },
-  ): Promise<RespuestaIA> {
+    herramientas: Herramientas = {},
+    alAvanzar: (pasos: PasoAgente[]) => void = () => {},
+  ): Promise<{ respuesta: RespuestaIA; pasos: PasoAgente[] }> {
     // Lo que ninguna cuenta puede pedir no llega a la IA: se rechaza igual siempre y no gasta tokens.
     const ultimo = obra.turnos.at(-1);
     const motivo = ultimo?.rol === 'persona' ? fueraDePermiso(ultimo.texto) : null;
     if (motivo) {
       console.warn('Agente: pedido fuera de permiso', { obra: sesion, motivo });
-      return Promise.resolve(rechazo(motivo));
+      return { respuesta: rechazo(motivo), pasos: [] };
     }
     const hoy = hoyEnChile();
     const contexto = [
@@ -436,16 +457,54 @@ export class Agente {
       `<hoy>${hoy}</hoy>`,
     ].join('\n\n');
     const mensajesPersona = obra.turnos.filter((t) => t.rol === 'persona').map((t) => t.texto);
-    return pedirJson(
-      this.#ia,
-      {
-        sesion,
-        nombre: 'respuesta',
-        instrucciones: REGLAS_CONVERSACION,
-        turnos: [{ rol: 'persona', texto: contexto }, ...obra.turnos.slice(-MEMORIA)],
-        formato: RespuestaIA,
-      },
-      (r) => revisarRespuesta(r, { ...obra, hoy, mensajesPersona }),
-    );
+    const iniciales: Turno[] = [{ rol: 'persona', texto: contexto }, ...obra.turnos.slice(-MEMORIA)];
+    const resultados: string[] = [];
+    const pasos: PasoAgente[] = [];
+    const revisar = (r: RespuestaIA) => revisarRespuesta(r, { ...obra, hoy, mensajesPersona, resultados });
+    const responder = async (turnos: Turno[]) => ({
+      respuesta: await pedirJson(
+        this.#ia,
+        { sesion, nombre: 'respuesta', instrucciones: REGLAS_CONVERSACION, turnos, formato: RespuestaIA },
+        revisar,
+      ),
+      pasos,
+    });
+    const disponibles = Object.keys(herramientas) as NombreHerramienta[];
+    if (!disponibles.length) return responder(iniciales);
+
+    const instrucciones = REGLAS_CONVERSACION + reglasHerramientas(disponibles, MAX_PASOS);
+    const usados: string[] = [];
+    const limite = Date.now() + TOPE_PASOS_MS;
+    let turnos = iniciales;
+    try {
+      while (pasos.length < MAX_PASOS && Date.now() < limite) {
+        const { herramienta, ...respuesta } = await pedirJson(
+          this.#ia,
+          { sesion, nombre: 'turno', instrucciones, turnos, formato: TurnoIA },
+          (t) => (t.herramienta ? revisarUso(t.herramienta, disponibles, usados) : revisar(t)),
+        );
+        if (!herramienta) return { respuesta, pasos };
+        usados.push(claveUso(herramienta));
+        const r = await herramientas[herramienta.nombre]!((herramienta.consulta ?? '').trim()).catch((e: unknown) => {
+          console.warn('Agente: falló la consulta', herramienta.nombre, e instanceof Error ? e.message : e);
+          return { datos: { error: 'No se pudo consultar.' }, titulo: 'Intentó una consulta', detalle: 'No respondió. Sigue sin ese dato.' };
+        });
+        const datos = JSON.stringify(r.datos).slice(0, MAX_RESULTADO);
+        resultados.push(datos);
+        pasos.push(pasoDe(herramienta, r));
+        alAvanzar([...pasos]);
+        turnos = [
+          ...turnos,
+          { rol: 'agente', texto: JSON.stringify({ herramienta, ...respuesta }) },
+          { rol: 'persona', texto: `<resultado herramienta="${herramienta.nombre}">\n${datos}\n</resultado>` },
+        ];
+      }
+    } catch (e) {
+      // Sin nada averiguado y con el tiempo agotado, insistir solo haría esperar más.
+      if (!(e instanceof ErrorIA) || (!pasos.length && Date.now() >= limite)) throw e;
+      console.warn('Agente: responde sin más consultas', { obra: sesion, pasos: pasos.length, motivo: e.message });
+    }
+    const averiguado = resultados.length ? `\n\n<averiguado>\n${resultados.join('\n')}\n</averiguado>` : '';
+    return responder([{ rol: 'persona', texto: contexto + averiguado }, ...iniciales.slice(1)]);
   }
 }

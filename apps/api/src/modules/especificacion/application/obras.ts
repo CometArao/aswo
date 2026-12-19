@@ -16,6 +16,7 @@ import {
   type MaterialesPartida,
   type Mensaje,
   type NuevaPartida,
+  type PasoAgente,
   type Panel,
   type Partida,
   type Pedido,
@@ -30,6 +31,8 @@ import {
 import { ErrorNegocio } from '../../../shared/error-negocio.ts';
 import type { Catalogo } from '../../catalogo/application/catalogo.ts';
 import type { Agente } from '../../agente/application/agente.ts';
+import type { Herramientas } from '../../agente/domain/herramientas.ts';
+import { herramientasDeObra } from './consultas.ts';
 import { ErrorIA, type Turno } from '../../agente/application/modelo-ia.ts';
 import { cubicacionVacia, verCubicacion, type CubicacionGuardada } from '../../cubicacion/domain/cubicacion.ts';
 import { sha256De, type ExtraccionPdf, type OpcionesExtraccion } from '../../documentos/infrastructure/pdf.ts';
@@ -57,6 +60,7 @@ export interface TurnoGuardado extends Turno {
   agregados?: string[];
   /** Cuándo lo escribió el agente sin que nadie le preguntara. */
   avisado?: string;
+  pasos?: PasoAgente[];
 }
 
 export interface Obra {
@@ -122,6 +126,8 @@ export class Obras {
   readonly #leerPdf: LeerPdf;
   readonly #extraerPdf?: ExtraerPdf;
   readonly #catalogo: Pick<Catalogo, 'buscar'>;
+  /** Lo que va consultando el agente mientras responde, por obra. Se borra al terminar. */
+  readonly #enCurso = new Map<string, PasoAgente[]>();
 
   constructor(
     repo: RepositorioObras,
@@ -302,11 +308,18 @@ export class Obras {
   }
 
   /** `compra` es lo que se sabe de las cotizaciones de la obra, para que el agente lo pueda explicar. */
-  async conversar(quien: Usuario, id: string, mensaje: string, compra: object | null = null): Promise<VistaObra> {
+  async conversar(
+    quien: Usuario,
+    id: string,
+    mensaje: string,
+    compra: object | null = null,
+    consultas: Herramientas = {},
+  ): Promise<VistaObra> {
     const obra = await this.#obtener(quien, id);
     exigirLibre(obra);
     const pregunta: TurnoGuardado = { rol: 'persona', texto: mensaje };
-    const r = await this.#agente.conversar(id, {
+    const clave = `${quien.empresa.id}:${id}`;
+    const contexto = {
       nombre: SIN_NOMBRE.test(obra.nombre) ? null : obra.nombre,
       pedido: pedidoDe(obra),
       compra,
@@ -315,7 +328,10 @@ export class Obras {
       avance: evaluar(obra.ficha),
       lista: obra.lista,
       turnos: [...obra.turnos, pregunta],
-    });
+    };
+    const { respuesta: r, pasos } = await this.#agente
+      .conversar(id, contexto, { ...herramientasDeObra(obra, this.#catalogo), ...consultas }, (p) => this.#enCurso.set(clave, p))
+      .finally(() => this.#enCurso.delete(clave));
     const propuesta: Propuesta | null = r.propuesta
       ? { id: randomUUID(), ...r.propuesta, estado: 'pendiente', comentario: null }
       : null;
@@ -333,12 +349,17 @@ export class Obras {
           turnos: [
             ...o.turnos,
             pregunta,
-            { rol: 'agente', texto: JSON.stringify(r), propuestaId: propuesta?.id ?? null, recomendados, agregados },
+            { rol: 'agente', texto: JSON.stringify(r), propuestaId: propuesta?.id ?? null, recomendados, agregados, pasos },
           ],
           propuestas: propuesta ? [...o.propuestas, propuesta] : o.propuestas,
         };
       }),
     );
+  }
+
+  /** Lo que el agente ya consultó para la respuesta que está preparando. */
+  pasosEnCurso(quien: Usuario, id: string): PasoAgente[] {
+    return this.#enCurso.get(`${quien.empresa.id}:${id}`) ?? [];
   }
 
   /** El agente escribe en la conversación sin que nadie le pregunte. El texto sale de reglas fijas, sin IA. */
@@ -667,7 +688,7 @@ const conNombre = (o: Obra, nombre: string): Obra => ({
 function aMensaje(t: TurnoGuardado): Mensaje {
   if (t.rol === 'persona') {
     const rol = t.aviso ? 'aviso' : 'persona';
-    return { rol, texto: t.texto, citas: [], propuestaId: null, recomendados: [], agregados: [], anotado: null, panel: null, avisado: null };
+    return { rol, texto: t.texto, citas: [], propuestaId: null, recomendados: [], agregados: [], anotado: null, panel: null, avisado: null, pasos: [] };
   }
   // El turno del agente se guarda como lo respondió, para que la IA vea su propio formato.
   const r = JSON.parse(t.texto) as RespuestaIA;
@@ -682,6 +703,7 @@ function aMensaje(t: TurnoGuardado): Mensaje {
     // Los turnos antiguos no lo traen.
     panel: r.panel ?? null,
     avisado: t.avisado ?? null,
+    pasos: t.pasos ?? [],
   };
 }
 

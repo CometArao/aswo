@@ -32,6 +32,7 @@ import {
 } from '@aswo/contracts';
 import { ErrorNegocio } from '../../../shared/error-negocio.ts';
 import { hoyEnChile } from '../../../shared/hoy.ts';
+import type { Herramientas } from '../../agente/domain/herramientas.ts';
 import type { Obras } from '../../especificacion/application/obras.ts';
 import { elegirNuevos, elegirRegistrados, RADIO_KM, repartirEnvio, resumirEnvio, sucursalCercana } from '../domain/armar-envio.ts';
 import { FERRETERIAS_DEMO_SANTIAGO } from '../domain/ubicaciones-santiago.ts';
@@ -260,6 +261,77 @@ export class Cotizaciones {
     const comprada = envio.find((c) => c.compra);
     if (comprada || envio.length < 2) return comprada || envio[0] ? this.#contar(quien, comprada ?? envio[0]!) : null;
     return { solicitudes: await Promise.all(envio.map((c) => this.#contar(quien, c))) };
+  }
+
+  /** Lo que el agente puede consultar de esta compra. Solo mira: no envía ni aprueba. */
+  async consultas(quien: Usuario, obraId: string): Promise<Herramientas> {
+    const envio = ultimoEnvio((await this.#repo.listar(quien.empresa.id, obraId)).filter((x) => x.aswoId));
+    return {
+      buscar_proveedores: async () => {
+        const { pedido } = await this.#obras.ver(quien, obraId);
+        if (!pedido.comuna) {
+          return {
+            datos: { falta: 'La persona todavía no dice la comuna.' },
+            titulo: 'Quiso buscar ferreterías',
+            detalle: 'Falta saber la comuna',
+          };
+        }
+        const { registrados, nuevos } = await this.armar(
+          { comuna: pedido.comuna, despacho: pedido.despacho, obra: obraId, ...(pedido.pago ? { pago: pedido.pago } : {}) },
+          quien,
+        );
+        const proveedores = registrados.slice(0, 10).map((p) => ({
+          nombre: p.nombre,
+          distanciaKm: p.km == null ? null : Math.round(p.km * 10) / 10,
+          tiempoEstimado: p.tiempoEstimado ?? null,
+          daCredito: p.credito ?? null,
+          pedidoMinimo: p.minimo ?? null,
+          totalSegunSuLista: p.precioLista?.total ?? null,
+          noTieneEnSuLista: p.precioLista?.faltan ?? [],
+        }));
+        return {
+          datos: { comuna: pedido.comuna, encontrados: registrados.length, proveedores, otrasCercanas: nuevos.length },
+          titulo: `Buscó ferreterías para ${pedido.comuna}`,
+          detalle: registrados.length
+            ? `${registrados.length === 1 ? '1 puede' : `${registrados.length} pueden`} recibir el pedido: ${proveedores
+                .slice(0, 3)
+                .map((p) => p.nombre)
+                .join(', ')}${registrados.length > 3 ? '…' : ''}`
+            : 'Ninguna puede recibir el pedido',
+        };
+      },
+      ...(envio.length
+        ? {
+            comparar_ofertas: async () => {
+              const solicitudes = await Promise.all(
+                envio.map(async (c) => {
+                  const { ofertas, items, pendientes, recomendacion, ahorro } = await this.comparar(quien, c.id);
+                  const nombreDe = (id: string | undefined) => ofertas.find((o) => o.id === id)?.proveedor ?? null;
+                  return {
+                    tipo: c.tipo,
+                    ofertas: ofertas.map(({ id: _i, practica: _p, ...o }) => o),
+                    preciosNetosPorMaterial: items.slice(0, 40).map(({ precios, ...i }) => ({
+                      ...i,
+                      precios: precios.map(({ oferta, ...p }) => ({ proveedor: nombreDe(oferta), ...p })),
+                    })),
+                    sinResponder: pendientes.map((p) => p.proveedor),
+                    recomendada: recomendacion && { ...recomendacion, oferta: nombreDe(recomendacion.oferta) },
+                    ahorroFrenteALaMasCara: ahorro,
+                  };
+                }),
+              );
+              const recibidas = solicitudes.flatMap((s) => s.ofertas);
+              return {
+                datos: solicitudes,
+                titulo: 'Comparó las ofertas',
+                detalle: recibidas.length
+                  ? recibidas.map((o) => `${o.proveedor}: $${Math.round(o.total).toLocaleString('es-CL')}`).join(' · ')
+                  : 'Todavía no responde ningún proveedor',
+              };
+            },
+          }
+        : {}),
+    };
   }
 
   async #contar(quien: Usuario, c: CotizacionGuardada): Promise<object> {

@@ -54,6 +54,21 @@ export const RespuestaIA = z.object({
 });
 export type RespuestaIA = z.infer<typeof RespuestaIA>;
 
+/** Consultas que el agente elige hacer antes de responder. */
+export type NombreHerramienta =
+  | 'buscar_catalogo'
+  | 'calcular_presupuesto'
+  | 'buscar_proveedores'
+  | 'comparar_ofertas'
+  | 'buscar_en_documento';
+
+/** Algo que el agente hizo de verdad para responder. */
+export interface PasoAgente {
+  herramienta: NombreHerramienta;
+  titulo: string;
+  detalle: string;
+}
+
 export interface Recomendado {
   nombre: string;
   motivo: string;

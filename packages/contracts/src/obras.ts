@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { Panel, Propuesta, Recomendado } from './agente.ts';
+import type { PasoAgente, Panel, Propuesta, Recomendado } from './agente.ts';
 import type { AnalisisEett, ProgresoLectura } from './analisis-eett.ts';
 import type { Cubicacion } from './cubicacion.ts';
 import { CLAVES_OBRA, CLAVES_PARTIDA, type Avance, type Ficha, type Nivel } from './ficha.ts';
@@ -59,6 +59,8 @@ export interface Mensaje {
   panel: Panel | null;
   /** Cuándo lo avisó el agente por su cuenta; null = es parte de la conversación. */
   avisado: string | null;
+  /** Lo que consultó antes de responder. */
+  pasos: PasoAgente[];
 }
 
 export interface VistaObra {

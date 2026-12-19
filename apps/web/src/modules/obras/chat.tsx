@@ -1,4 +1,4 @@
-import { useMutation, useMutationState, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   BellRing,
   Calculator,
@@ -9,7 +9,6 @@ import {
   FileText,
   LoaderCircle,
   MapPin,
-  MessageSquare,
   Paperclip,
   Plus,
   Search,
@@ -44,7 +43,7 @@ import { deProducto } from '../cotizaciones/lista';
 import { cuando } from '../cotizaciones/solicitud';
 import { listaPegada } from './carga';
 import { conEspecificacion, type Paso } from './flujo';
-import { pasosEjecutados, planearPensamiento, type IconoPaso } from './pensamiento';
+import { DE_HERRAMIENTA, pasosEjecutados, type IconoPaso } from './pensamiento';
 import { useSugeridos } from './sugeridos';
 import { useCambiarObra } from './usar-obra';
 
@@ -63,6 +62,7 @@ const DE_PERSONA: Mensaje = {
   anotado: null,
   panel: null,
   avisado: null,
+  pasos: [],
 };
 const VER: Record<Panel, string> = {
   materiales: 'Ver materiales',
@@ -73,7 +73,6 @@ const VER: Record<Panel, string> = {
 };
 
 const ICONOS_PASO: Record<IconoPaso, typeof Sparkles> = {
-  leer: MessageSquare,
   alcance: ShieldAlert,
   catalogo: Search,
   ubicacion: MapPin,
@@ -83,36 +82,37 @@ const ICONOS_PASO: Record<IconoPaso, typeof Sparkles> = {
   validar: ShieldCheck,
 };
 
-/** Qué está haciendo el agente mientras llega la respuesta. El último paso se cierra recién con ella. */
-function LineaPensamiento({ mensaje, obra }: { mensaje: string; obra: VistaObra }) {
-  const { pasos, enfoque } = planearPensamiento(mensaje, obra);
-  const [activo, setActivo] = useState(0);
-  useEffect(() => {
-    const id = window.setInterval(() => setActivo((a) => a + 1), 1800);
-    return () => window.clearInterval(id);
-  }, []);
-  const actual = Math.min(pasos.length - 1, activo);
-
+/** Lo que el agente va consultando de verdad mientras prepara la respuesta. */
+function LineaPensamiento({ obra }: { obra: string }) {
+  const { data: pasos = [] } = useQuery({
+    queryKey: ['pasos', obra],
+    queryFn: () => api.pasos(obra),
+    refetchInterval: 1000,
+    // Los de la respuesta anterior no sirven para esta.
+    gcTime: 0,
+  });
   return (
     <li className="anim-burbuja mr-4 rounded-2xl rounded-bl-sm border border-borde bg-white p-4 text-sm shadow-xs sm:mr-6">
+      {pasos.length ? (
+        <ol className="mb-3 space-y-2.5">
+          {pasos.map((p, i) => {
+            const Icono = ICONOS_PASO[DE_HERRAMIENTA[p.herramienta].icono];
+            return (
+              <li key={i} className="anim-entrar flex items-start gap-2">
+                <Icono size={16} className="mt-0.5 shrink-0 text-emerald-600" aria-hidden />
+                <span className="min-w-0 flex-1 break-words">
+                  <span className="text-marca">{p.titulo}</span>
+                  <span className="block text-xs text-tenue">{p.detalle}</span>
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+      ) : null}
       <p role="status" className="flex items-center gap-2 font-semibold">
         <LoaderCircle size={16} className="shrink-0 animate-spin text-acento-texto" aria-hidden />
-        <span className="min-w-0 break-words">{enfoque}</span>
+        {pasos.length ? 'Decidiendo qué sigue…' : 'Pensando…'}
       </p>
-      <ol className="mt-3 space-y-2.5">
-        {pasos.slice(0, actual + 1).map((p, i) => {
-          const Icono = i < actual ? Check : ICONOS_PASO[p.icono];
-          return (
-            <li key={p.titulo} className="anim-entrar flex items-start gap-2">
-              <Icono size={16} className={`mt-0.5 shrink-0 ${i < actual ? 'text-emerald-600' : 'text-marca'}`} aria-hidden />
-              <span className="min-w-0 flex-1 break-words">
-                <span className={i < actual ? 'text-tenue' : 'text-marca'}>{p.titulo}</span>
-                {i === actual ? <span className="block text-xs text-tenue">{p.detalle}</span> : null}
-              </span>
-            </li>
-          );
-        })}
-      </ol>
     </li>
   );
 }
@@ -770,7 +770,7 @@ export function Chat({
         {enviando ? (
           <>
             <Burbuja m={{ ...DE_PERSONA, texto: enviando }} obra={obra} mostrar={mostrar} />
-            <LineaPensamiento mensaje={enviando} obra={obra} />
+            <LineaPensamiento obra={obra.id} />
           </>
         ) : paso ? (
           <li className="anim-burbuja mr-4 space-y-2 rounded-2xl border border-acento bg-acento-fondo p-3.5 text-sm shadow-xs sm:mr-6">

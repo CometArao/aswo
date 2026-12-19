@@ -189,7 +189,17 @@ export class ObrasController {
   @Post(':id/mensajes')
   async conversar(@Quien() quien: Usuario, @Param('id', ParseUUIDPipe) id: string, @Body() cuerpo: unknown) {
     const { mensaje } = validar(MensajePersona, cuerpo);
-    return this.obras.conversar(quien, id, mensaje, await this.cotizaciones.situacion(quien, id));
+    const [situacion, consultas] = await Promise.all([
+      this.cotizaciones.situacion(quien, id),
+      this.cotizaciones.consultas(quien, id),
+    ]);
+    return this.obras.conversar(quien, id, mensaje, situacion, consultas);
+  }
+
+  /** Se pregunta seguido mientras el agente responde, para mostrar lo que va haciendo. */
+  @Get(':id/pasos')
+  pasos(@Quien() quien: Usuario, @Param('id', ParseUUIDPipe) id: string) {
+    return this.obras.pasosEnCurso(quien, id);
   }
 
   @Post(':id/propuestas/:propuesta/respuesta')

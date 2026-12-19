@@ -13,6 +13,7 @@ export const PERMITIDO = [
   'agregar a la lista los materiales que la persona pidió agregar',
   'anotar comuna, dirección, entrega, fecha y forma de pago que dijo la persona',
   'ponerle nombre a la obra mientras no tenga uno',
+  'consultar el catálogo, los proveedores, las ofertas y el documento de esta obra, sin cambiar nada',
   'elegir qué mostrar al lado de la conversación',
 ] as const;
 

@@ -32,7 +32,8 @@ Estado al 19 de diciembre de 2026. Rama de trabajo `feat/agente-abastecimiento`;
 - Diseño adaptable para celular, tablet y PC, e instalación como app (`apps/web/src/lib/pwa.tsx`).
 - Cotización manual en `/catalogo`, con el diseño de la PWA de ASWO: buscador, familias, más usados (según las listas reales), listado y Tu lista, que crea la compra (`modules/catalogo/pagina.tsx` y `explorador.tsx`). El mismo explorador se usa dentro de cada compra. Lo que sugiere el agente se ve también a la derecha, en Materiales > Sugeridos (`modules/obras/sugeridos.tsx`).
 - Catálogo con imágenes y detalle de cada producto; recomendaciones compactas en el chat.
-- Línea de pensamiento del agente mientras responde (`modules/obras/pensamiento.ts`).
+- **El agente avisa solo** (`cotizacion/application/vigia.ts`, reglas en `domain/novedades.ts`): cada 30 s el servidor revisa los pedidos en curso y escribe en la conversación cuando llega o cambia una oferta, vence, nadie cotiza, o avanza la orden, la factura, el pago o la entrega. Sin IA. Se ve también en Tus compras. `cotizaciones.avisos` evita repetirlos.
+- **El agente elige qué consultar** (`agente/domain/herramientas.ts`, ciclo en `Agente.conversar`): catálogo, presupuesto, proveedores, ofertas y especificación, hasta 5 por respuesta. Solo miran. Si falla, responde sin ellas. La pantalla muestra los pasos reales (`GET /obras/:id/pasos`).
 - Distancias y modalidad de cada ferretería en `cotizacion/domain/ubicaciones-santiago.ts`. El mapa y la elección manual de proveedores se quitaron: ahora elige el agente.
 - Guardia de permisos del agente: lista cerrada de acciones, los pedidos peligrosos se rechazan sin llamar a la IA (`agente/domain/guardia.ts`).
 - Si la persona pide agregar materiales, quedan en su lista sin elegirlos uno por uno.
@@ -44,6 +45,7 @@ Estado al 19 de diciembre de 2026. Rama de trabajo `feat/agente-abastecimiento`;
 
 - **Lectura de especificaciones:** grupos chicos de partidas, 8 a la vez, sin razonamiento del modelo. La IA indica la línea y el código copia la cita. Lo que falla se repite una vez y, si no, la partida queda con su título y una alerta. Falta medirla con la IA real en documentos largos (`probar:ia` muestra los tiempos).
 - **Pago y entrega con ASWO real:** solo se probaron contra un ASWO simulado.
+- **Herramientas con la IA real:** el ciclo se probó con una IA simulada, no con OpenCode. Probarlo en obras.aswo.cl.
 - **IA real:** las respuestas nuevas del agente (`panel`, `pedido`, `nombre`) no se probaron con OpenCode, porque el `.env` local no tiene clave. Probarlo en obras.aswo.cl.
 - **Revisión visual:** la interfaz nueva no se revisó en un navegador. Hacer un recorrido en obras.aswo.cl después del despliegue.
 - Voz con ElevenLabs, recuperar la contraseña, fuentes de Mercado Público.

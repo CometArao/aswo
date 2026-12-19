@@ -15,6 +15,8 @@ export interface Contexto {
   hoy: string;
   /** Lo que la persona ha escrito en la conversación. */
   mensajesPersona: string[];
+  /** Lo que entregaron las herramientas en este turno. */
+  resultados?: string[];
 }
 
 /** Acciones que el agente no puede hacer y por lo tanto no puede decir que hizo. */
@@ -69,6 +71,7 @@ export function revisarRespuesta(r: RespuestaIA, ctx: Contexto): string[] {
       ...ctx.lista.map((l) => l.nombre),
       ...ctx.mensajesPersona,
       ...ctx.paginas,
+      ...(ctx.resultados ?? []),
       ctx.hoy.replaceAll('-', ' '),
       JSON.stringify([ctx.pedido, ctx.compra]),
       // La fecha que se anota se puede repetir en el mensaje.

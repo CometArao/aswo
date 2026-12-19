@@ -461,3 +461,54 @@ test('cuando la persona pide agregar materiales, quedan en su lista sin elegirlo
   // Pedirlo de nuevo no los repite.
   assert.equal((await obras.conversar(id, 'agrega cemento y huincha')).lista.length, 2);
 });
+
+test('el agente elige qué consultar, mira el resultado y responde con sus números', async () => {
+  const producto = { tienda: 'easy' as const, marca: null, categoria: null, unidad: 'saco', precioAl: '2026-12-01' };
+  await catalogo.cargar([
+    { ...producto, url: null, imagen: 'https://img.aswo.test/yeso.jpg', grupo: null, sku: '77', nombre: 'Yeso 30 kg', precio: 7430 },
+  ]);
+  const usa = (nombre: string, consulta: string | null = null) => ({ ...RESPUESTA, mensaje: 'Voy a revisar.', herramienta: { nombre, consulta } });
+  const dice = (mensaje: string) => ({ ...RESPUESTA, tipo: 'respuesta', mensaje, herramienta: null });
+  const { ia, pedidos } = iaFija(
+    usa('buscar_catalogo', 'yeso'),
+    // Repetir la misma consulta no avanza: se le pide otra cosa.
+    usa('buscar_catalogo', 'Yeso'),
+    usa('calcular_presupuesto'),
+    dice('El yeso sale $9.999.'),
+    dice('El yeso sale $7.430 y tu lista suma $14.860.'),
+  );
+  const obras = await obrasCon(ia);
+  const { id } = await obras.crearSinDocumento();
+  await obras.guardarEnLista(id, { clave: 'y', nombre: 'Yeso', unidad: 'saco', cantidad: 2, nota: '', referencia: 7430 });
+  const m = (await obras.conversar(id, '¿Cuánto me sale el yeso?')).mensajes.at(-1)!;
+  assert.equal(m.texto, 'El yeso sale $7.430 y tu lista suma $14.860.');
+  assert.deepEqual(m.pasos.map((p) => [p.herramienta, p.detalle]), [
+    ['buscar_catalogo', '1 producto, desde $7.430'],
+    ['calcular_presupuesto', '$14.860 con IVA'],
+  ]);
+  assert.match(pedidos[2]!.turnos.at(-1)!.texto, /Ya usaste/);
+  assert.match(pedidos[4]!.turnos.at(-1)!.texto, /9999/);
+  assert.deepEqual(obras.enCurso(id), []);
+});
+
+test('tiene un máximo de consultas y, si la IA se pierde, responde con lo averiguado', async () => {
+  const usa = (consulta: string) => ({ ...RESPUESTA, mensaje: 'Voy a revisar.', herramienta: { nombre: 'buscar_catalogo', consulta } });
+  const seis = iaFija(...['aa', 'bb', 'cc', 'dd', 'ee'].map(usa), RESPUESTA);
+  const obras = await obrasCon(seis.ia);
+  const { id } = await obras.crearSinDocumento();
+  const m = (await obras.conversar(id, 'Busca de todo')).mensajes.at(-1)!;
+  assert.deepEqual([m.pasos.length, m.texto, seis.pedidos.length], [5, RESPUESTA.mensaje, 6]);
+  assert.match(seis.pedidos[5]!.turnos[0]!.texto, /<averiguado>/);
+
+  const perdida = iaFija(usa('aa'), 'nada', 'nada', RESPUESTA);
+  const otras = await obrasCon(perdida.ia);
+  const otra = await otras.crearSinDocumento();
+  assert.equal((await otras.conversar(otra.id, 'Busca')).mensajes.at(-1)!.texto, RESPUESTA.mensaje);
+
+  // Si el modelo no sabe usar herramientas, responde como antes de tenerlas.
+  const sin = iaFija('nada', 'nada', RESPUESTA);
+  const ultimas = await obrasCon(sin.ia);
+  const ultima = await ultimas.crearSinDocumento();
+  assert.equal((await ultimas.conversar(ultima.id, 'Hola')).mensajes.at(-1)!.texto, RESPUESTA.mensaje);
+  assert.equal(sin.pedidos[2]!.nombre, 'respuesta');
+});
