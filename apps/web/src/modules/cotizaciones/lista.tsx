@@ -1,21 +1,10 @@
 import { Minus, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
-import { leerNumero, type LineaLista, type Producto } from '@aswo/contracts';
+import { leerNumero, lineaDeProducto, type LineaLista } from '@aswo/contracts';
 import { numero, pesos } from '../../ui/formato';
 import { Aviso, Boton, CAJA, Campo, Ventana } from '../../ui/piezas';
-import { NOMBRE_TIENDA } from '../catalogo/buscador';
 
-export const deProducto = (p: Producto, cantidad = 1): LineaLista => ({
-  clave: `p${p.id}`,
-  nombre: p.nombre.slice(0, 200),
-  unidad: p.unidad.slice(0, 20),
-  cantidad,
-  nota: [`Referencia: ${NOMBRE_TIENDA[p.tienda]}, código ${p.sku}`, p.marca && `marca ${p.marca}`]
-    .filter(Boolean)
-    .join(', ')
-    .slice(0, 1000),
-  referencia: p.precio,
-});
+export const deProducto = lineaDeProducto;
 
 function Cantidad({ linea, cambiar }: { linea: LineaLista; cambiar: (n: number) => void }) {
   const [texto, setTexto] = useState(numero(linea.cantidad));

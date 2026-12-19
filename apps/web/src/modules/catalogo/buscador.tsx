@@ -1,17 +1,12 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { Check, ExternalLink, Package, Plus } from 'lucide-react';
 import { useState } from 'react';
-import { TIENDAS, type Producto } from '@aswo/contracts';
+import { NOMBRE_TIENDA, TIENDAS, type Producto } from '@aswo/contracts';
 import { api } from '../../lib/api';
 import { numero, pesos, useDemora } from '../../ui/formato';
 import { Aviso, Boton, CAJA, Campo, Cargando } from '../../ui/piezas';
 
-export const NOMBRE_TIENDA: Record<(typeof TIENDAS)[number], string> = {
-  imperial: 'Imperial',
-  construmart: 'Construmart',
-  sodimac: 'Sodimac',
-  easy: 'Easy',
-};
+export { NOMBRE_TIENDA };
 
 /** "2026-11-23" → "nov 2026". Con hora de mediodía, la zona horaria no cambia el mes. */
 export const mes = (fecha: string) =>

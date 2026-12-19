@@ -48,6 +48,8 @@ export interface Mensaje {
   citas: Array<{ pagina: number; cita: string }>;
   propuestaId: string | null;
   recomendados: Recomendado[];
+  /** Materiales que el agente sumó a la lista porque la persona lo pidió. */
+  agregados: string[];
   /** Datos del pedido que el agente anotó en este turno. */
   anotado: CambioPedido | null;
   panel: Panel | null;

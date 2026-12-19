@@ -34,6 +34,8 @@ export const RespuestaIA = z.object({
       }),
     )
     .max(10),
+  /** true solo si la persona pidió agregar estos materiales: el sistema los suma a la lista. */
+  agregar: z.boolean(),
   /** Datos de la compra que la persona acaba de decir. null en cada uno que no dijo. */
   pedido: z
     .object({

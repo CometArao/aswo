@@ -1,6 +1,7 @@
 import { comunaEn, type Ficha, type LineaLista, type Pedido, type RespuestaIA } from '@aswo/contracts';
 import { citaExiste, lecturasDe, numerosDe } from '../../especificacion/domain/citas.ts';
 import { datoDe } from '../../especificacion/domain/ficha.ts';
+import { revisarLimites } from './guardia.ts';
 
 export interface Contexto {
   paginas: string[];
@@ -26,6 +27,11 @@ const PAGINAS = /(?<!\p{L})p[áa]g(?:ina)?s?\.?\s*\d+(?:\s*(?:,|y|a|-)\s*\d+)*/g
 const simple = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const mismaComuna = (texto: string, comuna: string) => simple(texto).includes(simple(comuna));
 
+/** La persona pide que se sumen a su lista, no solo una recomendación. */
+const PIDE_AGREGAR =
+  /(?<!\p{L})(?:agrega|agregue|agregar|agregame|añade|añadir|añademe|suma|sumar|pon|ponme|anota|anotame|incluye|incluir|necesito|quiero comprar|compra(?:r)?)(?!\p{L})/iu;
+export const pidioAgregar = (mensaje: string) => PIDE_AGREGAR.test(mensaje);
+
 /** Revisa con código lo que las instrucciones piden. Lista vacía = se puede mostrar. */
 export function revisarRespuesta(r: RespuestaIA, ctx: Contexto): string[] {
   const errores: string[] = [];
@@ -45,6 +51,11 @@ export function revisarRespuesta(r: RespuestaIA, ctx: Contexto): string[] {
   ];
   if (textos.some((t) => ACCION_FALSA.test(t))) {
     errores.push('No puedes decir que aprobaste, compraste, pagaste, enviaste o confirmaste algo.');
+  }
+
+  errores.push(...revisarLimites(textos));
+  if (r.agregar && (r.tipo !== 'materiales' || !pidioAgregar(ctx.mensajesPersona.at(-1) ?? ''))) {
+    errores.push('"agregar" va en true solo si la persona pidió agregar o comprar materiales en su último mensaje.');
   }
 
   const grupos = [ctx.ficha.obra, ...ctx.ficha.partidas.map((p) => p.datos)];

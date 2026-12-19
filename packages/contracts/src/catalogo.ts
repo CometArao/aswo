@@ -2,6 +2,13 @@ import { z } from 'zod';
 
 export const TIENDAS = ['imperial', 'construmart', 'sodimac', 'easy'] as const;
 
+export const NOMBRE_TIENDA: Record<(typeof TIENDAS)[number], string> = {
+  imperial: 'Imperial',
+  construmart: 'Construmart',
+  sodimac: 'Sodimac',
+  easy: 'Easy',
+};
+
 export const ProductoNuevo = z.object({
   tienda: z.enum(TIENDAS),
   sku: z.string().min(1),

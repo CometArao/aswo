@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { NOMBRE_TIENDA, type Producto } from './catalogo.ts';
 
 /** Tope de ASWO por solicitud. */
 export const MAX_MATERIALES = 300;
@@ -22,4 +23,17 @@ export type LineaLista = z.infer<typeof LineaLista>;
 
 export const LineasLista = z.object({
   lineas: z.array(LineaLista).min(1, 'No hay materiales que agregar.').max(MAX_MATERIALES, `Máximo ${MAX_MATERIALES} materiales.`),
+});
+
+/** Línea de la lista para un producto del catálogo. La misma clave lo reemplaza si ya estaba. */
+export const lineaDeProducto = (p: Producto, cantidad = 1): LineaLista => ({
+  clave: `p${p.id}`,
+  nombre: p.nombre.slice(0, 200),
+  unidad: p.unidad.slice(0, 20),
+  cantidad,
+  nota: [`Referencia: ${NOMBRE_TIENDA[p.tienda]}, código ${p.sku}`, p.marca && `marca ${p.marca}`]
+    .filter(Boolean)
+    .join(', ')
+    .slice(0, 1000),
+  referencia: p.precio,
 });
