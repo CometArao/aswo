@@ -7,6 +7,7 @@ import type {
   DatoPersona,
   Decision,
   ElegirOferta,
+  EstadoOrden,
   Equipo,
   Ingreso,
   MaterialesPartida,
@@ -96,5 +97,7 @@ export const api = {
   pedirCotizacion: (id: string, d: PedirCotizacion) => pedir<Cotizacion>('POST', obra(id, '/cotizaciones'), d),
   comparar: (id: string) => pedir<Comparacion>('GET', `/cotizaciones/${id}/comparacion`),
   comprar: (id: string, d: ElegirOferta) => pedir<Compra>('POST', `/cotizaciones/${id}/compra`, d),
+  estadoOrden: (id: string) => pedir<EstadoOrden>('GET', `/cotizaciones/${id}/orden`),
+  reenviarOrden: (id: string) => pedir<Compra>('POST', `/cotizaciones/${id}/orden`),
   anularCompra: (id: string) => pedir<void>('DELETE', `/cotizaciones/${id}/compra`),
 };

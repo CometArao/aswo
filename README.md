@@ -59,6 +59,12 @@ Se usa la base de desarrollo de ASWO, con todo lo de la hackatón aparte, en el 
 
 Las tablas se crean al conectarse. La aplicación no parte si su usuario alcanza tablas de ASWO. La clave pública de Supabase no llega a este esquema: todo pasa por la API. El archivo del catálogo no está en el repositorio y sus precios son referencias con fecha, no cotizaciones.
 
+## Desplegar
+
+El `Dockerfile` arma un solo servicio con la web y la API en el puerto **3001**. Necesita las variables `DATABASE_URL`, `ASWO_API_KEY` y `OPENCODE_API_KEY`; sin la primera no parte. La revisión de estado es `GET /api/salud`.
+
+El catálogo y las ferreterías se cargan una vez, desde un computador con el mismo `DATABASE_URL`.
+
 ## Cotizar por ASWO
 
 Pon la clave de la API de integraciones en `apps/api/.env` como `ASWO_API_KEY`. La usa solo el servidor. Con una clave de prueba, las solicitudes llegan únicamente a ferreterías de práctica.
@@ -70,7 +76,7 @@ Se puede cotizar una obra o una lista de materiales elegidos del catálogo. En l
 
 Con las respuestas recomienda una oferta: primero que no falte nada, después que llegue a tiempo y después el precio.
 
-De una obra solo se envían cantidades aprobadas. Nada sale sin que una persona lo apruebe, y un reintento no manda la solicitud dos veces. La compra también la aprueba una persona y guarda una copia de la oferta. La orden se imprime o guarda en PDF; ASWO no le avisa al proveedor.
+De una obra solo se envían cantidades aprobadas. Nada sale sin que una persona lo apruebe, y un reintento no manda la solicitud dos veces. La compra también la aprueba una persona y guarda una copia de la oferta. ASWO le envía la orden de compra en PDF al proveedor, que la acepta o rechaza en su enlace; mientras no suba la factura se puede anular. La clave necesita el permiso `orders:write`.
 
 Todas las empresas registradas aquí cotizan con la misma cuenta de ASWO.
 

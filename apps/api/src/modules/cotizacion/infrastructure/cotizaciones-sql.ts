@@ -7,7 +7,8 @@ type Fila = Omit<CotizacionGuardada, 'creada'> & { creada: Date };
 const COLUMNAS = `c.id, empresa_id as "empresaId", obra_id as "obraId", c.nombre, aswo_id as "aswoId", estado, error, creada,
   creada_por as "creadaPor", c.items, proveedores, direccion, to_char(c.fecha, 'YYYY-MM-DD') as fecha,
   case when k.id is not null then
-    jsonb_build_object('id', k.id, 'oferta', k.oferta, 'items', k.items, 'aprobadaPor', k.aprobada_por, 'fecha', k.fecha)
+    jsonb_build_object('id', k.id, 'oferta', k.oferta, 'items', k.items, 'aprobadaPor', k.aprobada_por, 'fecha', k.fecha,
+      'enviada', k.enviada)
   end as compra`;
 const DESDE = 'from cotizaciones c left join compras k on k.cotizacion_id = c.id and k.anulada is null';
 const aCotizacion = (f: Fila): CotizacionGuardada => ({ ...f, creada: f.creada.toISOString() });
@@ -74,11 +75,15 @@ export class CotizacionesSql implements RepositorioCotizaciones {
     return filas.length > 0;
   }
 
-  async anularCompra(cotizacion: string, quien: string): Promise<void> {
-    await this.#db.sql(
-      'update compras set anulada = now(), anulada_por = $1 where cotizacion_id = $2 and anulada is null',
-      [quien, cotizacion],
-    );
+  async marcarEnviada(compra: string, fecha: string): Promise<void> {
+    await this.#db.sql('update compras set enviada = $1 where id = $2 and anulada is null', [fecha, compra]);
+  }
+
+  async anularCompra(compra: string, quien: string): Promise<void> {
+    await this.#db.sql('update compras set anulada = now(), anulada_por = $1 where id = $2 and anulada is null', [
+      quien,
+      compra,
+    ]);
   }
 
   async cortarEnvios(motivo: string): Promise<void> {

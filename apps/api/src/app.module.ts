@@ -11,6 +11,7 @@ import { Cotizaciones, INCIERTO } from './modules/cotizacion/application/cotizac
 import { AswoPartner } from './modules/cotizacion/infrastructure/aswo-partner.ts';
 import { CotizacionesSql } from './modules/cotizacion/infrastructure/cotizaciones-sql.ts';
 import { FerreteriasSql } from './modules/cotizacion/infrastructure/ferreterias-sql.ts';
+import { ordenPdf } from './modules/cotizacion/infrastructure/orden-pdf.ts';
 import { CotizacionesController } from './modules/cotizacion/presentation/cotizaciones.controller.ts';
 import { Cuentas } from './modules/cuentas/application/cuentas.ts';
 import { CuentasSql } from './modules/cuentas/infrastructure/cuentas-sql.ts';
@@ -23,6 +24,13 @@ import { ObrasController } from './modules/especificacion/presentation/obras.con
 import { abrirDb, type Db } from './shared/db.ts';
 
 const DB = Symbol('DB');
+
+/** En un servidor, la base local se borra en cada despliegue. */
+function direccionDb(): string | undefined {
+  const url = process.env.DATABASE_URL;
+  if (!url && process.env.NODE_ENV === 'production') throw new Error('Falta DATABASE_URL.');
+  return url;
+}
 
 @Publico()
 @Controller('salud')
@@ -41,7 +49,7 @@ export class SaludController {
       provide: DB,
       useFactory: () =>
         abrirDb({
-          url: process.env.DATABASE_URL,
+          url: direccionDb(),
           carpeta: process.env.DATOS_DIR || join(import.meta.dirname, '../.datos'),
         }),
     },
@@ -68,7 +76,7 @@ export class SaludController {
         const repo = new CotizacionesSql(db);
         await repo.cortarEnvios(INCIERTO);
         const aswo = new AswoPartner({ clave: process.env.ASWO_API_KEY, url: process.env.ASWO_API_URL });
-        return new Cotizaciones(repo, aswo, obras, new FerreteriasSql(db));
+        return new Cotizaciones(repo, aswo, obras, new FerreteriasSql(db), ordenPdf);
       },
     },
     { provide: APP_GUARD, useClass: SesionGuard },

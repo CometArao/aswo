@@ -75,7 +75,7 @@ function Aprobacion({ obra, c, oferta, cerrar }: { obra: string | null; c: Solic
           <p className="text-acento-texto">Tendrás que comprar aparte: {oferta.faltan.join(', ')}</p>
         ) : null}
         <p className="text-tenue">
-          Queda registrada a tu nombre y se genera la orden. ASWO no le avisa al proveedor: la orden la envías tú.
+          Queda registrada a tu nombre. ASWO le envía la orden de compra al proveedor para que la acepte.
         </p>
         <Aviso error={comprar.error} />
         <Boton className="w-full" cargando={comprar.isPending} onClick={() => comprar.mutate()}>
@@ -86,7 +86,47 @@ function Aprobacion({ obra, c, oferta, cerrar }: { obra: string | null; c: Solic
   );
 }
 
-function CompraAprobada({ obra, c }: { obra: string | null; c: SolicitudVista }) {
+/** Qué pasó con la orden en ASWO. */
+function Seguimiento({ obra, c, visible }: { obra: string | null; c: SolicitudVista; visible: boolean }) {
+  const cache = useQueryClient();
+  const enviada = Boolean(c.compra?.enviada);
+  const { data, error } = useQuery({
+    queryKey: ['estado-orden', c.compra?.id],
+    queryFn: () => api.estadoOrden(c.id),
+    enabled: visible && enviada,
+    refetchInterval: 60_000,
+  });
+  const reenviar = useMutation({
+    mutationFn: () => api.reenviarOrden(c.id),
+    onSuccess: () => cache.invalidateQueries({ queryKey: claveCotizaciones(obra) }),
+  });
+  if (!enviada) {
+    return (
+      <div className="space-y-2 rounded-lg bg-acento-fondo p-3">
+        <p>No sabemos si ASWO recibió la orden. Reenviarla no la duplica.</p>
+        <Aviso error={reenviar.error} />
+        <Boton estilo="borde" cargando={reenviar.isPending} onClick={() => reenviar.mutate()}>
+          Reenviar orden
+        </Boton>
+      </div>
+    );
+  }
+  if (!data) return <Aviso error={error} />;
+  if (data.factura) return <p>El proveedor aceptó la orden y subió la factura {data.factura}.</p>;
+  if (data.estado === 'aceptada') return <p>El proveedor aceptó la orden. Falta su factura.</p>;
+  if (data.estado === 'rechazada') {
+    return (
+      <p className="break-words text-red-700">
+        El proveedor rechazó la orden. Anúlala para elegir otra oferta.
+        {data.motivo ? <span className="block">Motivo: {data.motivo}</span> : null}
+      </p>
+    );
+  }
+  if (data.estado === 'sin_orden') return <p className="text-acento-texto">Esta orden ya no está vigente en ASWO.</p>;
+  return <p>Orden enviada. Falta que el proveedor la acepte.</p>;
+}
+
+function CompraAprobada({ obra, c, visible }: { obra: string | null; c: SolicitudVista; visible: boolean }) {
   const cache = useQueryClient();
   const [anulando, setAnulando] = useState(false);
   const anular = useMutation({
@@ -103,6 +143,7 @@ function CompraAprobada({ obra, c }: { obra: string | null; c: SolicitudVista })
           <strong>{pesos(c.compra.oferta.total)}</strong>. {c.compra.aprobadaPor}, {cuando(c.compra.fecha)}
         </span>
       </p>
+      <Seguimiento obra={obra} c={c} visible={visible} />
       {c.impedimento ? <p className="text-acento-texto">Después de aprobar hubo cambios. {c.impedimento}</p> : null}
       <div className="flex flex-wrap gap-2">
         <Link
@@ -119,7 +160,7 @@ function CompraAprobada({ obra, c }: { obra: string | null; c: SolicitudVista })
       {anulando ? (
         <Ventana titulo="Anular compra" cerrar={() => setAnulando(false)}>
           <div className="space-y-4">
-            <p>Si ya le enviaste la orden al proveedor, avísale tú.</p>
+            <p>ASWO le avisa al proveedor que la orden quedó sin efecto. Después puedes elegir otra oferta.</p>
             <Aviso error={anular.error} />
             <Boton className="w-full" cargando={anular.isPending} onClick={() => anular.mutate()}>
               Anular compra
@@ -262,7 +303,7 @@ export function Solicitud({ obra, c, abierta }: { obra: string | null; c: Solici
         {c.estado === 'enviando' ? <p className="text-sm text-tenue">Enviando a ASWO…</p> : null}
         {c.estado === 'enviada' ? (
           <>
-            <CompraAprobada obra={obra} c={c} />
+            <CompraAprobada obra={obra} c={c} visible={vista} />
             {!c.compra && c.impedimento && data?.ofertas.length ? (
               <p className="rounded-lg bg-acento-fondo p-3 text-sm">
                 <strong>Todavía no se puede comprar.</strong> {c.impedimento}

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { Comparacion, Proveedor } from '@aswo/contracts';
+import type { Comparacion, EstadoOrden, Proveedor } from '@aswo/contracts';
 import { ErrorNegocio } from '../../../shared/error-negocio.ts';
 import { EnvioIncierto, type Aswo, type Enviada, type Solicitud } from '../application/cotizaciones.ts';
 
@@ -62,6 +62,18 @@ const Cuadro = z.object({
   best: z.object({ cheapest_complete: z.string().nullable(), fastest_complete: z.string().nullable() }),
   savings_vs_most_expensive: z.number().nullable(),
 });
+
+const Pedido = z.object({
+  order: z
+    .object({
+      purchase_order: z
+        .object({ status: z.enum(['submitted', 'accepted', 'rejected']).nullable(), reject_reason: z.string().nullable() })
+        .nullable(),
+      invoice: z.object({ number: z.string() }).nullable(),
+    })
+    .nullable(),
+});
+const ESTADOS = { submitted: 'enviada', accepted: 'aceptada', rejected: 'rechazada' } as const;
 
 const MOTIVOS: Record<number, string> = {
   401: 'La clave de ASWO no es válida o venció.',
@@ -157,17 +169,40 @@ export class AswoPartner implements Aswo {
     };
   }
 
-  async #pedir<T>(metodo: 'GET' | 'POST', ruta: string, formato: z.ZodType<T>, cuerpo?: object): Promise<T> {
+  async ordenar(aswoId: string, o: Parameters<Aswo['ordenar']>[1]): Promise<void> {
+    const f = new FormData();
+    f.set('poNumber', o.numero);
+    f.set('expectedTotal', String(o.total));
+    f.set('file', new Blob([Uint8Array.from(o.pdf)], { type: 'application/pdf' }), `orden-${o.numero}.pdf`);
+    await this.#pedir('POST', `/requests/${aswoId}/recipients/${o.oferta}/purchase-order`, z.unknown(), f);
+  }
+
+  async estadoOrden(aswoId: string): Promise<EstadoOrden> {
+    const { order } = await this.#pedir('GET', `/requests/${aswoId}`, Pedido);
+    const oc = order?.purchase_order;
+    return {
+      estado: oc?.status ? ESTADOS[oc.status] : 'sin_orden',
+      motivo: oc?.reject_reason ?? null,
+      factura: order?.invoice?.number ?? null,
+    };
+  }
+
+  async anularOrden(aswoId: string): Promise<void> {
+    await this.#pedir('POST', `/requests/${aswoId}/undo-acceptance`, z.unknown());
+  }
+
+  async #pedir<T>(metodo: 'GET' | 'POST', ruta: string, formato: z.ZodType<T>, cuerpo?: object | FormData): Promise<T> {
     if (!this.#clave) throw fallo('Falta configurar ASWO_API_KEY en el servidor.');
     // Un POST sin respuesta clara pudo haberse enviado igual.
     const incierto = (mensaje: string) => (metodo === 'POST' ? new EnvioIncierto(mensaje) : fallo(mensaje));
+    const archivo = cuerpo instanceof FormData;
     let r: Response;
     let datos: unknown;
     try {
       r = await fetch(this.#url + ruta, {
         method: metodo,
-        headers: { 'x-api-key': this.#clave, ...(cuerpo ? { 'content-type': 'application/json' } : {}) },
-        ...(cuerpo ? { body: JSON.stringify(cuerpo) } : {}),
+        headers: { 'x-api-key': this.#clave, ...(cuerpo && !archivo ? { 'content-type': 'application/json' } : {}) },
+        ...(cuerpo ? { body: archivo ? cuerpo : JSON.stringify(cuerpo) } : {}),
         redirect: 'error',
         signal: AbortSignal.timeout(ESPERA_MS),
       });

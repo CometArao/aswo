@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Printer } from 'lucide-react';
 import { Link, useParams } from 'react-router';
+import { numeroOrden } from '@aswo/contracts';
 import { api } from '../../lib/api';
 import { dia, numero, pesos } from '../../ui/formato';
 import { Aviso, Boton, Cargando } from '../../ui/piezas';
@@ -51,7 +52,7 @@ export function PaginaOrden() {
         <article className="space-y-5 rounded-xl border border-borde bg-white p-4 text-sm sm:p-6 print:border-0 print:p-0">
           <header>
             <h1 className="text-xl font-bold">Orden de compra</h1>
-            <p className="text-tenue">N.º {compra.id.slice(0, 8).toUpperCase()}</p>
+            <p className="text-tenue">N.º {numeroOrden(compra.id)}</p>
           </header>
           <dl className="grid gap-3 sm:grid-cols-2 print:grid-cols-2">
             <Dato nombre="Compra">{usuario.empresa.nombre}</Dato>

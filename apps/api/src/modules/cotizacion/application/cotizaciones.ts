@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   COMUNAS,
+  numeroOrden,
   type ArmarEnvio,
   type Comparacion,
   type Compra,
@@ -8,6 +9,7 @@ import {
   type Destinatario,
   type ElegirOferta,
   type Envio,
+  type EstadoOrden,
   type FerreteriaNueva,
   type ItemCotizado,
   type PedirCotizacion,
@@ -35,7 +37,16 @@ export interface Enviada {
   enlaces: Map<string, string | null>;
 }
 
-/** ASWO no confirmó si recibió la solicitud: repetirla podría enviarla dos veces. */
+/** Lo que va impreso en la orden de compra. */
+export interface Orden {
+  compra: Compra;
+  comprador: string;
+  cotizacion: string;
+  direccion: string | null;
+  fecha: string | null;
+}
+
+/** ASWO no confirmó si recibió lo enviado. Repetir una solicitud podría enviarla dos veces; una orden, no. */
 export class EnvioIncierto extends Error {}
 
 /** Puerto hacia el backend de ASWO. */
@@ -46,6 +57,11 @@ export interface Aswo {
   registrar(p: { nombre: string; correo: string; telefono: string | null }): Promise<string>;
   pedir(solicitud: Solicitud): Promise<Enviada>;
   comparar(aswoId: string): Promise<Omit<Comparacion, 'recomendacion'>>;
+  /** Acepta la oferta con su orden. Repetir la misma no la envía dos veces. */
+  ordenar(aswoId: string, orden: { oferta: string; numero: string; total: number; pdf: Uint8Array }): Promise<void>;
+  estadoOrden(aswoId: string): Promise<EstadoOrden>;
+  /** Sin una orden vigente no hace nada. */
+  anularOrden(aswoId: string): Promise<void>;
 }
 
 /** Ferreterías encontradas en fuentes públicas. */
@@ -69,7 +85,9 @@ export interface RepositorioCotizaciones {
   buscar(empresaId: string, id: string): Promise<CotizacionGuardada | null>;
   /** false = ya había una compra vigente. */
   comprar(cotizacion: string, compra: Compra): Promise<boolean>;
-  anularCompra(cotizacion: string, quien: string): Promise<void>;
+  /** Solo si esa compra sigue vigente. */
+  marcarEnviada(compra: string, fecha: string): Promise<void>;
+  anularCompra(compra: string, quien: string): Promise<void>;
   /** Cierra los envíos que quedaron a medias al apagar el servidor. */
   cortarEnvios(motivo: string): Promise<void>;
 }
@@ -81,8 +99,16 @@ export class Cotizaciones {
   readonly #aswo: Aswo;
   readonly #obras: Pick<Obras, 'ver'>;
   readonly #directorio: Directorio;
+  readonly #imprimir: (o: Orden) => Promise<Uint8Array>;
 
-  constructor(repo: RepositorioCotizaciones, aswo: Aswo, obras: Pick<Obras, 'ver'>, directorio: Directorio) {
+  constructor(
+    repo: RepositorioCotizaciones,
+    aswo: Aswo,
+    obras: Pick<Obras, 'ver'>,
+    directorio: Directorio,
+    imprimir: (o: Orden) => Promise<Uint8Array>,
+  ) {
+    this.#imprimir = imprimir;
     this.#repo = repo;
     this.#aswo = aswo;
     this.#obras = obras;
@@ -249,17 +275,73 @@ export class Cotizaciones {
       }),
       aprobadaPor: quien.nombre,
       fecha: new Date().toISOString(),
+      enviada: null,
     };
     if (!compra.items.length) throw new ErrorNegocio('invalido', 'Este proveedor no tiene ninguno de los materiales.');
     if (!(await this.#repo.comprar(id, compra))) {
       throw new ErrorNegocio('repetido', 'Ya hay una compra aprobada para esta cotización.');
     }
-    return compra;
+    try {
+      return await this.#ordenar(quien, c, compra);
+    } catch (e) {
+      // Queda aprobada sin confirmar: se puede reenviar.
+      if (e instanceof EnvioIncierto) return compra;
+      // ASWO la rechazó: no hay compra.
+      await this.#repo.anularCompra(compra.id, quien.nombre);
+      throw e;
+    }
+  }
+
+  /** Cuando no se supo si la orden llegó. */
+  async reenviarOrden(quien: Usuario, id: string): Promise<Compra> {
+    const { c, compra } = await this.#conCompra(quien, id);
+    if (compra.enviada) return compra;
+    try {
+      return await this.#ordenar(quien, c, compra);
+    } catch (e) {
+      throw e instanceof EnvioIncierto ? new ErrorNegocio('servicio_externo', e.message) : e;
+    }
+  }
+
+  async #ordenar(quien: Usuario, c: CotizacionGuardada, compra: Compra): Promise<Compra> {
+    const pdf = await this.#imprimir({
+      compra,
+      comprador: quien.empresa.nombre,
+      cotizacion: c.nombre,
+      direccion: c.direccion,
+      fecha: c.fecha,
+    });
+    await this.#aswo.ordenar(c.aswoId!, {
+      oferta: compra.oferta.id,
+      numero: numeroOrden(compra.id),
+      total: compra.oferta.total,
+      pdf,
+    });
+    const enviada = new Date().toISOString();
+    await this.#repo.marcarEnviada(compra.id, enviada);
+    return { ...compra, enviada };
+  }
+
+  async estadoOrden(quien: Usuario, id: string): Promise<EstadoOrden> {
+    const { c } = await this.#conCompra(quien, id);
+    return this.#aswo.estadoOrden(c.aswoId!);
   }
 
   async anularCompra(quien: Usuario, id: string): Promise<void> {
-    await this.#obtener(quien, id);
-    await this.#repo.anularCompra(id, quien.nombre);
+    const { c, compra } = await this.#conCompra(quien, id);
+    // Primero en ASWO: si no se puede anular allá, aquí sigue vigente.
+    try {
+      await this.#aswo.anularOrden(c.aswoId!);
+    } catch (e) {
+      throw e instanceof EnvioIncierto ? new ErrorNegocio('servicio_externo', e.message) : e;
+    }
+    await this.#repo.anularCompra(compra.id, quien.nombre);
+  }
+
+  async #conCompra(quien: Usuario, id: string) {
+    const c = await this.#obtener(quien, id);
+    if (!c.compra) throw new ErrorNegocio('no_existe', 'Esta cotización no tiene una compra aprobada.');
+    return { c, compra: c.compra };
   }
 
   async #obtener(quien: Usuario, id: string): Promise<CotizacionGuardada> {

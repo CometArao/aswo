@@ -184,6 +184,19 @@ export interface Compra {
   items: Array<{ nombre: string; cantidad: number; unidad: string; precio: number; alternativa: string | null }>;
   aprobadaPor: string;
   fecha: string;
+  /** Cuándo confirmó ASWO que recibió la orden. null = no se sabe si llegó. */
+  enviada: string | null;
+}
+
+/** Número con que el proveedor reconoce la orden. */
+export const numeroOrden = (compra: string) => compra.slice(0, 8).toUpperCase();
+
+/** Lo que respondió el proveedor en su enlace. */
+export interface EstadoOrden {
+  estado: 'sin_orden' | 'enviada' | 'aceptada' | 'rechazada';
+  motivo: string | null;
+  /** Con la factura, la compra ya no se puede anular. */
+  factura: string | null;
 }
 
 /** Sale de reglas fijas sobre las ofertas, sin IA. */

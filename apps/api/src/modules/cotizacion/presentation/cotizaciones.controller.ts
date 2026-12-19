@@ -47,6 +47,16 @@ export class CotizacionesController {
     return this.cotizaciones.comprar(quien, id, validar(ElegirOferta, cuerpo));
   }
 
+  @Get('cotizaciones/:id/orden')
+  estadoOrden(@Quien() quien: Usuario, @Param('id', ParseUUIDPipe) id: string) {
+    return this.cotizaciones.estadoOrden(quien, id);
+  }
+
+  @Post('cotizaciones/:id/orden')
+  reenviarOrden(@Quien() quien: Usuario, @Param('id', ParseUUIDPipe) id: string) {
+    return this.cotizaciones.reenviarOrden(quien, id);
+  }
+
   @Delete('cotizaciones/:id/compra')
   @HttpCode(204)
   anular(@Quien() quien: Usuario, @Param('id', ParseUUIDPipe) id: string) {
