@@ -7,6 +7,10 @@ import { OpenCode } from './modules/agente/infrastructure/opencode.ts';
 import { Catalogo } from './modules/catalogo/application/catalogo.ts';
 import { CatalogoSql } from './modules/catalogo/infrastructure/catalogo-sql.ts';
 import { CatalogoController } from './modules/catalogo/presentation/catalogo.controller.ts';
+import { Cotizaciones, INCIERTO } from './modules/cotizacion/application/cotizaciones.ts';
+import { AswoPartner } from './modules/cotizacion/infrastructure/aswo-partner.ts';
+import { CotizacionesSql } from './modules/cotizacion/infrastructure/cotizaciones-sql.ts';
+import { CotizacionesController } from './modules/cotizacion/presentation/cotizaciones.controller.ts';
 import { Cuentas } from './modules/cuentas/application/cuentas.ts';
 import { CuentasSql } from './modules/cuentas/infrastructure/cuentas-sql.ts';
 import { CuentasController } from './modules/cuentas/presentation/cuentas.controller.ts';
@@ -30,7 +34,7 @@ export class SaludController {
 
 /** Único lugar donde se elige qué adaptador usa cada puerto. */
 @Module({
-  controllers: [SaludController, CuentasController, ObrasController, CatalogoController],
+  controllers: [SaludController, CuentasController, ObrasController, CatalogoController, CotizacionesController],
   providers: [
     {
       provide: DB,
@@ -54,6 +58,16 @@ export class SaludController {
           modelo: process.env.OPENCODE_MODEL,
         });
         return new Obras(repo, new Agente(ia), textoDePdf);
+      },
+    },
+    {
+      provide: Cotizaciones,
+      inject: [DB, Obras],
+      useFactory: async (db: Db, obras: Obras) => {
+        const repo = new CotizacionesSql(db);
+        await repo.cortarEnvios(INCIERTO);
+        const aswo = new AswoPartner({ clave: process.env.ASWO_API_KEY, url: process.env.ASWO_API_URL });
+        return new Cotizaciones(repo, aswo, obras);
       },
     },
     { provide: APP_GUARD, useClass: SesionGuard },

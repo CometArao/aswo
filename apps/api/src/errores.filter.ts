@@ -10,6 +10,7 @@ const ESTADOS: Record<CodigoError, number> = {
   repetido: 409,
   ocupado: 409,
   demasiados_intentos: 429,
+  servicio_externo: 502,
 };
 
 @Catch(ErrorNegocio, ErrorIA)

@@ -5,7 +5,8 @@ export type CodigoError =
   | 'no_existe'
   | 'repetido'
   | 'ocupado'
-  | 'demasiados_intentos';
+  | 'demasiados_intentos'
+  | 'servicio_externo';
 
 /** Regla de negocio incumplida. El mensaje se muestra; `codigo` lo traduce la capa HTTP. */
 export class ErrorNegocio extends Error {
