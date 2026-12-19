@@ -1,6 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import type {
   Comparacion,
+  Compra,
   Cotizacion,
+  ElegirOferta,
   PedirCotizacion,
   Proveedor,
   Usuario,
@@ -8,6 +11,7 @@ import type {
 } from '@aswo/contracts';
 import { ErrorNegocio } from '../../../shared/error-negocio.ts';
 import type { Obras } from '../../especificacion/application/obras.ts';
+import { impedimentoCompra } from '../domain/comprable.ts';
 import { cotizables } from '../domain/cotizables.ts';
 
 const MAX_ITEMS = 300;
@@ -36,6 +40,9 @@ export interface RepositorioCotizaciones {
   terminar(id: string, fin: { aswoId: string } | { error: string }): Promise<void>;
   listar(empresaId: string, obraId: string): Promise<CotizacionGuardada[]>;
   buscar(empresaId: string, id: string): Promise<CotizacionGuardada | null>;
+  /** false = ya había una compra vigente. */
+  comprar(cotizacion: string, compra: Compra): Promise<boolean>;
+  anularCompra(cotizacion: string, quien: string): Promise<void>;
   /** Cierra los envíos que quedaron a medias al apagar el servidor. */
   cortarEnvios(motivo: string): Promise<void>;
 }
@@ -61,7 +68,10 @@ export class Cotizaciones {
     const obra = await this.#obras.ver(quien, obraId);
     return {
       partidas: cotizables(obra),
-      cotizaciones: (await this.#repo.listar(quien.empresa.id, obraId)).map(publica),
+      cotizaciones: (await this.#repo.listar(quien.empresa.id, obraId)).map((c) => ({
+        ...publica(c),
+        impedimento: impedimentoCompra(c, obra),
+      })),
     };
   }
 
@@ -98,6 +108,9 @@ export class Cotizaciones {
       creadaPor: quien.nombre,
       items,
       proveedores,
+      direccion: p.direccion,
+      fecha: p.fecha,
+      compra: null,
     };
     // Se guarda antes de enviar: si algo se corta, queda registro del intento.
     if (!(await this.#repo.crear(guardada))) throw new ErrorNegocio('repetido', 'Esta solicitud ya se envió.');
@@ -114,9 +127,47 @@ export class Cotizaciones {
     return publica({ ...guardada, estado: 'enviada', aswoId });
   }
 
-  async comparar(quien: Usuario, id: string): Promise<Comparacion> {
+  /** Solo se llega aquí por una acción de la persona: el agente no conoce este método. */
+  async comprar(quien: Usuario, id: string, { oferta: elegida, total }: ElegirOferta): Promise<Compra> {
+    const c = await this.#obtener(quien, id);
+    const impedimento = impedimentoCompra(c, await this.#obras.ver(quien, c.obraId));
+    if (impedimento) throw new ErrorNegocio('invalido', impedimento);
+    // Se vuelve a pedir a ASWO: el precio no puede venir de la pantalla.
+    const { ofertas, items } = await this.comparar(quien, id);
+    const oferta = ofertas.find((o) => o.id === elegida);
+    if (!oferta) throw new ErrorNegocio('no_existe', 'Esa oferta ya no está.');
+    if (!oferta.vigente) throw new ErrorNegocio('invalido', 'La oferta está vencida.');
+    if (oferta.total !== total) throw new ErrorNegocio('ocupado', 'La oferta cambió. Revísala de nuevo.');
+    const compra: Compra = {
+      id: randomUUID(),
+      oferta,
+      items: items.flatMap(({ precios, ...i }) => {
+        const p = precios.find((x) => x.oferta === elegida);
+        return p && p.precio !== null ? [{ ...i, precio: p.precio, alternativa: p.alternativa }] : [];
+      }),
+      aprobadaPor: quien.nombre,
+      fecha: new Date().toISOString(),
+    };
+    if (!compra.items.length) throw new ErrorNegocio('invalido', 'Este proveedor no tiene ninguno de los materiales.');
+    if (!(await this.#repo.comprar(id, compra))) {
+      throw new ErrorNegocio('repetido', 'Ya hay una compra aprobada para esta cotización.');
+    }
+    return compra;
+  }
+
+  async anularCompra(quien: Usuario, id: string): Promise<void> {
+    await this.#obtener(quien, id);
+    await this.#repo.anularCompra(id, quien.nombre);
+  }
+
+  async #obtener(quien: Usuario, id: string): Promise<CotizacionGuardada> {
     const c = await this.#repo.buscar(quien.empresa.id, id);
     if (!c) throw new ErrorNegocio('no_existe', 'La cotización no existe.');
+    return c;
+  }
+
+  async comparar(quien: Usuario, id: string): Promise<Comparacion> {
+    const c = await this.#obtener(quien, id);
     if (!c.aswoId) throw new ErrorNegocio('invalido', 'Esta solicitud no se envió.');
     return this.#aswo.comparar(c.aswoId);
   }

@@ -55,11 +55,20 @@ export interface Cotizacion {
   creadaPor: string;
   items: ItemCotizado[];
   proveedores: Array<Pick<Proveedor, 'id' | 'nombre' | 'practica'>>;
+  /** null = retiro en tienda. */
+  direccion: string | null;
+  fecha: string | null;
+  compra: Compra | null;
 }
 
 export interface VistaCotizaciones {
   partidas: PartidaCotizable[];
-  cotizaciones: Cotizacion[];
+  cotizaciones: Array<
+    Cotizacion & {
+      /** Por qué todavía no se puede comprar; null = se puede. */
+      impedimento: string | null;
+    }
+  >;
 }
 
 export interface Oferta {
@@ -76,6 +85,23 @@ export interface Oferta {
   condiciones: string | null;
   validaHasta: string | null;
   vigente: boolean;
+}
+
+export const ElegirOferta = z.object({
+  oferta: z.string().min(1).max(100),
+  /** Lo que la persona tenía a la vista: si cambió, no se aprueba. */
+  total: z.number(),
+});
+export type ElegirOferta = z.infer<typeof ElegirOferta>;
+
+/** Compra aprobada por una persona. */
+export interface Compra {
+  id: string;
+  oferta: Oferta;
+  /** Precio neto por unidad. Solo lo que el proveedor tiene. */
+  items: Array<{ nombre: string; cantidad: number; unidad: string; precio: number; alternativa: string | null }>;
+  aprobadaPor: string;
+  fecha: string;
 }
 
 export interface Comparacion {

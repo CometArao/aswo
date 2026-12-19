@@ -1,5 +1,5 @@
-import { Body, Controller, Get, Inject, Param, ParseUUIDPipe, Post } from '@nestjs/common';
-import { PedirCotizacion, type Usuario } from '@aswo/contracts';
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import { ElegirOferta, PedirCotizacion, type Usuario } from '@aswo/contracts';
 import { validar } from '../../../shared/validar.ts';
 import { Quien } from '../../cuentas/presentation/sesion.guard.ts';
 import { Cotizaciones } from '../application/cotizaciones.ts';
@@ -30,5 +30,16 @@ export class CotizacionesController {
   @Get('cotizaciones/:id/comparacion')
   comparar(@Quien() quien: Usuario, @Param('id', ParseUUIDPipe) id: string) {
     return this.cotizaciones.comparar(quien, id);
+  }
+
+  @Post('cotizaciones/:id/compra')
+  comprar(@Quien() quien: Usuario, @Param('id', ParseUUIDPipe) id: string, @Body() cuerpo: unknown) {
+    return this.cotizaciones.comprar(quien, id, validar(ElegirOferta, cuerpo));
+  }
+
+  @Delete('cotizaciones/:id/compra')
+  @HttpCode(204)
+  anular(@Quien() quien: Usuario, @Param('id', ParseUUIDPipe) id: string) {
+    return this.cotizaciones.anularCompra(quien, id);
   }
 }

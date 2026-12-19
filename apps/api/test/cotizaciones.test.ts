@@ -25,6 +25,7 @@ const proveedor = (id: string, name: string, can_send: boolean) => ({
   is_sandbox: can_send,
   can_send,
 });
+let vigente = true;
 const recibidas: Array<Record<string, unknown>> = [];
 /** Cómo responde ASWO al crear: un estado HTTP o cortar la conexión. */
 let alCrear: number | 'corta' = 201;
@@ -39,9 +40,31 @@ const aswo = createServer((q, r) => {
   if (q.method === 'GET') {
     return responder(200, {
       data: {
-        offers: [],
+        offers: [
+          {
+            store_request_id: 'of1',
+            supplier_name: 'Práctica',
+            is_sandbox: true,
+            net: 4000,
+            tax: 760,
+            total: 4760,
+            missing_items: [],
+            estimated_days: 3,
+            deposit_pct: null,
+            terms: null,
+            valid_until: '2026-12-31',
+            quote_is_valid: vigente,
+          },
+        ],
         pending: [{ supplier_name: 'Práctica', expires_at: '2026-12-21T15:00:00Z' }],
-        items: [],
+        items: [
+          {
+            product_name: 'OSB',
+            quantity: 4,
+            unit: 'plancha',
+            quotes: [{ store_request_id: 'of1', unit_price: 1000, available: true, alternative: null }],
+          },
+        ],
         best: { cheapest_complete: null, fastest_complete: null },
         savings_vs_most_expensive: null,
       },
@@ -152,6 +175,38 @@ test('envía las cantidades aprobadas y una sola vez', async () => {
   const beto = await persona();
   await assert.rejects(cotizaciones.comparar(beto, c!.id), /no existe/);
   await assert.rejects(cotizaciones.listar(beto, obra), /no existe/);
+});
+
+test('la compra exige los datos completos, la oferta vista y que nada haya cambiado', async () => {
+  const ver = async () => (await cotizaciones.listar(ana, obra)).cotizaciones[0]!;
+  const { id } = await ver();
+  const eleccion = { oferta: 'of1', total: 4760 };
+  await assert.rejects(cotizaciones.comprar(ana, id, eleccion), /Fecha requerida/);
+  await dato(null, 'fecha_requerida');
+  for (const campo of ['variacion', 'respaldo']) await dato('C1', campo);
+  // Cambiaron datos de la partida: se aprueba otra vez.
+  await assert.rejects(cotizaciones.comprar(ana, id, eleccion), /Aprueba/);
+  await aprobar();
+  await assert.rejects(cotizaciones.comprar(ana, id, { ...eleccion, total: 1 }), /cambió/);
+  await assert.rejects(cotizaciones.comprar(ana, id, { ...eleccion, oferta: 'otra' }), /ya no está/);
+  vigente = false;
+  await assert.rejects(cotizaciones.comprar(ana, id, eleccion), /vencida/);
+  vigente = true;
+  await assert.rejects(cotizaciones.comprar(await persona(), id, eleccion), /no existe/);
+
+  const dos = await Promise.allSettled([1, 2].map(() => cotizaciones.comprar(ana, id, eleccion)));
+  assert.deepEqual(dos.map((d) => d.status).sort(), ['fulfilled', 'rejected']);
+  const { compra, direccion } = await ver();
+  assert.deepEqual([compra!.oferta.total, compra!.items[0]!.precio, direccion], [4760, 1000, 'Calle 123']);
+
+  await assert.rejects(cotizaciones.anularCompra(await persona(), id), /no existe/);
+  await cotizaciones.anularCompra(ana, id);
+  assert.equal((await ver()).compra, null);
+
+  // Con otra cantidad, lo cotizado ya no sirve.
+  await dato('C1', 'cantidad', 30);
+  await aprobar();
+  await assert.rejects(cotizaciones.comprar(ana, id, eleccion), /cambiaron después de cotizar/);
 });
 
 test('no envía a quien la clave no permite ni con datos que cambiaron', async () => {
