@@ -55,9 +55,108 @@
   padding-right: env(safe-area-inset-right);
 }
 
+/* Micro-animaciones fluidas en toda la aplicación. */
+@keyframes entrar-arriba {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes entrar-escala {
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes pin-caer {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -80%) scale(0.5);
+  }
+  70% {
+    opacity: 1;
+    transform: translate(-50%, -46%) scale(1.08);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes radar-onda {
+  0% {
+    transform: translate(-50%, -50%) scale(0.35);
+    opacity: 0.65;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(2.8);
+    opacity: 0;
+  }
+}
+
+@keyframes radar-giro {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes trazo-ruta {
+  from {
+    stroke-dashoffset: 160;
+    opacity: 0.25;
+  }
+  to {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+.anim-entrar {
+  animation: entrar-arriba 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.anim-escala {
+  animation: entrar-escala 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.anim-burbuja {
+  animation: entrar-arriba 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.anim-pin {
+  animation: pin-caer 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.anim-radar-onda {
+  animation: radar-onda 2.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.anim-radar-giro {
+  animation: radar-giro 5.5s linear infinite;
+}
+
+.anim-ruta {
+  stroke-dasharray: 6 4;
+  animation: trazo-ruta 650ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 1ms !important;
   }
 }

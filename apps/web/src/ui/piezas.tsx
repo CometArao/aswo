@@ -25,7 +25,7 @@ export function Boton({ estilo = 'principal', cargando, disabled, className = ''
     <button
       type="button"
       disabled={disabled || cargando}
-      className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${ESTILOS[estilo]} ${className}`}
+      className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold transition-all duration-150 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60 disabled:active:scale-100 ${ESTILOS[estilo]} ${className}`}
       {...resto}
     >
       {cargando ? <LoaderCircle size={18} className="animate-spin" aria-hidden /> : null}
@@ -159,7 +159,7 @@ export function Ventana({ titulo, cerrar, children }: { titulo: string; cerrar: 
       onClick={(e) => {
         if (e.target === ref.current) cerrar();
       }}
-      className="m-auto flex max-h-[calc(100dvh-2rem)] w-[calc(100%-1.5rem)] max-w-lg flex-col overflow-hidden rounded-2xl bg-white p-0 text-marca shadow-xl backdrop:bg-marca/60 sm:w-[calc(100%-2rem)]"
+      className="anim-escala m-auto flex max-h-[calc(100dvh-2rem)] w-[calc(100%-1.5rem)] max-w-lg flex-col overflow-hidden rounded-2xl bg-white p-0 text-marca shadow-xl backdrop:bg-marca/60 sm:w-[calc(100%-2rem)]"
     >
       <div className="flex shrink-0 items-start justify-between gap-3 border-b border-borde px-5 py-4 sm:px-6">
         <h2 id={id} className="text-lg font-bold">

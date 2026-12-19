@@ -386,7 +386,7 @@ export function Buscador({
 
 export function PaginaCatalogo() {
   return (
-    <main className="mx-auto w-full max-w-4xl space-y-4 p-4 sm:p-6">
+    <main className="anim-entrar mx-auto w-full max-w-4xl space-y-4 p-4 sm:p-6">
       <div>
         <h1 className="text-xl font-bold sm:text-2xl">Catálogo</h1>
         <p className="text-sm text-tenue">Precios publicados por las tiendas, como referencia. No son cotizaciones.</p>

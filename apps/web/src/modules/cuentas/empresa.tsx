@@ -102,7 +102,7 @@ export function PaginaEmpresa() {
   const usuario = useUsuario();
   const equipo = useQuery({ queryKey: ['equipo'], queryFn: api.equipo });
   return (
-    <main className="@container mx-auto w-full max-w-4xl space-y-5 p-4 sm:p-6">
+    <main className="anim-entrar @container mx-auto w-full max-w-4xl space-y-5 p-4 sm:p-6">
       <h1 className="text-xl font-bold sm:text-2xl">{usuario.empresa.nombre}</h1>
       <section className="space-y-4 rounded-xl border border-borde bg-white p-4 sm:p-5">
         <div>

@@ -56,19 +56,47 @@ export const PedirCotizacion = z
   .refine((p) => p.partidas.length + p.materiales.length > 0, 'Elige al menos un material.');
 export type PedirCotizacion = z.infer<typeof PedirCotizacion>;
 
+export const MODALIDADES_FERRETERIA = {
+  inmediata: 'Entrega inmediata',
+  a_pedido: 'A pedido',
+  ambas: 'Inmediata y a pedido',
+} as const;
+export type ModalidadFerreteria = keyof typeof MODALIDADES_FERRETERIA;
+
 export const ArmarEnvio = z.object({
   comuna: z.string().refine((c) => COMUNAS.some(([n]) => n === c), 'Elige la comuna.'),
   despacho: z.stringbool(),
+  lat: z.coerce.number().min(-60).max(-15).optional(),
+  lon: z.coerce.number().min(-80).max(-65).optional(),
+  tipo: z.enum(['rapido', 'calzada']).optional(),
 });
 export type ArmarEnvio = z.infer<typeof ArmarEnvio>;
 
-export type Ferreteria = Omit<FerreteriaNueva, 'lat' | 'lon'> & {
-  /** En línea recta desde el centro de la comuna. */
+export type Ferreteria = FerreteriaNueva & {
+  /** En línea recta desde tu obra o el centro de la comuna. */
   km: number;
+  modalidad?: ModalidadFerreteria;
+  tiempoEstimado?: string;
+  practica?: boolean;
+  rubros?: string[];
+  despacha?: boolean;
+  mejorOpcion?: boolean;
+  motivo?: string;
 };
+
+/** Punto desde el cual se calculan las distancias. */
+export interface OrigenEnvio {
+  nombre: string;
+  comuna: string;
+  region: string;
+  lat: number;
+  lon: number;
+  gps: boolean;
+}
 
 /** Lo que el agente propone. No se envía nada hasta que una persona lo aprueba. */
 export interface PropuestaEnvio {
+  origen: OrigenEnvio;
   registrados: Array<Proveedor & { elegido: boolean; motivo: string }>;
   nuevos: Array<Ferreteria & { elegido: boolean }>;
   /** La clave de ASWO solo permite ferreterías de práctica: no se le puede escribir a nadie nuevo. */
@@ -84,6 +112,14 @@ export interface Proveedor {
   despacha: boolean;
   /** Ferretería de práctica: no es una empresa real. */
   practica: boolean;
+  comuna?: string | null;
+  direccion?: string | null;
+  lat?: number | null;
+  lon?: number | null;
+  km?: number | null;
+  modalidad?: ModalidadFerreteria;
+  tiempoEstimado?: string | null;
+  mejorOpcion?: boolean;
 }
 
 export interface ItemCotizado {

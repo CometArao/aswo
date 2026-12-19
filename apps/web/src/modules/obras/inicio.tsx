@@ -94,7 +94,7 @@ export function PaginaInicio() {
     <main className="flex flex-1 flex-col md:min-h-0 md:flex-row">
       <section
         aria-label="Agente"
-        className="flex flex-col justify-center gap-4 border-b border-borde bg-white p-4 sm:gap-5 sm:p-6 md:w-[21rem] md:shrink-0 md:overflow-y-auto md:border-r md:border-b-0 lg:w-[26rem] lg:p-8 xl:w-[32rem]"
+        className="anim-entrar flex flex-col justify-center gap-4 border-b border-borde bg-white p-4 sm:gap-5 sm:p-6 md:w-[21rem] md:shrink-0 md:overflow-y-auto md:border-r md:border-b-0 lg:w-[26rem] lg:p-8 xl:w-[32rem]"
       >
         <div className="space-y-1.5 sm:space-y-2">
           <h1 className="text-xl font-bold sm:text-2xl">Hola, {nombre.split(' ')[0]}. ¿Qué necesitas comprar?</h1>
@@ -128,7 +128,7 @@ export function PaginaInicio() {
 
       <section
         aria-label="Tus compras"
-        className="min-w-0 flex-1 space-y-4 p-4 sm:p-6 md:overflow-y-auto lg:p-8"
+        className="anim-entrar min-w-0 flex-1 space-y-4 p-4 sm:p-6 md:overflow-y-auto lg:p-8"
       >
         <div className="mx-auto max-w-4xl space-y-4">
           <h2 className="text-lg font-bold">Tus compras</h2>

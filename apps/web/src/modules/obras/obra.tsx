@@ -173,7 +173,7 @@ function Mesa({ obra }: { obra: VistaObra }) {
           </nav>
         </header>
         <div key={panel} className="seguro-abajo @container min-h-0 flex-1 overflow-y-auto p-3 sm:p-4 lg:p-6">
-          <div className="mx-auto max-w-4xl space-y-4">
+          <div className="anim-entrar mx-auto max-w-4xl space-y-4">
             {panel === 'materiales' ? (
               <PanelMateriales obra={obra} cargar={() => setCarga(null)} seguir={() => ver('pedido')} />
             ) : panel === 'especificacion' ? (

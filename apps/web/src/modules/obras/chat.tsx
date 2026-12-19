@@ -125,7 +125,7 @@ function LineaPensamiento({ mensaje, obra }: { mensaje: string; obra: VistaObra 
   const activo = Math.min(pasos.length - 1, Math.floor(segundos / 2.2));
 
   return (
-    <li className="mr-2 sm:mr-4">
+    <li className="anim-burbuja mr-2 sm:mr-4">
       <div
         role="status"
         aria-live="polite"
@@ -596,14 +596,14 @@ function Burbuja({
   if (m.rol === 'aviso') return <li className="text-center text-xs text-tenue">{m.texto}</li>;
   if (m.rol === 'persona') {
     return (
-      <li className="ml-6 w-fit self-end rounded-2xl rounded-br-sm bg-marca px-3.5 py-2.5 text-sm break-words whitespace-pre-line text-white sm:ml-10">
+      <li className="anim-burbuja ml-6 w-fit self-end rounded-2xl rounded-br-sm bg-marca px-3.5 py-2.5 text-sm break-words whitespace-pre-line text-white shadow-2xs sm:ml-10">
         {m.texto}
       </li>
     );
   }
   const propuesta = obra.propuestas.find((p) => p.id === m.propuestaId);
   return (
-    <li className={m.recomendados.length ? '' : 'mr-4 sm:mr-6'} data-ultimo={ultimo || undefined}>
+    <li className={`anim-burbuja ${m.recomendados.length ? '' : 'mr-4 sm:mr-6'}`} data-ultimo={ultimo || undefined}>
       <ProcesoAgente m={m} tienePropuesta={Boolean(propuesta)} />
       <div className="w-fit rounded-2xl rounded-bl-sm border border-borde/70 bg-fondo/80 px-3.5 py-2.5 text-sm leading-relaxed break-words whitespace-pre-line text-marca">
         {m.texto}
@@ -855,7 +855,7 @@ export function Chat({
             <LineaPensamiento mensaje={enviando} obra={obra} />
           </>
         ) : paso ? (
-          <li className="mr-4 space-y-2 rounded-2xl border border-acento bg-acento-fondo p-3.5 text-sm sm:mr-6">
+          <li className="anim-burbuja mr-4 space-y-2 rounded-2xl border border-acento bg-acento-fondo p-3.5 text-sm shadow-xs sm:mr-6">
             <p className="flex items-center gap-1.5 text-xs font-semibold text-acento-texto">
               <Sparkles size={14} aria-hidden />
               Lo que sigue
