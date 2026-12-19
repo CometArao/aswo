@@ -259,8 +259,8 @@ export class Cotizaciones {
     ]);
     // Con proveedores de ASWO en la zona no se le escribe a empresas que no lo conocen.
     const hay = [...rapido.registrados, ...calzada.registrados].some((r) => r.elegido);
-    const propios = (p: PropuestaEnvio) => (hay ? { ...p, nuevos: [] } : p);
-    const planes = repartirEnvio(propios(rapido), propios(calzada), d.pago);
+    // Y si no hay, la persona las elige una por una: son empresas reales que no nos esperan.
+    const planes = hay ? repartirEnvio({ ...rapido, nuevos: [] }, { ...calzada, nuevos: [] }, d.pago) : [];
     if (planes.length) return { comuna: d.comuna, planes, afuera: null };
     const directorio = await this.#directorio.cerca(rapido.origen, TODO_CHILE_KM);
     return {

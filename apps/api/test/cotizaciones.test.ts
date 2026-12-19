@@ -639,6 +639,10 @@ test('en una comuna sin proveedores busca afuera y les pide por correo', async (
     assert.equal(cerca.afuera, null);
     assert.ok(cerca.planes.flatMap((p) => p.proveedores).every((p) => !p.correo));
 
+    // Una ferretería de la misma comuna que no está en ASWO también se elige con casilla: no sale sola.
+    const iquique = await cotizaciones.recomendar({ ...destino, comuna: 'Iquique' }, ana);
+    assert.deepEqual([iquique.planes.length, iquique.afuera!.candidatos[0]!.nombre], [0, 'Del Norte']);
+
     // Sin permiso para escribirle a empresas reales, quedan a la vista pero sin marcar.
     soloPractica = true;
     automaticas = automaticas.map((a) => ({ ...a, offers_delivery: false }));

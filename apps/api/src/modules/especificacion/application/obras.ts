@@ -38,6 +38,7 @@ import {
   type Hito,
 } from '@aswo/contracts';
 import { ErrorNegocio } from '../../../shared/error-negocio.ts';
+import { hoyEnChile } from '../../../shared/hoy.ts';
 import type { Catalogo } from '../../catalogo/application/catalogo.ts';
 import type { Agente } from '../../agente/application/agente.ts';
 import type { Herramientas } from '../../agente/domain/herramientas.ts';
@@ -59,6 +60,8 @@ import { eligeOpcion, ultimosMostrados } from '../domain/elegir.ts';
 import { cambiarLista, claveDe, type CambioPedidoLista } from '../domain/cambios-lista.ts';
 import { aplicarItemizado, leerItemizado, type HojaItemizado, type ItemizadoGuardado } from '../domain/itemizado.ts';
 import { cambiarParametro, leerPlanos, lineasDesdePlanos, vistaPlanos, type PlanosGuardados } from '../domain/planos.ts';
+
+const ANTES_POSIBLE = /lo antes posible|cuanto antes|lo m[aá]s (?:pronto|r[aá]pido) posible/i;
 
 /** Al mejorar la lectura se sube la versión, para no reutilizar resultados de la anterior. */
 const claveCache = (sha256: string) => `v3:${sha256}`;
@@ -391,6 +394,9 @@ export class Obras {
       return { r: respuesta, pasos, recomendados, pedidos };
     };
     const { r, pasos, recomendados, pedidos } = await responder().finally(() => this.#enCurso.delete(clave));
+    // «Lo antes posible» es no tener fecha: con la de hoy, los proveedores verían un plazo que nadie puso.
+    const pronto = ANTES_POSIBLE.test(mensaje) && (!r.pedido?.fecha || r.pedido.fecha === hoyEnChile());
+    if (pronto && r.pedido) r.pedido.fecha = null;
     // Comuna y fecha ya quedan anotadas en el pedido: no se pregunta dos veces lo mismo.
     const repetida =
       (r.propuesta?.campo === 'fecha_requerida' && Boolean(r.pedido?.fecha)) ||
@@ -413,7 +419,7 @@ export class Obras {
         const agregados = lista.slice(cambio.lista.length).map((l) => l.nombre);
         return {
           ...(r.nombre && SIN_NOMBRE.test(o.nombre) ? conNombre(o, r.nombre.trim()) : o),
-          pedido: { ...o.pedido, ...anotadoEn(r) },
+          pedido: { ...o.pedido, ...anotadoEn(r), ...(pronto ? { fecha: null } : {}) },
           lista,
           turnos: [
             ...o.turnos,

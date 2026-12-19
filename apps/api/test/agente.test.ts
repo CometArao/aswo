@@ -793,3 +793,13 @@ test('agrega una opción de las que mostró: por su lugar sin IA, o la que enten
   }
   assert.equal(eligeOpcion('la segunda', [...uno, ...uno]), null);
 });
+
+test('«lo antes posible» no queda con la fecha de hoy', async () => {
+  const hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
+  const r = { ...RESPUESTA, tipo: 'respuesta', mensaje: 'Anotado.', pedido: { comuna: null, calle: null, despacho: null, fecha: hoy, pago: 'contado' } };
+  const obras = await obrasCon(iaFija(r, r).ia);
+  const { id } = await obras.crearSinDocumento();
+  const v = await obras.conversar(id, 'Lo necesito lo antes posible y pago al contado');
+  assert.deepEqual([v.pedido.fecha, v.pedido.pago, v.mensajes.at(-1)!.anotado], [null, 'contado', { pago: 'contado' }]);
+  assert.equal((await obras.conversar(id, 'Lo necesito hoy')).pedido.fecha, hoy);
+});

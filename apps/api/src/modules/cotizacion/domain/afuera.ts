@@ -6,8 +6,8 @@ import { km, type Punto } from './distancia.ts';
 const MAX_REGISTRADOS = 5;
 const MAX_CON_CORREO = 5;
 const MAX_SIN_CORREO = 8;
-/** Grandes tiendas: su correo público es de atención al cliente y no cotiza. */
-const NO_COTIZA = /sodimac|homecenter|\beasy\b|falabella|cencosud/i;
+/** Grandes tiendas, cuyo correo público es de atención al cliente, y tiendas de electrónica que el mapa mezcla con las eléctricas. */
+const NO_COTIZA = /sodimac|homecenter|\beasy\b|falabella|cencosud|electr[oó]nic|tecnotro/i;
 
 const plano = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
 

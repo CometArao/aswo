@@ -603,14 +603,14 @@ function Recomendado({
       <Titulo
         titulo={
           data.afuera
-            ? `No tengo proveedores en ${data.comuna}, pero busqué afuera`
+            ? `No tengo proveedores que lleguen a ${data.comuna}, pero encontré a quién preguntarle`
             : ambos
               ? 'Te recomiendo pedir por las dos vías'
               : 'Te recomiendo este pedido'
         }
       >
         {data.afuera
-          ? 'Estos son los más cercanos a los que les puedo preguntar. Revisa a quién le pido antes de empezar.'
+          ? 'Son los más cercanos con correo. Revisa a quién le pido antes de empezar.'
           : ambos
           ? 'Mando las dos solicitudes a la vez, comparo lo que respondan y te digo cuál conviene.'
           : 'Para tu ubicación y forma de pago solo hay proveedores de este tipo.'}
