@@ -1,0 +1,37 @@
+import { randomUUID } from 'node:crypto';
+import { after } from 'node:test';
+import type { DatoPersona, Decision, NuevaPartida, Usuario } from '@aswo/contracts';
+import { Agente } from '../src/modules/agente/application/agente.ts';
+import type { ModeloIA } from '../src/modules/agente/application/modelo-ia.ts';
+import { CuentasSql } from '../src/modules/cuentas/infrastructure/cuentas-sql.ts';
+import { Obras } from '../src/modules/especificacion/application/obras.ts';
+import { ObrasSql } from '../src/modules/especificacion/infrastructure/obras-sql.ts';
+import { abrirDb } from '../src/shared/db.ts';
+
+const db = await abrirDb();
+after(() => db.cerrar());
+
+/** Obras de una empresa nueva, esperando siempre a que termine la lectura. */
+export async function armar(ia: ModeloIA, leerPdf: (a: Uint8Array) => Promise<string[]>) {
+  const id = randomUUID();
+  const empresa = { id: randomUUID(), nombre: 'Capo' };
+  const quien: Usuario = { id, nombre: 'Ana', correo: `${id}@prueba.cl`, rol: 'dueno', empresa };
+  await new CuentasSql(db).crearEmpresa(quien, 'sin-clave');
+  const obras = new Obras(new ObrasSql(db), new Agente(ia), leerPdf);
+  const leida = async (obra: string) => {
+    for (;;) {
+      const v = await obras.ver(quien, obra);
+      if (v.estado !== 'leyendo') return v;
+      await new Promise((r) => setTimeout(r, 5));
+    }
+  };
+  return {
+    crear: async (pdf = new Uint8Array()) => leida((await obras.crear(quien, 'Obra de prueba', pdf)).id),
+    leerDeNuevo: async (obra: string) => leida((await obras.leerDeNuevo(quien, obra)).id),
+    ver: (obra: string) => obras.ver(quien, obra),
+    conversar: (obra: string, mensaje: string) => obras.conversar(quien, obra, mensaje),
+    responder: (obra: string, propuesta: string, d: Decision) => obras.responder(quien, obra, propuesta, d),
+    guardarDato: (obra: string, d: DatoPersona) => obras.guardarDato(quien, obra, d),
+    sumarPartida: (obra: string, p: NuevaPartida) => obras.sumarPartida(quien, obra, p),
+  };
+}

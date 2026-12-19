@@ -1,9 +1,29 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import helmet from 'helmet';
 import { AppModule } from './app.module.ts';
-import { ErroresFilter } from './errores.filter.ts';
 
-const app = await NestFactory.create(AppModule);
-app.useGlobalFilters(new ErroresFilter());
-// Todavía no hay inicio de sesión: solo se atiende a este computador.
-await app.listen(Number(process.env.PORT) || 3001, '127.0.0.1');
+const WEB = join(import.meta.dirname, '../../web/dist');
+
+const app = await NestFactory.create<NestExpressApplication>(AppModule);
+app.setGlobalPrefix('api');
+// Sin HTTPS local, forzar https dejaría la página en blanco.
+app.use(helmet({ contentSecurityPolicy: { directives: { upgradeInsecureRequests: null } } }));
+// Detrás de un proxy, la IP real viene en una cabecera que solo entonces es confiable.
+if (process.env.DETRAS_DE_PROXY === 'true') app.set('trust proxy', 1);
+app.enableShutdownHooks();
+
+// La web compilada se sirve desde aquí mismo: un solo servicio y la misma dirección.
+if (existsSync(WEB)) {
+  app.useStaticAssets(WEB);
+  app.use((req: { method: string; path: string }, res: { sendFile(ruta: string): void }, seguir: () => void) => {
+    const esPagina = req.method === 'GET' && !/^\/api(\/|$)/.test(req.path) && !/\.\w+$/.test(req.path);
+    if (esPagina) res.sendFile(join(WEB, 'index.html'));
+    else seguir();
+  });
+}
+
+await app.listen(Number(process.env.PORT) || 3001, process.env.HOST || '127.0.0.1');

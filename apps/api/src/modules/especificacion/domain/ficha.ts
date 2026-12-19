@@ -36,6 +36,8 @@ function agregar(actual: Dato, nuevo: Alternativa): Dato {
   };
 }
 
+export const fichaVacia = (): Ficha => ({ obra: vacios(CLAVES_OBRA), partidas: [] });
+
 /**
  * Convierte la lectura de la IA en una ficha. Cada dato se comprueba contra el
  * documento: si la cita no existe o no contiene el número, se descarta y queda
@@ -147,4 +149,40 @@ export function confirmar(
   if (partida === null) copia.obra[campo as CampoObra] = dato;
   else copia.partidas.find((p) => p.codigo === partida)!.datos[campo as CampoPartida] = dato;
   return copia;
+}
+
+/** Suma una partida escrita por una persona. */
+export function sumarPartida(ficha: Ficha, codigo: string, nombre: string): Ficha {
+  if (ficha.partidas.some((p) => p.codigo === codigo)) throw new RangeError(`Ya existe la partida ${codigo}.`);
+  return { ...ficha, partidas: [...ficha.partidas, { codigo, nombre, tipo: 'definida', datos: vacios(CLAVES_PARTIDA) }] };
+}
+
+/** Una persona informa que el diseño fue aprobado: la partida ya se puede cubicar. */
+export function aprobarDiseno(ficha: Ficha, codigo: string): Ficha {
+  if (!ficha.partidas.some((p) => p.codigo === codigo)) throw new RangeError(`No existe la partida ${codigo}.`);
+  return {
+    ...ficha,
+    partidas: ficha.partidas.map((p) => (p.codigo === codigo ? { ...p, tipo: 'definida' } : p)),
+  };
+}
+
+/** Al leer de nuevo el documento se conserva lo que ya confirmó una persona. */
+export function conservarConfirmados(anterior: Ficha, leida: Ficha): Ficha {
+  const unir = <K extends string>(antes: Record<K, Dato>, ahora: Record<K, Dato>): Record<K, Dato> => {
+    const r = { ...ahora };
+    for (const k of Object.keys(antes) as K[]) if (antes[k].estado === 'confirmado') r[k] = antes[k];
+    return r;
+  };
+  const previas = new Map(anterior.partidas.map((p) => [p.codigo, p]));
+  const codigos = new Set(leida.partidas.map((p) => p.codigo));
+  return {
+    obra: unir(anterior.obra, leida.obra),
+    partidas: [
+      ...leida.partidas.map((p) => {
+        const antes = previas.get(p.codigo);
+        return antes ? { ...p, datos: unir(antes.datos, p.datos) } : p;
+      }),
+      ...anterior.partidas.filter((p) => !codigos.has(p.codigo)),
+    ],
+  };
 }

@@ -1,14 +1,22 @@
-import { Controller, Get, Module } from '@nestjs/common';
+import { join } from 'node:path';
+import { Controller, Get, Inject, Module, type OnApplicationShutdown } from '@nestjs/common';
+import { APP_FILTER, APP_GUARD } from '@nestjs/core';
+import { ErroresFilter } from './errores.filter.ts';
 import { Agente } from './modules/agente/application/agente.ts';
-import type { ModeloIA } from './modules/agente/application/modelo-ia.ts';
 import { OpenCode } from './modules/agente/infrastructure/opencode.ts';
+import { Cuentas } from './modules/cuentas/application/cuentas.ts';
+import { CuentasSql } from './modules/cuentas/infrastructure/cuentas-sql.ts';
+import { CuentasController } from './modules/cuentas/presentation/cuentas.controller.ts';
+import { Publico, SesionGuard } from './modules/cuentas/presentation/sesion.guard.ts';
 import { textoDePdf } from './modules/documentos/infrastructure/pdf.ts';
 import { Obras } from './modules/especificacion/application/obras.ts';
-import { ObrasEnMemoria } from './modules/especificacion/infrastructure/obras-en-memoria.ts';
+import { ObrasSql } from './modules/especificacion/infrastructure/obras-sql.ts';
 import { ObrasController } from './modules/especificacion/presentation/obras.controller.ts';
+import { abrirDb, type Db } from './shared/db.ts';
 
-const MODELO_IA = Symbol('MODELO_IA');
+const DB = Symbol('DB');
 
+@Publico()
 @Controller('salud')
 export class SaludController {
   @Get()
@@ -19,22 +27,43 @@ export class SaludController {
 
 /** Único lugar donde se elige qué adaptador usa cada puerto. */
 @Module({
-  controllers: [SaludController, ObrasController],
+  controllers: [SaludController, CuentasController, ObrasController],
   providers: [
     {
-      provide: MODELO_IA,
+      provide: DB,
       useFactory: () =>
-        new OpenCode({
+        abrirDb({
+          url: process.env.DATABASE_URL,
+          carpeta: process.env.DATOS_DIR || join(import.meta.dirname, '../.datos'),
+        }),
+    },
+    { provide: Cuentas, inject: [DB], useFactory: (db: Db) => new Cuentas(new CuentasSql(db)) },
+    {
+      provide: Obras,
+      inject: [DB],
+      useFactory: async (db: Db) => {
+        const repo = new ObrasSql(db);
+        await repo.cortarLecturas('La lectura se interrumpió. Intenta de nuevo.');
+        const ia = new OpenCode({
           clave: process.env.OPENCODE_API_KEY,
           url: process.env.OPENCODE_BASE_URL,
           modelo: process.env.OPENCODE_MODEL,
-        }),
+        });
+        return new Obras(repo, new Agente(ia), textoDePdf);
+      },
     },
-    {
-      provide: Obras,
-      inject: [MODELO_IA],
-      useFactory: (ia: ModeloIA) => new Obras(new ObrasEnMemoria(), new Agente(ia), textoDePdf),
-    },
+    { provide: APP_GUARD, useClass: SesionGuard },
+    { provide: APP_FILTER, useClass: ErroresFilter },
   ],
 })
-export class AppModule {}
+export class AppModule implements OnApplicationShutdown {
+  readonly db: Db;
+
+  constructor(@Inject(DB) db: Db) {
+    this.db = db;
+  }
+
+  onApplicationShutdown() {
+    return this.db.cerrar();
+  }
+}

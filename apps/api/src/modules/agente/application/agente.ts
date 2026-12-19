@@ -5,7 +5,9 @@ import type { ModeloIA, Turno } from './modelo-ia.ts';
 import { pedirJson } from './pedir-json.ts';
 
 const documento = (paginas: string[]) =>
-  `<documento>\n${paginas.map((p, i) => `[Página ${i + 1}]\n${p}`).join('\n\n')}\n</documento>`;
+  paginas.length === 0
+    ? '<documento>La obra no tiene documento.</documento>'
+    : `<documento>\n${paginas.map((p, i) => `[Página ${i + 1}]\n${p}`).join('\n\n')}\n</documento>`;
 
 /** Turnos que se recuerdan; la ficha ya resume lo anterior. */
 const MEMORIA = 12;

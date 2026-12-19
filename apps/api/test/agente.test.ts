@@ -4,10 +4,9 @@ import { CLAVES_OBRA, CLAVES_PARTIDA, type LecturaIA, type RespuestaIA } from '@
 import { Agente } from '../src/modules/agente/application/agente.ts';
 import type { ModeloIA, Solicitud } from '../src/modules/agente/application/modelo-ia.ts';
 import { OpenCode } from '../src/modules/agente/infrastructure/opencode.ts';
-import { Obras } from '../src/modules/especificacion/application/obras.ts';
 import { numerosDe } from '../src/modules/especificacion/domain/citas.ts';
 import { armarFicha, evaluar } from '../src/modules/especificacion/domain/ficha.ts';
-import { ObrasEnMemoria } from '../src/modules/especificacion/infrastructure/obras-en-memoria.ts';
+import { armar } from './apoyo.ts';
 
 const PAGINAS = [
   'Obra: Escuela de prueba. Comuna: Natales.',
@@ -57,8 +56,7 @@ function iaFija(...respuestas: unknown[]) {
   };
   return { ia, pedidos };
 }
-const obrasCon = (ia: ModeloIA) => new Obras(new ObrasEnMemoria(), new Agente(ia), async () => PAGINAS);
-const PDF = new Uint8Array();
+const obrasCon = (ia: ModeloIA) => armar(ia, async () => PAGINAS);
 
 test('lee los números como se escriben en Chile', () => {
   assert.deepEqual(numerosDe('3.836,8 m² y 0.85 mm'), [3836.8, 0.85]);
@@ -115,9 +113,9 @@ test('avanza por niveles y una partida por diseñar detiene la cubicación', () 
 
 test('una propuesta queda pendiente y solo la persona la confirma', async () => {
   const { ia } = iaFija(LECTURA, PROPUESTA);
-  const obras = obrasCon(ia);
-  const { id } = await obras.crear(PDF);
-  const { propuesta } = await obras.conversar(id, '¿Cuál es la superficie?');
+  const obras = await obrasCon(ia);
+  const { id } = await obras.crear();
+  const [propuesta] = (await obras.conversar(id, '¿Cuál es la superficie?')).propuestas;
   assert.equal((await obras.ver(id)).ficha.partidas[0]!.datos.cantidad.estado, 'falta');
   const vista = await obras.responder(id, propuesta!.id, { decision: 'aceptar' });
   const cantidad = vista.ficha.partidas[0]!.datos.cantidad;
@@ -127,9 +125,9 @@ test('una propuesta queda pendiente y solo la persona la confirma', async () => 
 
 test('rechazar o pedir cambios no modifica la ficha', async () => {
   for (const d of [{ decision: 'rechazar' }, { decision: 'pedir_cambios', comentario: 'Usa otra' }] as const) {
-    const obras = obrasCon(iaFija(LECTURA, PROPUESTA).ia);
-    const { id } = await obras.crear(PDF);
-    const { propuesta } = await obras.conversar(id, 'Propón');
+    const obras = await obrasCon(iaFija(LECTURA, PROPUESTA).ia);
+    const { id } = await obras.crear();
+    const [propuesta] = (await obras.conversar(id, 'Propón')).propuestas;
     const vista = await obras.responder(id, propuesta!.id, d);
     assert.equal(vista.ficha.partidas[0]!.datos.cantidad.estado, 'falta');
     assert.notEqual(vista.propuestas[0]!.estado, 'pendiente');
@@ -156,26 +154,45 @@ const MALAS: Array<[string, unknown, RegExp]> = [
 for (const [nombre, mala, motivo] of MALAS) {
   test(`no muestra una respuesta con ${nombre}: pide corregir una vez`, async () => {
     const { ia, pedidos } = iaFija(LECTURA, mala, RESPUESTA);
-    const obras = obrasCon(ia);
-    const { id } = await obras.crear(PDF);
-    assert.equal((await obras.conversar(id, 'Ayúdame')).mensaje, RESPUESTA.mensaje);
+    const obras = await obrasCon(ia);
+    const { id } = await obras.crear();
+    assert.equal((await obras.conversar(id, 'Ayúdame')).mensajes.at(-1)!.texto, RESPUESTA.mensaje);
     assert.match(pedidos[2]!.turnos.at(-1)!.texto, motivo);
   });
 }
 
+test('leer de nuevo conserva lo que confirmó la persona', async () => {
+  const obras = await obrasCon(iaFija(LECTURA, LECTURA).ia);
+  const { id } = await obras.crear();
+  await obras.guardarDato(id, { partida: 'C.5.1', campo: 'cantidad', valor: 99, unidad: 'm²' });
+  await obras.sumarPartida(id, { codigo: 'X.1', nombre: 'Pintura' });
+  const { ficha } = await obras.leerDeNuevo(id);
+  assert.deepEqual(ficha.partidas.map((p) => p.codigo), ['C.5.1', 'X.1']);
+  assert.equal(ficha.partidas[0]!.datos.cantidad.estado, 'confirmado');
+  assert.equal(ficha.partidas[0]!.datos.materiales.estado, 'leido');
+});
+
+test('si la IA falla al leer, la obra queda guardada con el motivo', async () => {
+  const obras = await obrasCon(iaFija('nada', 'nada').ia);
+  const vista = await obras.crear();
+  assert.equal(vista.estado, 'error');
+  assert.match(vista.error!, /confiable/);
+  assert.equal(vista.ficha.obra.obra.estado, 'confirmado');
+});
+
 test('si insiste en el error, se avisa y no se guarda nada', async () => {
   const mala = { ...RESPUESTA, mensaje: 'Necesitas 777 sacos.' };
-  const obras = obrasCon(iaFija(LECTURA, mala, mala).ia);
-  const { id } = await obras.crear(PDF);
+  const obras = await obrasCon(iaFija(LECTURA, mala, mala).ia);
+  const { id } = await obras.crear();
   await assert.rejects(obras.conversar(id, 'Ayúdame'), /confiable/);
   assert.deepEqual((await obras.ver(id)).propuestas, []);
 });
 
 test('acepta números que dio la persona y referencias a páginas', async () => {
   const buena = { ...RESPUESTA, mensaje: 'Anoto 48 metros. Revisa la página 99.' };
-  const obras = obrasCon(iaFija(LECTURA, buena).ia);
-  const { id } = await obras.crear(PDF);
-  assert.equal((await obras.conversar(id, 'Son 48 metros')).mensaje, buena.mensaje);
+  const obras = await obrasCon(iaFija(LECTURA, buena).ia);
+  const { id } = await obras.crear();
+  assert.equal((await obras.conversar(id, 'Son 48 metros')).mensajes.at(-1)!.texto, buena.mensaje);
 });
 
 const solicitud = (async () => {

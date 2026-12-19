@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Agente } from '../src/modules/agente/application/agente.ts';
+import { armar } from './apoyo.ts';
 import { textoDePdf } from '../src/modules/documentos/infrastructure/pdf.ts';
-import { Obras } from '../src/modules/especificacion/application/obras.ts';
-import { ObrasEnMemoria } from '../src/modules/especificacion/infrastructure/obras-en-memoria.ts';
 
 /** PDF mínimo, con una página por texto, para no guardar documentos ajenos. */
 function crearPdf(paginas: string[]): Uint8Array {
@@ -41,7 +39,7 @@ test('extrae el texto por página, con tildes', async () => {
 
 test('un PDF sin texto termina en un aviso claro', async () => {
   const sinUso = { completar: async () => assert.fail('no debe llamar a la IA') };
-  const obras = new Obras(new ObrasEnMemoria(), new Agente(sinUso), textoDePdf);
+  const obras = await armar(sinUso, textoDePdf);
   await assert.rejects(obras.crear(crearPdf([''])), /escaneado/);
   await assert.rejects(obras.crear(new Uint8Array([1, 2, 3])), /No se pudo abrir/);
 });

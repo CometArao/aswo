@@ -1,13 +1,21 @@
 import { Catch, type ArgumentsHost, type ExceptionFilter } from '@nestjs/common';
 import { ErrorIA } from './modules/agente/application/modelo-ia.ts';
-import { ErrorObra } from './modules/especificacion/application/obras.ts';
+import { ErrorNegocio, type CodigoError } from './shared/error-negocio.ts';
 
-const ESTADOS = { no_existe: 404, invalido: 422, ya_respondida: 409 } as const;
+const ESTADOS: Record<CodigoError, number> = {
+  invalido: 422,
+  sin_sesion: 401,
+  sin_permiso: 403,
+  no_existe: 404,
+  repetido: 409,
+  ocupado: 409,
+  demasiados_intentos: 429,
+};
 
-@Catch(ErrorObra, ErrorIA)
+@Catch(ErrorNegocio, ErrorIA)
 export class ErroresFilter implements ExceptionFilter {
-  catch(error: ErrorObra | ErrorIA, host: ArgumentsHost) {
-    const statusCode = error instanceof ErrorObra ? ESTADOS[error.codigo] : 502;
+  catch(error: ErrorNegocio | ErrorIA, host: ArgumentsHost) {
+    const statusCode = error instanceof ErrorNegocio ? ESTADOS[error.codigo] : 502;
     host.switchToHttp().getResponse().status(statusCode).json({ statusCode, message: error.message });
   }
 }

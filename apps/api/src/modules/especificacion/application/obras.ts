@@ -1,43 +1,61 @@
 import { randomUUID } from 'node:crypto';
-import type { Avance, Decision, Ficha, Propuesta } from '@aswo/contracts';
+import type {
+  DatoPersona,
+  Decision,
+  EstadoObra,
+  Ficha,
+  Mensaje,
+  NuevaPartida,
+  Propuesta,
+  RespuestaIA,
+  ResumenObra,
+  Usuario,
+  VistaObra,
+} from '@aswo/contracts';
+import { ErrorNegocio } from '../../../shared/error-negocio.ts';
 import type { Agente } from '../../agente/application/agente.ts';
-import type { Turno } from '../../agente/application/modelo-ia.ts';
-import { armarFicha, confirmar, evaluar } from '../domain/ficha.ts';
+import { ErrorIA, type Turno } from '../../agente/application/modelo-ia.ts';
+import {
+  aprobarDiseno,
+  armarFicha,
+  confirmar,
+  conservarConfirmados,
+  evaluar,
+  fichaVacia,
+  sumarPartida,
+} from '../domain/ficha.ts';
+
+/** Turno de la conversación, con lo necesario para mostrarlo. */
+export interface TurnoGuardado extends Turno {
+  /** Registro de una decisión, no algo que la persona escribió. */
+  aviso?: boolean;
+  propuestaId?: string | null;
+}
 
 export interface Obra {
   id: string;
+  empresaId: string;
+  creadaPor: string;
+  nombre: string;
+  estado: EstadoObra;
+  error: string | null;
+  creada: string;
   paginas: string[];
   ficha: Ficha;
   descartes: string[];
-  turnos: Turno[];
+  turnos: TurnoGuardado[];
   propuestas: Propuesta[];
 }
 
-/** Puerto: hoy en memoria, después en Postgres. */
+/** Puerto. Toda lectura pide la empresa: una obra ajena es igual a una que no existe. */
 export interface RepositorioObras {
-  buscar(id: string): Promise<Obra | null>;
-  guardar(obra: Obra): Promise<void>;
-}
-
-export interface VistaFicha {
-  id: string;
-  ficha: Ficha;
-  avance: Avance;
-  propuestas: Propuesta[];
-  /** Datos que la IA informó y no se pudieron comprobar. */
-  descartes: string[];
-}
-
-type CodigoError = 'no_existe' | 'invalido' | 'ya_respondida';
-
-/** Regla de negocio incumplida; `codigo` lo traduce la capa HTTP. */
-export class ErrorObra extends Error {
-  readonly codigo: CodigoError;
-
-  constructor(codigo: CodigoError, mensaje: string) {
-    super(mensaje);
-    this.codigo = codigo;
-  }
+  crear(obra: Obra): Promise<void>;
+  listar(empresaId: string): Promise<Array<Pick<Obra, 'id' | 'nombre' | 'estado' | 'creada' | 'ficha'>>>;
+  buscar(empresaId: string, id: string): Promise<Obra | null>;
+  /** Bloquea la obra mientras la cambia, para que dos cambios a la vez no se pisen. */
+  actualizar(empresaId: string, id: string, cambio: (obra: Obra) => Obra): Promise<Obra | null>;
+  /** Marca con error las lecturas que quedaron a medias al apagar el servidor. */
+  cortarLecturas(motivo: string): Promise<void>;
 }
 
 type LeerPdf = (archivo: Uint8Array) => Promise<string[]>;
@@ -55,27 +73,53 @@ export class Obras {
     this.#leerPdf = leerPdf;
   }
 
-  async crear(archivo: Uint8Array): Promise<VistaFicha> {
-    const paginas = await this.#leerPdf(archivo).catch(() => {
-      throw new ErrorObra('invalido', 'No se pudo abrir el PDF.');
+  async listar(quien: Usuario): Promise<ResumenObra[]> {
+    return (await this.#repo.listar(quien.empresa.id)).map(({ ficha, ...o }) => {
+      const { listaPara, pendientes } = evaluar(ficha);
+      return { ...o, partidas: ficha.partidas.length, listaPara, pendientes: pendientes.length };
     });
-    if (!paginas.some((p) => p.trim())) {
-      throw new ErrorObra('invalido', 'El PDF no tiene texto; puede ser un documento escaneado.');
-    }
-    const id = randomUUID();
-    const { ficha, descartes } = armarFicha(paginas, await this.#agente.leer(id, paginas));
-    const obra: Obra = { id, paginas, ficha, descartes, turnos: [], propuestas: [] };
-    await this.#repo.guardar(obra);
-    return this.#vista(obra);
   }
 
-  async ver(id: string): Promise<VistaFicha> {
-    return this.#vista(await this.#obtener(id));
+  /** Guarda la obra de inmediato. Si trae documento, la IA lo lee después sin hacer esperar. */
+  async crear(quien: Usuario, nombre: string, archivo?: Uint8Array): Promise<VistaObra> {
+    const paginas = archivo ? await this.#paginasDe(archivo) : [];
+    const ahora = new Date().toISOString();
+    const obra: Obra = {
+      id: randomUUID(),
+      empresaId: quien.empresa.id,
+      creadaPor: quien.id,
+      nombre,
+      estado: archivo ? 'leyendo' : 'lista',
+      error: null,
+      creada: ahora,
+      paginas,
+      ficha: confirmar(fichaVacia(), null, 'obra', { valor: nombre, unidad: null }, ahora),
+      descartes: [],
+      turnos: [],
+      propuestas: [],
+    };
+    await this.#repo.crear(obra);
+    if (archivo) void this.#leer(obra);
+    return vista(obra);
   }
 
-  async conversar(id: string, mensaje: string) {
-    const obra = await this.#obtener(id);
-    const pregunta: Turno = { rol: 'persona', texto: mensaje };
+  async ver(quien: Usuario, id: string): Promise<VistaObra> {
+    return vista(await this.#obtener(quien, id));
+  }
+
+  async leerDeNuevo(quien: Usuario, id: string): Promise<VistaObra> {
+    const obra = await this.#cambiar(quien, id, (o) => {
+      if (!o.paginas.length) throw new ErrorNegocio('invalido', 'Esta obra no tiene documento.');
+      return { ...o, estado: 'leyendo', error: null };
+    });
+    void this.#leer(obra);
+    return vista(obra);
+  }
+
+  async conversar(quien: Usuario, id: string, mensaje: string): Promise<VistaObra> {
+    const obra = await this.#obtener(quien, id);
+    exigirLibre(obra);
+    const pregunta: TurnoGuardado = { rol: 'persona', texto: mensaje };
     const r = await this.#agente.conversar(id, {
       paginas: obra.paginas,
       ficha: obra.ficha,
@@ -85,48 +129,143 @@ export class Obras {
     const propuesta: Propuesta | null = r.propuesta
       ? { id: randomUUID(), ...r.propuesta, estado: 'pendiente', comentario: null }
       : null;
-    // Se vuelve a leer: mientras la IA respondía pudo aceptarse otra propuesta.
-    const actual = await this.#obtener(id);
-    await this.#repo.guardar({
-      ...actual,
-      turnos: [...actual.turnos, pregunta, { rol: 'agente', texto: JSON.stringify(r) }],
-      propuestas: propuesta ? [...actual.propuestas, propuesta] : actual.propuestas,
-    });
-    return { tipo: r.tipo, mensaje: r.mensaje, citas: r.citas, propuesta };
+    return vista(
+      await this.#cambiar(quien, id, (o) => ({
+        ...o,
+        turnos: [
+          ...o.turnos,
+          pregunta,
+          { rol: 'agente', texto: JSON.stringify(r), propuestaId: propuesta?.id ?? null },
+        ],
+        propuestas: propuesta ? [...o.propuestas, propuesta] : o.propuestas,
+      })),
+    );
   }
 
   /** Solo se llega aquí por una acción de la persona: el agente no conoce este método. */
-  async responder(id: string, propuestaId: string, d: Decision): Promise<VistaFicha> {
-    const obra = await this.#obtener(id);
-    const p = obra.propuestas.find((x) => x.id === propuestaId);
-    if (!p) throw new ErrorObra('no_existe', 'La propuesta no existe.');
-    if (p.estado !== 'pendiente') throw new ErrorObra('ya_respondida', 'Esta propuesta ya fue respondida.');
-
-    const estado = ESTADO_DE[d.decision];
-    const comentario = d.decision === 'pedir_cambios' ? d.comentario : null;
-    const nueva: Obra = {
-      ...obra,
-      ficha:
-        d.decision === 'aceptar'
-          ? confirmar(obra.ficha, p.partida, p.campo, { valor: p.valor, unidad: p.unidad }, new Date().toISOString())
-          : obra.ficha,
-      propuestas: obra.propuestas.map((x) => (x.id === p.id ? { ...x, estado, comentario } : x)),
-      turnos: [
-        ...obra.turnos,
-        { rol: 'persona', texto: `Propuesta para ${p.campo}: ${estado}.${comentario ? ` Pido: ${comentario}` : ''}` },
-      ],
-    };
-    await this.#repo.guardar(nueva);
-    return this.#vista(nueva);
+  async responder(quien: Usuario, id: string, propuestaId: string, d: Decision): Promise<VistaObra> {
+    return vista(
+      await this.#cambiar(quien, id, (o) => {
+        const p = o.propuestas.find((x) => x.id === propuestaId);
+        if (!p) throw new ErrorNegocio('no_existe', 'La propuesta no existe.');
+        if (p.estado !== 'pendiente') throw new ErrorNegocio('ocupado', 'Esta propuesta ya fue respondida.');
+        const estado = ESTADO_DE[d.decision];
+        const comentario = d.decision === 'pedir_cambios' ? d.comentario : null;
+        const texto = {
+          aceptada: 'Propuesta aceptada.',
+          rechazada: 'Propuesta rechazada.',
+          con_cambios: `Cambios pedidos: ${comentario}`,
+        }[estado];
+        return {
+          ...o,
+          ficha:
+            d.decision === 'aceptar'
+              ? confirmar(o.ficha, p.partida, p.campo, { valor: p.valor, unidad: p.unidad }, new Date().toISOString())
+              : o.ficha,
+          propuestas: o.propuestas.map((x) => (x.id === p.id ? { ...x, estado, comentario } : x)),
+          turnos: [...o.turnos, { rol: 'persona', texto, aviso: true }],
+        };
+      }),
+    );
   }
 
-  async #obtener(id: string): Promise<Obra> {
-    const obra = await this.#repo.buscar(id);
-    if (!obra) throw new ErrorObra('no_existe', 'La obra no existe.');
-    return obra;
+  guardarDato(quien: Usuario, id: string, d: DatoPersona): Promise<VistaObra> {
+    return this.#editarFicha(quien, id, (f) =>
+      confirmar(f, d.partida, d.campo, { valor: d.valor, unidad: d.unidad || null }, new Date().toISOString()),
+    );
   }
 
-  #vista({ id, ficha, propuestas, descartes }: Obra): VistaFicha {
-    return { id, ficha, avance: evaluar(ficha), propuestas, descartes };
+  sumarPartida(quien: Usuario, id: string, p: NuevaPartida): Promise<VistaObra> {
+    return this.#editarFicha(quien, id, (f) => sumarPartida(f, p.codigo, p.nombre));
+  }
+
+  aprobarDiseno(quien: Usuario, id: string, partida: string): Promise<VistaObra> {
+    return this.#editarFicha(quien, id, (f) => aprobarDiseno(f, partida));
+  }
+
+  async #editarFicha(quien: Usuario, id: string, cambio: (f: Ficha) => Ficha): Promise<VistaObra> {
+    return vista(
+      await this.#cambiar(quien, id, (o) => {
+        try {
+          return { ...o, ficha: cambio(o.ficha) };
+        } catch (e) {
+          if (e instanceof RangeError) throw new ErrorNegocio('invalido', e.message);
+          throw e;
+        }
+      }),
+    );
+  }
+
+  async #paginasDe(archivo: Uint8Array): Promise<string[]> {
+    const paginas = await this.#leerPdf(archivo).catch(() => {
+      throw new ErrorNegocio('invalido', 'No se pudo abrir el PDF.');
+    });
+    if (!paginas.some((p) => p.trim())) {
+      throw new ErrorNegocio('invalido', 'El PDF no tiene texto; puede ser un documento escaneado.');
+    }
+    // Postgres no acepta el carácter nulo que traen algunos PDF.
+    return paginas.map((p) => p.replaceAll('\0', ''));
+  }
+
+  /** Nunca lanza: corre sin que nadie la espere y deja el resultado en la obra. */
+  async #leer({ id, empresaId, paginas }: Obra): Promise<void> {
+    try {
+      const { ficha, descartes } = armarFicha(paginas, await this.#agente.leer(id, paginas));
+      await this.#repo.actualizar(empresaId, id, (o) => ({
+        ...o,
+        estado: 'lista',
+        ficha: conservarConfirmados(o.ficha, ficha),
+        descartes,
+      }));
+    } catch (e) {
+      if (!(e instanceof ErrorIA)) console.error('Falló la lectura de la obra', id, e);
+      const error = e instanceof ErrorIA ? e.message : 'No se pudo leer el documento. Intenta de nuevo.';
+      await this.#repo
+        .actualizar(empresaId, id, (o) => ({ ...o, estado: 'error', error }))
+        .catch((e2) => console.error('No se pudo guardar el error de la obra', id, e2));
+    }
+  }
+
+  async #obtener(quien: Usuario, id: string): Promise<Obra> {
+    return existente(await this.#repo.buscar(quien.empresa.id, id));
+  }
+
+  async #cambiar(quien: Usuario, id: string, cambio: (o: Obra) => Obra): Promise<Obra> {
+    return existente(
+      await this.#repo.actualizar(quien.empresa.id, id, (o) => {
+        exigirLibre(o);
+        return cambio(o);
+      }),
+    );
   }
 }
+
+function existente(obra: Obra | null): Obra {
+  if (!obra) throw new ErrorNegocio('no_existe', 'La obra no existe.');
+  return obra;
+}
+
+function exigirLibre(obra: Obra): void {
+  if (obra.estado === 'leyendo') throw new ErrorNegocio('ocupado', 'Todavía se está leyendo el documento.');
+}
+
+function aMensaje(t: TurnoGuardado): Mensaje {
+  if (t.rol === 'persona') return { rol: t.aviso ? 'aviso' : 'persona', texto: t.texto, citas: [], propuestaId: null };
+  // El turno del agente se guarda como lo respondió, para que la IA vea su propio formato.
+  const r = JSON.parse(t.texto) as RespuestaIA;
+  return { rol: 'agente', texto: r.mensaje, citas: r.citas, propuestaId: t.propuestaId ?? null };
+}
+
+const vista = (o: Obra): VistaObra => ({
+  id: o.id,
+  nombre: o.nombre,
+  estado: o.estado,
+  error: o.error,
+  creada: o.creada,
+  paginas: o.paginas.length,
+  ficha: o.ficha,
+  avance: evaluar(o.ficha),
+  propuestas: o.propuestas,
+  mensajes: o.turnos.map(aMensaje),
+  descartes: o.descartes,
+});
