@@ -1,4 +1,4 @@
-import { ArrowLeft, RotateCw } from 'lucide-react';
+import { ArrowLeft, RotateCw, Send } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { api } from '../../lib/api';
@@ -26,7 +26,16 @@ export function PaginaObra() {
         >
           <ArrowLeft size={20} />
         </Link>
-        <h1 className="min-w-0 truncate text-xl font-bold">{obra?.nombre ?? 'Obra'}</h1>
+        <h1 className="min-w-0 flex-1 truncate text-xl font-bold">{obra?.nombre ?? 'Obra'}</h1>
+        {obra && obra.estado !== 'leyendo' ? (
+          <Link
+            to={`/obras/${id}/cotizar`}
+            className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg bg-acento px-4 text-sm font-semibold hover:bg-acento-claro"
+          >
+            <Send size={16} aria-hidden />
+            Cotizar
+          </Link>
+        ) : null}
       </div>
 
       {!obra ? error ? <Aviso error={error} /> : <Cargando /> : null}

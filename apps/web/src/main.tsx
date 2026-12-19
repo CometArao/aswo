@@ -9,6 +9,7 @@ import { PaginaCatalogo } from './modules/catalogo/buscador';
 import { PaginaEquipo } from './modules/cuentas/equipo';
 import { Ingresar, Invitacion, Registrar } from './modules/cuentas/ingreso';
 import { Privado, SoloSinSesion } from './modules/cuentas/sesion';
+import { PaginaCotizar } from './modules/obras/cotizar';
 import { PaginaObras } from './modules/obras/lista';
 import { PaginaObra } from './modules/obras/obra';
 import './ui/estilos.css';
@@ -43,6 +44,7 @@ const rutas = createBrowserRouter([
     children: [
       { path: '/obras', element: <PaginaObras /> },
       { path: '/obras/:id', element: <PaginaObra /> },
+      { path: '/obras/:id/cotizar', element: <PaginaCotizar /> },
       { path: '/catalogo', element: <PaginaCatalogo /> },
       { path: '/equipo', element: <PaginaEquipo /> },
     ],

@@ -1,16 +1,21 @@
 import type {
   AceptarInvitacion,
   AprobarCubicacion,
+  Comparacion,
+  Cotizacion,
   DatoPersona,
   Decision,
   Equipo,
   Ingreso,
   MaterialesPartida,
   NuevaPartida,
+  PedirCotizacion,
+  Proveedor,
   Registro,
   ResultadoCatalogo,
   ResumenObra,
   Usuario,
+  VistaCotizaciones,
   VistaObra,
 } from '@aswo/contracts';
 
@@ -80,4 +85,8 @@ export const api = {
       'GET',
       `/catalogo?${new URLSearchParams({ q, pagina: String(pagina), ...(tienda ? { tienda } : {}) })}`,
     ),
+  proveedores: () => pedir<Proveedor[]>('GET', '/proveedores'),
+  cotizaciones: (id: string) => pedir<VistaCotizaciones>('GET', obra(id, '/cotizaciones')),
+  pedirCotizacion: (id: string, d: PedirCotizacion) => pedir<Cotizacion>('POST', obra(id, '/cotizaciones'), d),
+  comparar: (id: string) => pedir<Comparacion>('GET', `/cotizaciones/${id}/comparacion`),
 };
