@@ -14,6 +14,8 @@ RUN pnpm build
 
 FROM base
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=3001 DETRAS_DE_PROXY=true
+# OCR en español para especificaciones técnicas escaneadas (sin capa de texto).
+RUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-spa && rm -rf /var/lib/apt/lists/*
 RUN pnpm install --prod --frozen-lockfile --filter "@aswo/api..." && pnpm store prune
 COPY apps/api/migraciones apps/api/migraciones
 COPY apps/api/certificados apps/api/certificados

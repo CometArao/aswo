@@ -1,13 +1,35 @@
+import type { AnalisisEett, Ficha, ProgresoLectura } from '@aswo/contracts';
 import type { Db } from '../../../shared/db.ts';
-import type { ObraListada, Obra, RepositorioObras } from '../application/obras.ts';
+import type { CacheEett, Obra, ObraListada, RepositorioObras } from '../application/obras.ts';
 
-type Fila = Omit<Obra, 'empresaId' | 'creadaPor' | 'creada'> & { empresa_id: string; creada_por: string; creada: Date };
+type Fila = Omit<
+  Obra,
+  'empresaId' | 'creadaPor' | 'creada' | 'documentoSha256' | 'lecturaProgreso' | 'analisis'
+> & {
+  empresa_id: string;
+  creada_por: string;
+  creada: Date;
+  documento_sha256: string | null;
+  lectura_progreso: ProgresoLectura | null;
+  analisis: AnalisisEett | null;
+};
 
-const aObra = ({ empresa_id, creada_por, creada, ...f }: Fila): Obra => ({
+const aObra = ({
+  empresa_id,
+  creada_por,
+  creada,
+  documento_sha256,
+  lectura_progreso,
+  analisis,
+  ...f
+}: Fila): Obra => ({
   ...f,
   empresaId: empresa_id,
   creadaPor: creada_por,
   creada: creada.toISOString(),
+  documentoSha256: documento_sha256 ?? null,
+  lecturaProgreso: lectura_progreso ?? null,
+  analisis: analisis ?? null,
 });
 
 /** Columnas que cambian después de crear la obra. */
@@ -15,7 +37,12 @@ const contenido = (o: Obra) => [
   o.nombre,
   o.estado,
   o.error,
-  ...[o.ficha, o.descartes, o.turnos, o.propuestas, o.cubicaciones, o.paginas, o.lista, o.pedido].map((v) => JSON.stringify(v)),
+  ...[o.ficha, o.descartes, o.turnos, o.propuestas, o.cubicaciones, o.paginas, o.lista, o.pedido].map((v) =>
+    JSON.stringify(v),
+  ),
+  o.documentoSha256 ?? null,
+  o.lecturaProgreso ? JSON.stringify(o.lecturaProgreso) : null,
+  o.analisis ? JSON.stringify(o.analisis) : null,
 ];
 
 export class ObrasSql implements RepositorioObras {
@@ -28,8 +55,8 @@ export class ObrasSql implements RepositorioObras {
   async crear(o: Obra): Promise<void> {
     await this.#db.sql(
       `insert into obras (nombre, estado, error, ficha, descartes, turnos, propuestas, cubicaciones, paginas, lista, pedido,
-         id, empresa_id, creada_por, creada)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+         documento_sha256, lectura_progreso, analisis, id, empresa_id, creada_por, creada)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`,
       [...contenido(o), o.id, o.empresaId, o.creadaPor, o.creada],
     );
   }
@@ -59,7 +86,8 @@ export class ObrasSql implements RepositorioObras {
       const nueva = cambio(aObra(f));
       await sql(
         `update obras set nombre = $1, estado = $2, error = $3, ficha = $4, descartes = $5, turnos = $6, propuestas = $7,
-         cubicaciones = $8, paginas = $9, lista = $10, pedido = $11 where id = $12`,
+         cubicaciones = $8, paginas = $9, lista = $10, pedido = $11, documento_sha256 = $12, lectura_progreso = $13,
+         analisis = $14 where id = $15`,
         [...contenido(nueva), id],
       );
       return nueva;
@@ -67,6 +95,38 @@ export class ObrasSql implements RepositorioObras {
   }
 
   async cortarLecturas(motivo: string): Promise<void> {
-    await this.#db.sql("update obras set estado = 'error', error = $1 where estado = 'leyendo'", [motivo]);
+    await this.#db.sql("update obras set estado = 'error', error = $1, lectura_progreso = null where estado = 'leyendo'", [
+      motivo,
+    ]);
+  }
+
+  async buscarCacheEett(sha256: string): Promise<CacheEett | null> {
+    const [f] = await this.#db.sql<{
+      paginas: string[];
+      ficha: Ficha;
+      descartes: string[];
+      analisis: AnalisisEett;
+    }>('select paginas, ficha, descartes, analisis from eett_cache where sha256 = $1', [sha256]);
+    return f ?? null;
+  }
+
+  async guardarCacheEett(sha256: string, datos: CacheEett): Promise<void> {
+    await this.#db.sql(
+      `insert into eett_cache (sha256, paginas, ficha, descartes, analisis)
+       values ($1, $2, $3, $4, $5)
+       on conflict (sha256) do update set
+         paginas = excluded.paginas,
+         ficha = excluded.ficha,
+         descartes = excluded.descartes,
+         analisis = excluded.analisis,
+         creada = now()`,
+      [
+        sha256,
+        JSON.stringify(datos.paginas),
+        JSON.stringify(datos.ficha),
+        JSON.stringify(datos.descartes),
+        JSON.stringify(datos.analisis),
+      ],
+    );
   }
 }

@@ -2,12 +2,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { PEDIDO_VACIO, type CambioPedido, type LineaLista, type VistaObra } from '@aswo/contracts';
 import { api } from '../../lib/api';
 
-/** Mientras se lee el documento, pregunta cada pocos segundos si ya terminó. */
+/** Mientras se lee el documento, pregunta seguido para mostrar el progreso real por etapa. */
 export const useObra = (id: string) =>
   useQuery({
     queryKey: ['obra', id],
     queryFn: () => api.obra(id),
-    refetchInterval: (q) => (q.state.data?.estado === 'leyendo' ? 3000 : false),
+    refetchInterval: (q) => (q.state.data?.estado === 'leyendo' ? 1800 : false),
   });
 
 /** Toda acción devuelve la obra completa: se guarda tal cual, sin volver a pedirla. */

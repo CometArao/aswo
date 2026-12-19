@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Panel, Propuesta, Recomendado } from './agente.ts';
+import type { AnalisisEett, ProgresoLectura } from './analisis-eett.ts';
 import type { Cubicacion } from './cubicacion.ts';
 import { CLAVES_OBRA, CLAVES_PARTIDA, type Avance, type Ficha, type Nivel } from './ficha.ts';
 import type { LineaLista } from './lista.ts';
@@ -74,4 +75,8 @@ export interface VistaObra {
   /** Materiales elegidos. No dependen de la ficha. */
   lista: LineaLista[];
   pedido: Pedido;
+  /** Avance detallado mientras `estado === 'leyendo'`. */
+  lecturaProgreso?: ProgresoLectura | null;
+  /** Resultado estructurado del análisis por capítulos y auditoría del PDF. */
+  analisis?: AnalisisEett | null;
 }

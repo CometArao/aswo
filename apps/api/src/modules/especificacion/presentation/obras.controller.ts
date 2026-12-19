@@ -31,7 +31,7 @@ import { Quien } from '../../cuentas/presentation/sesion.guard.ts';
 import { Cotizaciones } from '../../cotizacion/application/cotizaciones.ts';
 import { Obras } from '../application/obras.ts';
 
-const MAX_PDF = 20 * 1024 * 1024;
+const MAX_PDF = 35 * 1024 * 1024;
 
 function exigirPdf(archivo: Uint8Array): void {
   if (Buffer.from(archivo.subarray(0, 5)).toString('latin1') !== '%PDF-') {

@@ -17,7 +17,7 @@ import { Cuentas } from './modules/cuentas/application/cuentas.ts';
 import { CuentasSql } from './modules/cuentas/infrastructure/cuentas-sql.ts';
 import { CuentasController } from './modules/cuentas/presentation/cuentas.controller.ts';
 import { Publico, SesionGuard } from './modules/cuentas/presentation/sesion.guard.ts';
-import { textoDePdf } from './modules/documentos/infrastructure/pdf.ts';
+import { extraerDocumentoPdf, textoDePdf } from './modules/documentos/infrastructure/pdf.ts';
 import { Obras } from './modules/especificacion/application/obras.ts';
 import { ObrasSql } from './modules/especificacion/infrastructure/obras-sql.ts';
 import { ObrasController } from './modules/especificacion/presentation/obras.controller.ts';
@@ -66,7 +66,16 @@ export class SaludController {
           url: process.env.OPENCODE_BASE_URL,
           modelo: process.env.OPENCODE_MODEL,
         });
-        return new Obras(repo, new Agente(ia), textoDePdf, catalogo);
+        return new Obras(repo, new Agente(ia), textoDePdf, catalogo, (archivo, opciones) =>
+          extraerDocumentoPdf(archivo, {
+            ...opciones,
+            ocr: {
+              claveIa: process.env.OPENCODE_API_KEY,
+              urlIa: process.env.OPENCODE_BASE_URL,
+              modeloVision: process.env.OPENCODE_VISION_MODEL,
+            },
+          }),
+        );
       },
     },
     {

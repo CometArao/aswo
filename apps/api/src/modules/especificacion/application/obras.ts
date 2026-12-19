@@ -4,6 +4,7 @@ import {
   lineaDeProducto,
   MAX_MATERIALES,
   PEDIDO_VACIO,
+  type AnalisisEett,
   type AprobarCubicacion,
   type CambioPedido,
   type DatoPersona,
@@ -16,6 +17,7 @@ import {
   type NuevaPartida,
   type Partida,
   type Pedido,
+  type ProgresoLectura,
   type Propuesta,
   type Recomendado,
   type RespuestaIA,
@@ -28,6 +30,7 @@ import type { Catalogo } from '../../catalogo/application/catalogo.ts';
 import type { Agente } from '../../agente/application/agente.ts';
 import { ErrorIA, type Turno } from '../../agente/application/modelo-ia.ts';
 import { cubicacionVacia, verCubicacion, type CubicacionGuardada } from '../../cubicacion/domain/cubicacion.ts';
+import { sha256De, type ExtraccionPdf, type OpcionesExtraccion } from '../../documentos/infrastructure/pdf.ts';
 import {
   aprobarDiseno,
   armarFicha,
@@ -65,6 +68,16 @@ export interface Obra {
   cubicaciones: Record<string, CubicacionGuardada>;
   lista: LineaLista[];
   pedido: CambioPedido;
+  documentoSha256?: string | null;
+  lecturaProgreso?: ProgresoLectura | null;
+  analisis?: AnalisisEett | null;
+}
+
+export interface CacheEett {
+  paginas: string[];
+  ficha: Ficha;
+  descartes: string[];
+  analisis: AnalisisEett;
 }
 
 export type ObraListada = Pick<Obra, 'id' | 'nombre' | 'estado' | 'creada' | 'ficha' | 'lista'> & Pick<ResumenObra, 'compra'>;
@@ -78,9 +91,12 @@ export interface RepositorioObras {
   actualizar(empresaId: string, id: string, cambio: (obra: Obra) => Obra): Promise<Obra | null>;
   /** Marca con error las lecturas que quedaron a medias al apagar el servidor. */
   cortarLecturas(motivo: string): Promise<void>;
+  buscarCacheEett?(sha256: string): Promise<CacheEett | null>;
+  guardarCacheEett?(sha256: string, datos: CacheEett): Promise<void>;
 }
 
 type LeerPdf = (archivo: Uint8Array) => Promise<string[]>;
+type ExtraerPdf = (archivo: Uint8Array, opciones?: OpcionesExtraccion) => Promise<ExtraccionPdf>;
 
 /** Productos del catálogo que se muestran por cada material recomendado. */
 const OPCIONES = 3;
@@ -94,13 +110,21 @@ export class Obras {
   readonly #repo: RepositorioObras;
   readonly #agente: Agente;
   readonly #leerPdf: LeerPdf;
+  readonly #extraerPdf?: ExtraerPdf;
   readonly #catalogo: Pick<Catalogo, 'buscar'>;
 
-  constructor(repo: RepositorioObras, agente: Agente, leerPdf: LeerPdf, catalogo: Pick<Catalogo, 'buscar'>) {
+  constructor(
+    repo: RepositorioObras,
+    agente: Agente,
+    leerPdf: LeerPdf,
+    catalogo: Pick<Catalogo, 'buscar'>,
+    extraerPdf?: ExtraerPdf,
+  ) {
     this.#repo = repo;
     this.#agente = agente;
     this.#leerPdf = leerPdf;
     this.#catalogo = catalogo;
+    this.#extraerPdf = extraerPdf;
   }
 
   async listar(quien: Usuario): Promise<ResumenObra[]> {
@@ -110,10 +134,52 @@ export class Obras {
     });
   }
 
-  /** Guarda la obra de inmediato. Si trae documento, la IA lo lee después sin hacer esperar. */
+  /** Guarda la obra de inmediato. Si trae documento, usa caché SHA-256 o procesa en segundo plano. */
   async crear(quien: Usuario, nombre: string, archivo?: Uint8Array): Promise<VistaObra> {
-    const paginas = archivo ? await this.#paginasDe(archivo) : [];
     const ahora = new Date().toISOString();
+    const baseFicha = confirmar(fichaVacia(), null, 'obra', { valor: nombre, unidad: null }, ahora);
+    const sha256 = archivo && archivo.byteLength > 0 ? sha256De(archivo) : null;
+    const cache = sha256 ? await this.#repo.buscarCacheEett?.(sha256) : null;
+
+    if (archivo && cache) {
+      const obra: Obra = {
+        id: randomUUID(),
+        empresaId: quien.empresa.id,
+        creadaPor: quien.id,
+        nombre,
+        estado: 'lista',
+        error: null,
+        creada: ahora,
+        paginas: cache.paginas,
+        ficha: conservarConfirmados(baseFicha, cache.ficha),
+        descartes: cache.descartes,
+        turnos: [],
+        propuestas: [],
+        cubicaciones: {},
+        lista: [],
+        pedido: {},
+        documentoSha256: sha256,
+        lecturaProgreso: null,
+        analisis: { ...cache.analisis, cacheado: true },
+      };
+      await this.#repo.crear(obra);
+      return vista(obra);
+    }
+
+    const paginas = archivo && !this.#extraerPdf ? await this.#paginasDe(archivo) : [];
+    const progresoInicial: ProgresoLectura | null = archivo
+      ? {
+          etapa: 'extrayendo',
+          porcentaje: 8,
+          detalle: 'Extrayendo páginas y detectando imágenes o escaneos…',
+          paginasTotales: paginas.length,
+          paginasProcesadas: 0,
+          paginasVisuales: 0,
+          bloquesTotales: 1,
+          bloquesProcesados: 0,
+        }
+      : null;
+
     const obra: Obra = {
       id: randomUUID(),
       empresaId: quien.empresa.id,
@@ -123,16 +189,19 @@ export class Obras {
       error: null,
       creada: ahora,
       paginas,
-      ficha: confirmar(fichaVacia(), null, 'obra', { valor: nombre, unidad: null }, ahora),
+      ficha: baseFicha,
       descartes: [],
       turnos: [],
       propuestas: [],
       cubicaciones: {},
       lista: [],
       pedido: {},
+      documentoSha256: sha256,
+      lecturaProgreso: progresoInicial,
+      analisis: null,
     };
     await this.#repo.crear(obra);
-    if (archivo) void this.#leer(obra);
+    if (archivo) void this.#leer(obra, this.#extraerPdf ? archivo : undefined);
     return vista(obra);
   }
 
@@ -140,22 +209,76 @@ export class Obras {
     return vista(await this.#obtener(quien, id));
   }
 
-  /** Para una obra creada sin documento: lo guarda y la IA lo lee sin hacer esperar. */
+  /** Para una obra creada sin documento: reutiliza caché SHA-256 o procesa en segundo plano. */
   async subirDocumento(quien: Usuario, id: string, archivo: Uint8Array): Promise<VistaObra> {
     await this.#obtener(quien, id); // Una obra ajena no existe, aunque el PDF esté malo.
-    const paginas = await this.#paginasDe(archivo);
+    const sha256 = archivo.byteLength > 0 ? sha256De(archivo) : null;
+    const cache = sha256 ? await this.#repo.buscarCacheEett?.(sha256) : null;
+
+    if (cache) {
+      const obra = await this.#cambiar(quien, id, (o) => {
+        if (o.paginas.length) throw new ErrorNegocio('invalido', 'Esta obra ya tiene documento.');
+        return {
+          ...o,
+          paginas: cache.paginas,
+          estado: 'lista',
+          error: null,
+          ficha: conservarConfirmados(o.ficha, cache.ficha),
+          descartes: cache.descartes,
+          documentoSha256: sha256,
+          lecturaProgreso: null,
+          analisis: { ...cache.analisis, cacheado: true },
+        };
+      });
+      return vista(obra);
+    }
+
+    const paginas = !this.#extraerPdf ? await this.#paginasDe(archivo) : [];
+    const progresoInicial: ProgresoLectura = {
+      etapa: 'extrayendo',
+      porcentaje: 8,
+      detalle: 'Extrayendo páginas y detectando imágenes o escaneos…',
+      paginasTotales: paginas.length,
+      paginasProcesadas: 0,
+      paginasVisuales: 0,
+      bloquesTotales: 1,
+      bloquesProcesados: 0,
+    };
+
     const obra = await this.#cambiar(quien, id, (o) => {
       if (o.paginas.length) throw new ErrorNegocio('invalido', 'Esta obra ya tiene documento.');
-      return { ...o, paginas, estado: 'leyendo', error: null };
+      return {
+        ...o,
+        paginas,
+        estado: 'leyendo',
+        error: null,
+        documentoSha256: sha256,
+        lecturaProgreso: progresoInicial,
+        analisis: null,
+      };
     });
-    void this.#leer(obra);
+    void this.#leer(obra, this.#extraerPdf ? archivo : undefined);
     return vista(obra);
   }
 
   async leerDeNuevo(quien: Usuario, id: string): Promise<VistaObra> {
     const obra = await this.#cambiar(quien, id, (o) => {
       if (!o.paginas.length) throw new ErrorNegocio('invalido', 'Esta obra no tiene documento.');
-      return { ...o, estado: 'leyendo', error: null };
+      return {
+        ...o,
+        estado: 'leyendo',
+        error: null,
+        lecturaProgreso: {
+          etapa: 'dividiendo',
+          porcentaje: 20,
+          detalle: `Preparando ${o.paginas.length} páginas para reanalizar…`,
+          paginasTotales: o.paginas.length,
+          paginasProcesadas: o.paginas.length,
+          paginasVisuales: 0,
+          bloquesTotales: 1,
+          bloquesProcesados: 0,
+        },
+      };
     });
     void this.#leer(obra);
     return vista(obra);
@@ -330,21 +453,84 @@ export class Obras {
     return paginas.map((p) => p.replaceAll('\0', ''));
   }
 
-  /** Nunca lanza: corre sin que nadie la espere y deja el resultado en la obra. */
-  async #leer({ id, empresaId, paginas }: Obra): Promise<void> {
+  /** Nunca lanza: corre sin que nadie la espere y deja el resultado y el progreso en la obra. */
+  async #leer(obraInicial: Obra, archivoCrudo?: Uint8Array): Promise<void> {
+    const { id, empresaId, nombre } = obraInicial;
+    let paginas = obraInicial.paginas;
+    let sha256 = obraInicial.documentoSha256 ?? null;
+    let paginasEscaneadas: number[] = [];
+    let paginasVisuales: number[] = [];
+
+    const guardarProgreso = async (lecturaProgreso: ProgresoLectura) => {
+      await this.#repo
+        .actualizar(empresaId, id, (o) => (o.estado === 'leyendo' ? { ...o, lecturaProgreso } : o))
+        .catch(() => undefined);
+    };
+
     try {
-      const { ficha, descartes } = armarFicha(paginas, await this.#agente.leer(id, paginas));
+      if (archivoCrudo && this.#extraerPdf) {
+        const ext = await this.#extraerPdf(archivoCrudo, {
+          alAvanzar: async ({ etapa, procesadas, totales, visuales }) => {
+            await guardarProgreso({
+              etapa,
+              porcentaje: etapa === 'extrayendo' ? 12 : Math.min(28, 12 + Math.round((procesadas / Math.max(1, totales)) * 16)),
+              detalle:
+                etapa === 'extrayendo'
+                  ? `Extrayendo texto de ${totales} páginas…`
+                  : `Aplicando OCR / visión en páginas escaneadas o con tablas (${procesadas}/${totales})…`,
+              paginasTotales: totales,
+              paginasProcesadas: procesadas,
+              paginasVisuales: visuales,
+              bloquesTotales: 1,
+              bloquesProcesados: 0,
+            });
+          },
+        });
+        sha256 = ext.sha256;
+        paginas = ext.paginas;
+        paginasEscaneadas = ext.paginasEscaneadas;
+        paginasVisuales = ext.paginasVisuales;
+
+        if (!paginas.some((p) => p.trim())) {
+          throw new ErrorIA(
+            'El PDF es escaneado y no se pudo extraer texto en este entorno. Verifica OCR (Tesseract) o la clave de IA.',
+          );
+        }
+
+        await this.#repo.actualizar(empresaId, id, (o) => ({
+          ...o,
+          paginas,
+          documentoSha256: sha256,
+        }));
+      }
+
+      const { lectura, analisis } = await this.#agente.analizarDocumento(id, paginas, {
+        sha256: sha256 ?? 'sin-hash',
+        nombreObra: nombre,
+        paginasEscaneadas,
+        paginasVisuales,
+        alAvanzar: guardarProgreso,
+      });
+
+      const { ficha, descartes } = armarFicha(paginas, lectura);
       await this.#repo.actualizar(empresaId, id, (o) => ({
         ...o,
         estado: 'lista',
+        error: null,
         ficha: conservarConfirmados(o.ficha, ficha),
         descartes,
+        lecturaProgreso: null,
+        analisis,
       }));
+
+      if (sha256 && sha256 !== 'sin-hash') {
+        await this.#repo.guardarCacheEett?.(sha256, { paginas, ficha, descartes, analisis }).catch(() => undefined);
+      }
     } catch (e) {
       if (!(e instanceof ErrorIA)) console.error('Falló la lectura de la obra', id, e);
       const error = e instanceof ErrorIA ? e.message : 'No se pudo leer el documento. Intenta de nuevo.';
       await this.#repo
-        .actualizar(empresaId, id, (o) => ({ ...o, estado: 'error', error }))
+        .actualizar(empresaId, id, (o) => ({ ...o, estado: 'error', error, lecturaProgreso: null }))
         .catch((e2) => console.error('No se pudo guardar el error de la obra', id, e2));
     }
   }
@@ -454,5 +640,7 @@ const vista = (o: Obra): VistaObra => {
     descartes: o.descartes,
     lista: o.lista,
     pedido: pedidoDe(o),
+    lecturaProgreso: o.lecturaProgreso ?? null,
+    analisis: o.analisis ?? null,
   };
 };
