@@ -195,6 +195,8 @@ export class ObrasController {
   @Post(':id/mensajes')
   async conversar(@Quien() quien: Usuario, @Param('id', ParseUUIDPipe) id: string, @Body() cuerpo: unknown) {
     const { mensaje, viendoRecomendacion } = validar(MensajePersona, cuerpo);
+    const cancelacion = await this.cotizaciones.cancelarConversando(quien, id, mensaje);
+    if (cancelacion) return cancelacion;
     const [situacion, consultas] = await Promise.all([
       this.cotizaciones.situacion(quien, id),
       this.cotizaciones.consultas(quien, id),

@@ -29,6 +29,7 @@ import {
   type RecomendarEnvio,
   type Usuario,
   type VistaCotizaciones,
+  type VistaObra,
   type Hito,
   type Panel,
 } from '@aswo/contracts';
@@ -36,6 +37,7 @@ import { ErrorNegocio } from '../../../shared/error-negocio.ts';
 import { hoyEnChile } from '../../../shared/hoy.ts';
 import type { Herramientas } from '../../agente/domain/herramientas.ts';
 import type { Obras } from '../../especificacion/application/obras.ts';
+import { confirmaCancelar, pideCancelar } from '../../especificacion/domain/cancelar.ts';
 import { elegirNuevos, elegirRegistrados, RADIO_KM, repartirEnvio, resumirEnvio, sucursalCercana } from '../domain/armar-envio.ts';
 import { FERRETERIAS_DEMO_SANTIAGO } from '../domain/ubicaciones-santiago.ts';
 import { impedimentoCompra } from '../domain/comprable.ts';
@@ -170,7 +172,7 @@ export const INCIERTO = 'No sabemos si ASWO recibió la solicitud. Revísalo en 
 export class Cotizaciones {
   readonly #repo: RepositorioCotizaciones;
   readonly #aswo: Aswo;
-  readonly #obras: Pick<Obras, 'ver' | 'anotar'>;
+  readonly #obras: Pick<Obras, 'ver' | 'anotar' | 'porCancelar' | 'contestar'>;
   readonly #directorio: Directorio;
   readonly #imprimir: (o: Orden) => Promise<Uint8Array>;
   readonly #enLinea: PagoEnLinea | undefined;
@@ -178,7 +180,7 @@ export class Cotizaciones {
   constructor(
     repo: RepositorioCotizaciones,
     aswo: Aswo,
-    obras: Pick<Obras, 'ver' | 'anotar'>,
+    obras: Pick<Obras, 'ver' | 'anotar' | 'porCancelar' | 'contestar'>,
     directorio: Directorio,
     imprimir: (o: Orden) => Promise<Uint8Array>,
     enLinea?: PagoEnLinea,
@@ -738,6 +740,72 @@ export class Cotizaciones {
     await this.#confirmado(() => this.#aswo.cancelar(c.aswoId!));
     await this.#repo.cancelar(id, quien.nombre);
     await this.#anotar(quien, c.obraId, 'envio', `Cancelaste ${c.tipo ? NOMBRE_TIPO[c.tipo] : 'una solicitud'}.`, 'ofertas');
+  }
+
+  /**
+   * «Cancela el pedido» escrito en la conversación. Lo reconoce el código, no la IA: primero dice qué se
+   * cancela y recién con el «sí» de la persona lo cancela, porque no se puede deshacer. null = habló de otra cosa.
+   */
+  async cancelarConversando(quien: Usuario, obraId: string, mensaje: string): Promise<VistaObra | null> {
+    const preguntadas = await this.#obras.porCancelar(quien, obraId);
+    const confirma = preguntadas ? confirmaCancelar(mensaje) : null;
+    const pide = pideCancelar(mensaje);
+    if (confirma === null && !pide) return null;
+    const decir = (respuesta: string, extra: { panel?: Panel; cancelar?: string[] } = {}) =>
+      this.#obras.contestar(quien, obraId, { pregunta: mensaje, respuesta, ...extra });
+    if (confirma === false) return decir('Listo, no cancelé nada. Tu pedido sigue igual.');
+
+    const envio = ultimoEnvio((await this.#repo.listar(quien.empresa.id, obraId)).filter((x) => x.aswoId));
+    const nombres = (cs: Cotizacion[]) =>
+      new Intl.ListFormat('es').format(cs.map((c) => (c.tipo ? NOMBRE_TIPO[c.tipo] : 'la solicitud')));
+    const cerradas = (c: Cotizacion) => Boolean(c.compra?.pagos.length || c.compra?.recibida);
+
+    if (confirma) {
+      // Solo lo que se le mostró: si algo cambió entremedio, no se toca nada más.
+      const elegidas = envio.filter((c) => preguntadas!.includes(c.id));
+      await this.#obras.contestar(quien, obraId, { pregunta: mensaje });
+      const listas: Cotizacion[] = [];
+      const fallas: string[] = [];
+      for (const c of elegidas) {
+        try {
+          await this.cancelar(quien, c.id);
+          listas.push(c);
+        } catch (e) {
+          if (!(e instanceof ErrorNegocio)) console.error('No se pudo cancelar desde la conversación', c.id, e);
+          fallas.push(`No pude cancelar ${nombres([c])}: ${e instanceof ErrorNegocio ? e.message : 'intenta de nuevo.'}`);
+        }
+      }
+      const queda = envio.length > listas.length;
+      const texto = listas.length
+        ? `Listo, cancelé ${nombres(listas)}. ${
+            queda ? 'Lo demás sigue en marcha.' : 'Tus materiales siguen en la lista: puedes cambiarla y pedir de nuevo.'
+          }`
+        : fallas.length
+          ? ''
+          : 'Ese pedido ya no estaba vigente.';
+      return this.#obras.contestar(quien, obraId, {
+        respuesta: [texto, ...fallas].filter(Boolean).join(' '),
+        panel: queda ? 'ofertas' : 'pedido',
+      });
+    }
+
+    const elegidas = envio.filter((c) => !pide!.tipo || c.tipo === pide!.tipo);
+    const vigentes = elegidas.filter((c) => !cerradas(c));
+    if (!vigentes.length) {
+      return decir(
+        elegidas.length
+          ? 'Ese pedido ya tiene un pago o una recepción registrada, así que no se puede cancelar desde aquí. Háblalo con el proveedor.'
+          : 'No tienes un pedido enviado que cancelar.',
+      );
+    }
+    const total = new Set(vigentes.flatMap((c) => c.proveedores.map((p) => p.id))).size;
+    const orden = vigentes.some((c) => c.compra) ? ' y la orden de compra queda sin efecto' : '';
+    return decir(
+      `Voy a cancelar ${nombres(vigentes)}. Se le avisa a ${
+        total === 1 ? '1 proveedor' : `${total} proveedores`
+      }${orden}. No se puede deshacer. ¿Lo cancelo?`,
+      { cancelar: vigentes.map((c) => c.id) },
+    );
   }
 
   /** Historial de la conversación. Lo hecho ya está hecho: si no se puede anotar, no se devuelve un error. */

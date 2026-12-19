@@ -70,6 +70,8 @@ export interface TurnoGuardado extends Turno {
   /** Material que la persona descartó, o que quiso de vuelta. */
   descarte?: Descarte;
   accion?: AccionPedido;
+  /** Las solicitudes que se cancelan si la persona dice que sí. */
+  cancelar?: string[];
   propuestaId?: string | null;
   recomendados?: Recomendado[];
   /** Materiales que se sumaron a la lista porque la persona lo pidió. */
@@ -426,6 +428,29 @@ export class Obras {
     await this.#repo.actualizar(quien.empresa.id, id, (o) => conHito(o, hito, texto, panel));
   }
 
+  /** Las solicitudes que el agente preguntó si cancela. Vale solo si fue lo último de la conversación. */
+  async porCancelar(quien: Usuario, id: string): Promise<string[] | null> {
+    const ultimo = (await this.#obtener(quien, id)).turnos.at(-1);
+    return ultimo?.accion === 'confirmar_cancelar' ? (ultimo.cancelar ?? null) : null;
+  }
+
+  /** Agrega a la conversación lo que dijo la persona y lo que contesta el código, sin IA. */
+  async contestar(
+    quien: Usuario,
+    id: string,
+    t: { pregunta?: string; respuesta?: string; panel?: Panel; cancelar?: string[] },
+  ): Promise<VistaObra> {
+    const turnos: TurnoGuardado[] = [];
+    if (t.pregunta) turnos.push({ rol: 'persona', texto: t.pregunta });
+    if (t.respuesta) {
+      turnos.push({
+        ...dichoPorCodigo(t.respuesta, t.panel ?? null),
+        ...(t.cancelar ? { accion: 'confirmar_cancelar', cancelar: t.cancelar } : {}),
+      });
+    }
+    return vista(await this.#cambiar(quien, id, (o) => ({ ...o, turnos: [...o.turnos, ...turnos] })));
+  }
+
   /** Los cambios a la lista, con el producto del catálogo en los reemplazos. */
   #cambiosPedidos({ cambios }: RespuestaIA, lista: LineaLista[]): Promise<CambioPedidoLista[]> {
     return Promise.all(
@@ -722,7 +747,7 @@ export class Obras {
 }
 
 /** Un mensaje del agente escrito por reglas fijas, con el mismo formato que los de la IA. */
-function dichoPorCodigo(mensaje: string, panel: Panel): TurnoGuardado {
+function dichoPorCodigo(mensaje: string, panel: Panel | null): TurnoGuardado {
   const r: RespuestaIA = {
     tipo: 'respuesta',
     mensaje,

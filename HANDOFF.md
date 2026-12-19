@@ -37,6 +37,7 @@ Estado al 19 de diciembre de 2026. Rama de trabajo `feat/agente-abastecimiento`;
 - **El agente cambia la lista** (`RespuestaIA.cambios`): la IA dice qué línea y qué acción, `revisar-respuesta.ts` comprueba que la persona lo pidió y `especificacion/domain/cambios-lista.ts` lo aplica. El chat muestra el antes y después, con Deshacer.
 - **Recomendaciones**: `Catalogo.recomendar` deja solo productos que son el material (`catalogo/domain/material.ts`), no accesorios. Lo que la persona descarta (botón o conversación) sale de los turnos (`descartadosDe`) y no se vuelve a recomendar.
 - **«Empieza» en el chat** (`especificacion/domain/empezar.ts`): lo reconoce el código, no la IA. Con la recomendación a la vista envía igual que el botón; si no, la muestra primero y pregunta.
+- **«Cancela el pedido» en el chat** (`especificacion/domain/cancelar.ts`, `Cotizaciones.cancelarConversando`): también lo reconoce el código. Pregunta qué se cancela y lo hace recién con el «sí».
 - **La mascota** (`apps/web/src/ui/mascota.tsx`) es el logo ASWO 2027 en cuatro partes; sus ánimos (`quieta`, `saluda`, `piensa`, `habla`) se animan en `estilos.css`.
 - **La carga masiva se cruza con el catálogo** (`POST /catalogo/cruce`, `catalogo/domain/cruce.ts`): mismo nombre calza solo, aunque el producto no tenga foto; un parecido exige las mismas medidas y lo confirma la persona; el resto se cotiza igual. También repara los tildes rotos de Excel (`contracts/carga.ts`).
 - Catálogo con imágenes y detalle de cada producto; recomendaciones compactas en el chat.

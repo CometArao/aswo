@@ -8,6 +8,7 @@ import { numerosDe } from '../src/modules/especificacion/domain/citas.ts';
 import { armarFicha, evaluar } from '../src/modules/especificacion/domain/ficha.ts';
 import { fueraDePermiso } from '../src/modules/agente/domain/guardia.ts';
 import { revisarRespuesta } from '../src/modules/agente/domain/revisar-respuesta.ts';
+import { confirmaCancelar, pideCancelar } from '../src/modules/especificacion/domain/cancelar.ts';
 import { pideEmpezar } from '../src/modules/especificacion/domain/empezar.ts';
 import { armar, catalogo } from './apoyo.ts';
 
@@ -610,6 +611,15 @@ test('solo una orden clara empieza el pedido', () => {
   }
   assert.equal(pideEmpezar('sí', false), false);
   assert.equal(pideEmpezar('sí', true), true);
+});
+
+test('solo una orden clara cancela el pedido', () => {
+  for (const t of ['no canceles', 'cancela el cemento', '¿puedo cancelar después?', 'cancela la compra', 'no canceles el pedido']) {
+    assert.equal(pideCancelar(t), null, t);
+  }
+  assert.deepEqual(pideCancelar('Cancela el pedido'), { tipo: null });
+  assert.deepEqual(pideCancelar('mejor cancela el pedido rápido porfa'), { tipo: 'rapido' });
+  assert.deepEqual(['sí', 'si cancela', 'no', 'No, déjalo', 'agrega cemento'].map(confirmaCancelar), [true, true, false, false, null]);
 });
 
 test('la fecha que dijo la persona queda en el pedido y no se propone otra vez', async () => {

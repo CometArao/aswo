@@ -129,8 +129,11 @@ export const MensajePersona = z.object({
   viendoRecomendacion: z.boolean().default(false),
 });
 
-/** Lo que hace la pantalla con un «empieza»: enviar lo que la persona ya vio, o mostrárselo antes. */
-export type AccionPedido = 'empezar' | 'recomendar';
+/**
+ * Lo que hace la pantalla con una orden sobre el pedido: enviar lo que la persona ya vio,
+ * mostrárselo antes, o esperar su «sí» para cancelar.
+ */
+export type AccionPedido = 'empezar' | 'recomendar' | 'confirmar_cancelar';
 
 export const Decision = z.discriminatedUnion('decision', [
   z.object({ decision: z.literal('aceptar') }),

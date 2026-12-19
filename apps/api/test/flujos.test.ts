@@ -469,6 +469,35 @@ test('solo lista de materiales, al contado: de la lista a recibir el pedido', as
   assert.equal(despues.at(-1), 'Tu lista tiene 4 materiales: Cemento 25 kg, Plancha OSB, Clavos y 1 más.');
 });
 
+test('«cancela el pedido» en la conversación pregunta, cancela los dos envíos con el «sí» y deja pedir de nuevo', async () => {
+  const ana = await contratista();
+  const { id: obra } = await ana.crear('Baño');
+  const lineas = [{ clave: 'a', nombre: 'Cemento 25 kg', unidad: 'un', cantidad: 2, nota: '', referencia: null }];
+  await ana.pedir('PUT', `/obras/${obra}/lista`, { lineas });
+  const di = async (mensaje: string) => (await ana.pedir<VistaObra>('POST', `/obras/${obra}/mensajes`, { mensaje })).mensajes.at(-1)!;
+  const estados = async () =>
+    (await ana.pedir<VistaCotizaciones>('GET', `/obras/${obra}/cotizaciones`)).cotizaciones.map((c) => c.estado);
+
+  assert.match((await di('cancela el pedido')).texto, /No tienes un pedido enviado/);
+  await ana.enviar(obra, 'contado');
+  const pregunta = await di('cancela el pedido');
+  assert.equal(pregunta.accion, 'confirmar_cancelar');
+  assert.match(pregunta.texto, /pedido rápido.*¿Lo cancelo\?/);
+  assert.match((await di('no, déjalo')).texto, /no cancelé nada/);
+  assert.deepEqual(await estados(), ['enviada', 'enviada']);
+
+  // Se puede cancelar uno solo.
+  await di('cancela la compra calzada');
+  assert.match((await di('sí')).texto, /cancelé la compra calzada\. Lo demás sigue/);
+  assert.deepEqual((await estados()).sort(), ['cancelada', 'enviada']);
+  await di('cancela el pedido');
+  assert.match((await di('Sí, cancela')).texto, /cancelé el pedido rápido/);
+  assert.deepEqual(await estados(), ['cancelada', 'cancelada']);
+  assert.deepEqual([...pedidos.values()].slice(-2).map((p) => p.cancelado), [true, true]);
+  await ana.enviar(obra, 'contado');
+  assert.equal((await estados()).filter((e) => e === 'enviada').length, 2);
+});
+
 test('especificación sin plano, a crédito: lee, cubica una partida, cotiza y confirma', async () => {
   anticipoPct = 0;
   const ana = await contratista();
