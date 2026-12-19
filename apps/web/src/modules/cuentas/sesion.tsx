@@ -68,14 +68,18 @@ export function Privado() {
     void ir('/ingresar', { replace: true });
   };
 
-  const esObra = /^\/obras\/[^/]+$/.test(pathname);
-  const esInicio = pathname === '/obras';
+  const esObra = /^\/obras\/[^/]+\/?$/.test(pathname);
+  const esInicio = /^\/obras\/?$/.test(pathname);
   const conBarraMovil = !esObra && !pathname.includes('/orden');
 
   return (
     <div
       className={`flex flex-col ${
-        esObra ? 'h-dvh overflow-hidden' : esInicio ? 'min-h-dvh md:h-dvh md:overflow-hidden' : 'min-h-dvh'
+        esObra
+          ? 'fixed inset-0 overflow-hidden'
+          : esInicio
+            ? 'relative min-h-dvh md:fixed md:inset-0 md:overflow-hidden'
+            : 'relative min-h-dvh'
       }`}
     >
       <header className="seguro-arriba seguro-lados sticky top-0 z-20 shrink-0 bg-marca text-white md:static print:hidden">

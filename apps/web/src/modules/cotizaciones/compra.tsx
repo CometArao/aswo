@@ -63,7 +63,7 @@ function Pagar({ c, orden, listo }: { c: SolicitudVista; orden: EstadoOrden; lis
             <p>El proveedor todavía no informa su cuenta. Pídesela antes de pagar.</p>
           )}
           <p>Transfiere desde tu banco y adjunta el comprobante. Esta aplicación no mueve dinero.</p>
-          <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-borde bg-white px-3 font-semibold has-focus-visible:outline-3 has-focus-visible:outline-acento">
+          <label className="relative flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-borde bg-white px-3 font-semibold has-focus-visible:outline-3 has-focus-visible:outline-acento">
             <Upload size={16} className="shrink-0" aria-hidden />
             <span className="min-w-0 truncate">{archivo?.name ?? 'Elegir comprobante'}</span>
             <input

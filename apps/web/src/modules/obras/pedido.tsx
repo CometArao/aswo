@@ -217,7 +217,7 @@ function Entrega({
             {Object.entries(FORMAS_PAGO).map(([clave, nombre]) => (
               <label
                 key={clave}
-                className="flex h-12 cursor-pointer items-center justify-center rounded-xl border border-borde bg-suave/70 text-sm transition-all has-checked:border-marca has-checked:bg-marca has-checked:font-semibold has-checked:text-white has-focus-visible:outline-3 has-focus-visible:outline-acento"
+                className="relative flex h-12 cursor-pointer items-center justify-center rounded-xl border border-borde bg-suave/70 text-sm transition-all has-checked:border-marca has-checked:bg-marca has-checked:font-semibold has-checked:text-white has-focus-visible:outline-3 has-focus-visible:outline-acento"
               >
                 <input
                   type="radio"
@@ -511,7 +511,7 @@ function Formulario({ obra, vista, enviada }: { obra: VistaObra; vista: VistaCot
         limpiarGps={() => setGps(null)}
       />
 
-      <fieldset className={`${TARJETA} space-y-2 p-4`}>
+      <fieldset className={`${TARJETA} relative space-y-2 p-4`}>
         <legend className="sr-only">Qué cotizar</legend>
         <h3 className="mb-2 font-bold" aria-hidden>
           Qué cotizar ({materiales.length + partidas.length})

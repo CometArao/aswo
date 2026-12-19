@@ -686,7 +686,7 @@ export function Compositor({
     >
       <label
         title="Adjuntar una lista o una especificación técnica"
-        className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-xl text-tenue hover:bg-suave hover:text-marca has-focus-visible:outline-3 has-focus-visible:outline-acento"
+        className="relative flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-xl text-tenue hover:bg-suave hover:text-marca has-focus-visible:outline-3 has-focus-visible:outline-acento"
       >
         <Paperclip size={20} aria-hidden />
         <span className="sr-only">Adjuntar Excel, CSV o PDF</span>
@@ -823,7 +823,7 @@ export function Chat({
         </div>
       </div>
       <ul
-        className="@container flex flex-1 flex-col gap-3.5 overflow-y-auto p-3 sm:p-4"
+        className="@container relative flex flex-1 flex-col gap-3.5 overflow-y-auto p-3 sm:p-4"
         aria-live="polite"
         aria-label="Conversación"
       >

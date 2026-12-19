@@ -37,7 +37,7 @@ export function PanelEspecificacion({ obra }: { obra: VistaObra }) {
             completa la ficha y calcula los materiales.
           </p>
           <label
-            className={`inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-2 rounded-lg border border-borde px-4 font-semibold hover:bg-suave has-focus-visible:outline-3 has-focus-visible:outline-acento ${subir.isPending ? 'pointer-events-none opacity-60' : ''}`}
+            className={`relative inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-2 rounded-lg border border-borde px-4 font-semibold hover:bg-suave has-focus-visible:outline-3 has-focus-visible:outline-acento ${subir.isPending ? 'pointer-events-none opacity-60' : ''}`}
           >
             <FileUp size={16} aria-hidden />
             {subir.isPending ? 'Subiendo…' : 'Subir PDF'}

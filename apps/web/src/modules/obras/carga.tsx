@@ -106,7 +106,7 @@ export function VentanaCarga({
           <Aviso error={problema} />
           <div className="flex flex-wrap gap-2">
             <Boton type="submit">Revisar</Boton>
-            <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-borde px-4 text-sm font-semibold hover:bg-suave has-focus-visible:outline-3 has-focus-visible:outline-acento">
+            <label className="relative inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-borde px-4 text-sm font-semibold hover:bg-suave has-focus-visible:outline-3 has-focus-visible:outline-acento">
               <FileSpreadsheet size={16} aria-hidden />
               Subir Excel o CSV
               <input
