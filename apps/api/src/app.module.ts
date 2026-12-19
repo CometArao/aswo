@@ -4,6 +4,9 @@ import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { ErroresFilter } from './errores.filter.ts';
 import { Agente } from './modules/agente/application/agente.ts';
 import { OpenCode } from './modules/agente/infrastructure/opencode.ts';
+import { Catalogo } from './modules/catalogo/application/catalogo.ts';
+import { CatalogoSql } from './modules/catalogo/infrastructure/catalogo-sql.ts';
+import { CatalogoController } from './modules/catalogo/presentation/catalogo.controller.ts';
 import { Cuentas } from './modules/cuentas/application/cuentas.ts';
 import { CuentasSql } from './modules/cuentas/infrastructure/cuentas-sql.ts';
 import { CuentasController } from './modules/cuentas/presentation/cuentas.controller.ts';
@@ -27,7 +30,7 @@ export class SaludController {
 
 /** Único lugar donde se elige qué adaptador usa cada puerto. */
 @Module({
-  controllers: [SaludController, CuentasController, ObrasController],
+  controllers: [SaludController, CuentasController, ObrasController, CatalogoController],
   providers: [
     {
       provide: DB,
@@ -37,6 +40,7 @@ export class SaludController {
           carpeta: process.env.DATOS_DIR || join(import.meta.dirname, '../.datos'),
         }),
     },
+    { provide: Catalogo, inject: [DB], useFactory: (db: Db) => new Catalogo(new CatalogoSql(db)) },
     { provide: Cuentas, inject: [DB], useFactory: (db: Db) => new Cuentas(new CuentasSql(db)) },
     {
       provide: Obras,
