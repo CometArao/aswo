@@ -37,8 +37,8 @@ export class CotizacionesController {
   }
 
   @Get('envio')
-  armar(@Query() consulta: unknown) {
-    return this.cotizaciones.armar(validar(ArmarEnvio, consulta));
+  armar(@Quien() quien: Usuario, @Query() consulta: unknown) {
+    return this.cotizaciones.armar(validar(ArmarEnvio, consulta), quien);
   }
 
   @Get('cotizaciones')

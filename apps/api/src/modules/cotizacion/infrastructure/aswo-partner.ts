@@ -1,7 +1,14 @@
 import { z } from 'zod';
-import type { Comparacion, EstadoOrden, Proveedor } from '@aswo/contracts';
+import type { Comparacion, EstadoOrden, PrecioLista, Proveedor } from '@aswo/contracts';
 import { ErrorNegocio } from '../../../shared/error-negocio.ts';
-import { EnvioIncierto, type Archivo, type Aswo, type Enviada, type Solicitud } from '../application/cotizaciones.ts';
+import {
+  EnvioIncierto,
+  type Archivo,
+  type Aswo,
+  type Enviada,
+  type ProveedorAutomatico,
+  type Solicitud,
+} from '../application/cotizaciones.ts';
 
 const ESPERA_MS = 30_000;
 const URL_ASWO = 'https://api.aswo.cl/api/partner/v1';
@@ -13,10 +20,41 @@ const Proveedores = z.array(
     sectors: z.array(z.string()),
     delivery_regions: z.array(z.string()),
     offers_delivery: z.boolean(),
+    offers_credit: z.boolean().optional(),
+    min_order_amount: z.number().nullish(),
     is_sandbox: z.boolean(),
     can_send: z.boolean(),
   }),
 );
+
+const Automaticas = z.array(
+  z.object({
+    id: z.uuid(),
+    name: z.string(),
+    sectors: z.array(z.string()),
+    delivery_regions: z.array(z.string()),
+    offers_delivery: z.boolean(),
+    offers_credit: z.boolean(),
+    min_order_amount: z.number().nullable(),
+    is_sandbox: z.boolean(),
+    reachable: z.boolean(),
+    can_send: z.boolean(),
+    branches: z.array(
+      z.object({ address: z.string().nullable(), lat: z.number().nullable(), lng: z.number().nullable() }),
+    ),
+  }),
+);
+
+const Precios = z.object({
+  offers: z.array(
+    z.object({
+      store_id: z.string(),
+      lines: z.array(z.unknown()),
+      missing: z.array(z.string()),
+      total: z.number(),
+    }),
+  ),
+});
 
 const Creada = z.object({
   budget_id: z.uuid(),
@@ -158,7 +196,44 @@ export class AswoPartner implements Aswo {
         zonas: p.delivery_regions,
         despacha: p.offers_delivery,
         practica: p.is_sandbox,
+        origen: 'aswo' as const,
+        confianza: 'validado' as const,
+        ...(p.offers_credit === undefined ? {} : { credito: p.offers_credit }),
+        minimo: p.min_order_amount ?? null,
       }));
+  }
+
+  async automaticas(): Promise<ProveedorAutomatico[]> {
+    const lista = await this.#pedir('GET', '/suppliers/automatic', Automaticas);
+    return lista
+      .filter((p) => p.can_send && p.reachable)
+      .map((p) => ({
+        id: p.id,
+        nombre: p.name,
+        rubros: p.sectors,
+        zonas: p.delivery_regions,
+        despacha: p.offers_delivery,
+        practica: p.is_sandbox,
+        origen: 'automatica' as const,
+        confianza: 'validado' as const,
+        credito: p.offers_credit,
+        minimo: p.min_order_amount,
+        sucursales: p.branches.flatMap((b) =>
+          b.lat === null || b.lng === null ? [] : [{ lat: b.lat, lon: b.lng, direccion: b.address }],
+        ),
+      }));
+  }
+
+  async precioLista(items: Array<{ nombre: string; cantidad: number }>): Promise<Map<string, PrecioLista>> {
+    const r = await this.#pedir('POST', '/catalog/quote', Precios, {
+      items: items.map((i) => ({ name: i.nombre.slice(0, 200), quantity: i.cantidad })),
+    });
+    return new Map(
+      r.offers.map((o) => [
+        o.store_id,
+        { total: o.total, cubiertos: o.lines.length, pedidos: items.length, faltan: o.missing },
+      ]),
+    );
   }
 
   async soloPractica(): Promise<boolean> {

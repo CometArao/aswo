@@ -22,6 +22,7 @@ import {
   TIPOS_PEDIDO,
   type LineaLista,
   type PartidaCotizable,
+  type Proveedor,
   type TipoPedido,
   type VistaCotizaciones,
   type VistaObra,
@@ -39,6 +40,19 @@ import {
   type PuntoFerreteria,
 } from './mapa-ferreterias';
 import { usePedido } from './usar-obra';
+
+/** Lo que ASWO ya conoce se distingue del directorio público. */
+function Confianza({ origen }: { origen: Proveedor['origen'] }) {
+  return origen === 'automatica' ? (
+    <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200">
+      Precio al instante
+    </span>
+  ) : (
+    <span className="rounded bg-sky-50 px-1.5 py-0.5 text-[11px] font-semibold text-sky-700 ring-1 ring-inset ring-sky-200">
+      Validado ASWO
+    </span>
+  );
+}
 
 /** Para reconocer lo que ya se pidió antes. */
 const firma = (x: { nombre: string; unidad: string }) => `${x.nombre}|${x.unidad}`;
@@ -301,11 +315,24 @@ function Formulario({ obra, vista, enviada }: { obra: VistaObra; vista: VistaCot
     error: falla,
     isFetching,
   } = useQuery({
-    queryKey: ['envio', comunaConsulta, despacho, gps?.lat ?? null, gps?.lon ?? null, tipo],
+    // La lista y la forma de pago cambian el precio de lista y quién calza.
+    queryKey: [
+      'envio',
+      comunaConsulta,
+      despacho,
+      gps?.lat ?? null,
+      gps?.lon ?? null,
+      tipo,
+      obra.id,
+      pedido.pago,
+      lista.map((m) => `${m.clave}:${m.cantidad}`).join(','),
+    ],
     queryFn: () =>
       api.armarEnvio(comunaConsulta!, despacho, {
         ...(gps ? { lat: gps.lat, lon: gps.lon } : {}),
         tipo,
+        obra: obra.id,
+        ...(pedido.pago ? { pago: pedido.pago } : {}),
       }),
     enabled: comunaConsulta !== null && listo,
     staleTime: 5 * 60_000,
@@ -660,6 +687,11 @@ function Formulario({ obra, vista, enviada }: { obra: VistaObra; vista: VistaCot
               </div>
             ) : null}
 
+            <p className="rounded-xl bg-suave/60 px-3 py-2 text-sm text-texto">
+              <span className="font-semibold text-marca">Agente: </span>
+              {p.resumen}
+            </p>
+
             <fieldset>
               <legend className="mb-2 text-sm font-semibold">
                 Registrados en ASWO ({p.registrados.length})
@@ -681,7 +713,15 @@ function Formulario({ obra, vista, enviada }: { obra: VistaObra; vista: VistaCot
                         <span className="font-semibold text-marca">{r.nombre}</span>
                         {r.modalidad ? <InsigniaModalidad modalidad={r.modalidad} /> : null}
                         {r.practica ? <Practica /> : null}
+                        <Confianza origen={r.origen} />
                       </span>
+                      {r.precioLista ? (
+                        <span className="block text-xs font-semibold text-emerald-700">
+                          Precio de lista ${numero(r.precioLista.total)} · {r.precioLista.cubiertos} de{' '}
+                          {r.precioLista.pedidos} materiales
+                          <span className="font-normal text-tenue"> · referencia, se confirma al cotizar</span>
+                        </span>
+                      ) : null}
                       {r.km != null ? (
                         <span className="flex flex-wrap items-center gap-x-2.5 text-xs text-tenue">
                           <span className="font-semibold text-marca">A {textoKm(r.km)}</span>

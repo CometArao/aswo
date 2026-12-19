@@ -29,6 +29,10 @@ const proveedor = (id: string, name: string, can_send: boolean) => ({
   can_send,
 });
 const PROPIO = randomUUID();
+/** Ferreterías del reparto automático y sus precios de lista. */
+let automaticas: object[] = [];
+let listas: object[] = [];
+const cotizados: unknown[] = [];
 let soloPractica = true;
 let vigente = true;
 /** Órdenes recibidas y cómo responde ASWO a la próxima. */
@@ -65,6 +69,16 @@ const aswo = createServer((q, r) => {
   if (q.url === '/my-suppliers') {
     if (q.method === 'GET') return responder(200, { data: [] });
     return responder(201, { data: { id: PROPIO, email: 'ventas@nueva.cl' } });
+  }
+  if (q.url === '/suppliers/automatic') return responder(200, { data: automaticas });
+  if (q.url === '/catalog/quote') {
+    const partes: Buffer[] = [];
+    return q
+      .on('data', (d: Buffer) => partes.push(d))
+      .on('end', () => {
+        cotizados.push(JSON.parse(Buffer.concat(partes).toString()));
+        responder(200, { data: { offers: listas, unmatched: [], priced_at: '2026-12-19T12:00:00Z' } });
+      });
   }
   if (q.url!.startsWith('/suppliers')) {
     if (!q.url!.includes('includeOwn=false')) return responder(400, { message: 'pidió proveedores propios' });
@@ -344,6 +358,65 @@ test('sin especificación: propone ferreterías nuevas, las registra al enviar y
   assert.equal((await enLibre()).id, c.id);
   assert.equal((await cotizaciones.comparar(ana, c.id)).recomendacion!.oferta, 'of1');
   assert.equal((await cotizaciones.comprar(ana, c.id, { oferta: 'of1', total: 4760 })).oferta.total, 4760);
+});
+
+test('suma las ferreterías del reparto automático con su sucursal más cercana y precio de lista', async () => {
+  const AUTO = randomUUID();
+  const SIN_CREDITO = randomUUID();
+  const automatica = (id: string, name: string, offers_credit: boolean, min_order_amount: number | null) => ({
+    id,
+    name,
+    sectors: ['maderas'],
+    delivery_regions: [],
+    offers_delivery: true,
+    offers_credit,
+    min_order_amount,
+    is_sandbox: false,
+    reachable: true,
+    can_send: true,
+    branches: [
+      { address: 'Lejos 1, Puerto Montt', lat: -41.47, lng: -72.94 },
+      { address: 'Matta 100, Santiago', lat: -33.46, lng: -70.64 },
+    ],
+  });
+  automaticas = [
+    automatica(AUTO, 'Maderas Centro', true, 20_000),
+    automatica(SIN_CREDITO, 'Contado Ltda', false, 1_000_000),
+    { ...automatica(randomUUID(), 'Sin contacto', true, null), reachable: false },
+  ];
+  listas = [
+    { store_id: SIN_CREDITO, lines: [{}], missing: [], total: 30_000 },
+    { store_id: AUTO, lines: [{}], missing: [], total: 38_000 },
+  ];
+  try {
+    const p = await cotizaciones.armar({ comuna: 'Santiago', despacho: true, obra: libre, pago: 'credito' }, ana);
+    // Le pidió a ASWO el precio de los materiales de la lista de la obra.
+    assert.deepEqual(cotizados.at(-1), { items: [{ name: 'OSB', quantity: 4 }] });
+    const auto = p.registrados.find((r) => r.id === AUTO)!;
+    assert.equal(auto.origen, 'automatica');
+    assert.equal(auto.direccion, 'Matta 100, Santiago');
+    assert.ok(auto.km! < 3, `km ${auto.km}`);
+    assert.deepEqual(auto.precioLista, { total: 38_000, cubiertos: 1, pedidos: 1, faltan: [] });
+    assert.match(auto.motivo, /Precio de lista \$38\.000 \(1 de 1\)/);
+    assert.equal(auto.elegido, true);
+    // Pide crédito y no llega a su mínimo: queda visible pero sin marcar, y se explica.
+    const contado = p.registrados.find((r) => r.id === SIN_CREDITO)!;
+    assert.match(contado.motivo, /No ofrece crédito · Pedido mínimo \$1\.000\.000/);
+    assert.equal(contado.elegido, false);
+    assert.equal(p.registrados.some((r) => r.nombre === 'Sin contacto'), false);
+    assert.match(p.resumen, /1 con precio de lista al instante \(la más conveniente: Maderas Centro, \$38\.000 por 1 de 1 materiales\)/);
+
+    // Se le puede enviar la solicitud como a cualquier registrado.
+    alCrear = 201;
+    const otra = (await obras.crear(ana, 'Bodega')).id;
+    await obras.guardarEnLista(ana, otra, [linea]);
+    const envio = await pedido({ partidas: [], materiales: [{ clave: 'p1', cantidad: 4 }], proveedores: [AUTO] });
+    assert.equal((await cotizaciones.pedir(ana, otra, envio)).estado, 'enviada');
+    assert.deepEqual(recibidas.at(-1)!.recipients, [{ storeId: AUTO }]);
+  } finally {
+    automaticas = [];
+    listas = [];
+  }
 });
 
 test('la orden llega a ASWO una vez, se puede reenviar si hubo dudas y se anula en los dos lados', async () => {

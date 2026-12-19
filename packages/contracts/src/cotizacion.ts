@@ -69,6 +69,9 @@ export const ArmarEnvio = z.object({
   lat: z.coerce.number().min(-60).max(-15).optional(),
   lon: z.coerce.number().min(-80).max(-65).optional(),
   tipo: z.enum(['rapido', 'calzada']).optional(),
+  /** Obra cuyos materiales se valorizan con las listas de precios y se comparan con el pedido mínimo. */
+  obra: z.uuid().optional(),
+  pago: z.enum(['contado', 'credito']).optional(),
 });
 export type ArmarEnvio = z.infer<typeof ArmarEnvio>;
 
@@ -101,6 +104,21 @@ export interface PropuestaEnvio {
   nuevos: Array<Ferreteria & { elegido: boolean }>;
   /** La clave de ASWO solo permite ferreterías de práctica: no se le puede escribir a nadie nuevo. */
   soloPractica: boolean;
+  /** Qué se encontró, en una frase armada por código: el agente lo muestra tal cual. */
+  resumen: string;
+}
+
+/** De dónde sale el proveedor. */
+export type OrigenProveedor = 'aswo' | 'automatica';
+/** Cuánto se sabe de él: validado por ASWO o solo un directorio público. */
+export type ConfianzaProveedor = 'validado' | 'directorio';
+
+/** Lo que costaría según su lista de precios publicada en ASWO. Referencia, no oferta firme. */
+export interface PrecioLista {
+  total: number;
+  cubiertos: number;
+  pedidos: number;
+  faltan: string[];
 }
 
 export interface Proveedor {
@@ -120,6 +138,13 @@ export interface Proveedor {
   modalidad?: ModalidadFerreteria;
   tiempoEstimado?: string | null;
   mejorOpcion?: boolean;
+  /** Sin dato = a pedido de la vitrina de ASWO. */
+  origen?: OrigenProveedor;
+  confianza?: ConfianzaProveedor;
+  /** undefined = no informó. */
+  credito?: boolean;
+  minimo?: number | null;
+  precioLista?: PrecioLista | null;
 }
 
 export interface ItemCotizado {

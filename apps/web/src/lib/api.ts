@@ -107,7 +107,7 @@ export const api = {
   armarEnvio: (
     comuna: string,
     despacho: boolean,
-    extra?: { lat?: number; lon?: number; tipo?: 'rapido' | 'calzada' },
+    extra?: { lat?: number; lon?: number; tipo?: 'rapido' | 'calzada'; obra?: string; pago?: 'contado' | 'credito' },
   ) =>
     pedir<PropuestaEnvio>(
       'GET',
@@ -118,6 +118,8 @@ export const api = {
           ? { lat: String(extra.lat), lon: String(extra.lon) }
           : {}),
         ...(extra?.tipo ? { tipo: extra.tipo } : {}),
+        ...(extra?.obra ? { obra: extra.obra } : {}),
+        ...(extra?.pago ? { pago: extra.pago } : {}),
       })}`,
     ),
   directas: () => pedir<VistaCotizaciones['cotizaciones']>('GET', '/cotizaciones'),

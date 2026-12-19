@@ -20,22 +20,54 @@ import {
 
 const NUEVOS_ELEGIDOS = 5;
 const NUEVOS_VISIBLES = 12;
+/** Cupo de ferreterías del reparto automático marcadas de entrada: el resto queda para la vitrina a pedido. */
+const AUTOMATICAS_ELEGIDAS = 3;
 export const RADIO_KM = 50;
 
 const plano = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
+const pesos = (n: number) => `$${Math.round(n).toLocaleString('es-CL')}`;
 
 type Registrado = PropuestaEnvio['registrados'][number];
 
-/** Por modalidad, zona de despacho y distancia. Quien no informó su zona se incluye. */
+/**
+ * Por modalidad, zona de despacho y distancia. Quien no informó su zona se incluye.
+ * Pedir crédito a quien no lo da o no llegar a su pedido mínimo baja un nivel; tener
+ * precio de lista para más materiales desempata.
+ */
 export function elegirRegistrados(
   proveedores: Proveedor[],
-  destino: { comuna: string; region: string; despacho: boolean; desde?: Punto; tipo?: TipoPedido },
+  destino: {
+    comuna: string;
+    region: string;
+    despacho: boolean;
+    desde?: Punto;
+    tipo?: TipoPedido;
+    pago?: 'contado' | 'credito' | undefined;
+    /** Total de referencia del pedido, con IVA. */
+    estimado?: number | null;
+  },
 ): Registrado[] {
   const zonas = [plano(destino.comuna), plano(destino.region)];
   const esRm = plano(destino.region).includes('metropolitana');
   const ubicados = destino.desde
     ? proveedores.map((p, idx) => ubicarProveedor(p, idx, destino.desde!, destino.despacho, esRm))
     : proveedores;
+
+  const ajustar = (p: Proveedor, ev: { nivel: number; motivo: string; calza: boolean }) => {
+    const notas: string[] = [];
+    let nivel = ev.nivel;
+    if (destino.pago === 'credito' && p.credito === false) {
+      nivel += 1;
+      notas.push('No ofrece crédito');
+    }
+    if (destino.estimado && p.minimo && destino.estimado < p.minimo) {
+      nivel += 1;
+      notas.push(`Pedido mínimo ${pesos(p.minimo)}`);
+    }
+    const precio = p.precioLista;
+    const lista = precio ? [`Precio de lista ${pesos(precio.total)} (${precio.cubiertos} de ${precio.pedidos})`] : [];
+    return { ...ev, nivel: Math.min(nivel, 3), motivo: [...lista, ev.motivo, ...notas].join(' · ') };
+  };
 
   const evaluar = (p: Proveedor): { nivel: number; motivo: string; calza: boolean } => {
     const mod = p.modalidad ?? 'ambas';
@@ -55,20 +87,69 @@ export function elegirRegistrados(
   };
 
   const ordenados = ubicados
-    .map((p) => ({ p, ev: evaluar(p) }))
+    .map((p) => ({ p, ev: ajustar(p, evaluar(p)) }))
     .sort(
       (a, b) =>
         a.ev.nivel - b.ev.nivel ||
+        (b.p.precioLista?.cubiertos ?? 0) - (a.p.precioLista?.cubiertos ?? 0) ||
+        (a.p.precioLista?.total ?? 0) - (b.p.precioLista?.total ?? 0) ||
         (a.p.km ?? 9999) - (b.p.km ?? 9999) ||
         a.p.nombre.localeCompare(b.p.nombre, 'es'),
     );
 
-  return ordenados.map(({ p, ev }, i) => ({
-    ...p,
-    motivo: ev.motivo,
-    mejorOpcion: ev.nivel <= 1 && ev.calza && i < 2,
-    elegido: ev.nivel < 3 && i < MAX_PROVEEDORES_ENVIO - NUEVOS_ELEGIDOS,
-  }));
+  // Cupos por origen: ni depender de una sola fuente ni inundar a nadie.
+  const cupo = MAX_PROVEEDORES_ENVIO - NUEVOS_ELEGIDOS;
+  let automaticas = 0;
+  let total = 0;
+  return ordenados.map(({ p, ev }, i) => {
+    const automatica = p.origen === 'automatica';
+    const elegido = ev.nivel < 3 && total < cupo && (!automatica || automaticas < AUTOMATICAS_ELEGIDAS);
+    if (elegido) {
+      total += 1;
+      if (automatica) automaticas += 1;
+    }
+    return { ...p, motivo: ev.motivo, mejorOpcion: ev.nivel <= 1 && ev.calza && i < 2, elegido };
+  });
+}
+
+type ConSucursales = Proveedor & { sucursales: Array<{ lat: number; lon: number; direccion: string | null }> };
+
+/** La sucursal más cercana a la obra define la distancia y la dirección. */
+export function sucursalCercana(p: ConSucursales, desde: Punto): Proveedor {
+  const { sucursales, ...resto } = p;
+  const cerca = [...sucursales].sort((a, b) => km(desde, a) - km(desde, b))[0];
+  if (!cerca) return resto;
+  return { ...resto, lat: cerca.lat, lon: cerca.lon, direccion: cerca.direccion ?? resto.direccion ?? null };
+}
+
+/** Lo que se encontró, en una frase. La arma el código: el agente la muestra sin cambiar números. */
+export function resumirEnvio(
+  registrados: Array<Proveedor & { elegido: boolean }>,
+  nuevos: Array<Ferreteria & { elegido: boolean }>,
+  comuna: string,
+): string {
+  const elegidos = registrados.filter((r) => r.elegido);
+  const automaticas = elegidos.filter((r) => r.origen === 'automatica');
+  const aPedido = elegidos.length - automaticas.length;
+  const mejor = automaticas
+    .flatMap((r) => (r.precioLista ? [{ nombre: r.nombre, ...r.precioLista }] : []))
+    .sort((a, b) => b.cubiertos - a.cubiertos || a.total - b.total)[0];
+  const nuevosElegidos = nuevos.filter((n) => n.elegido);
+  const partes: string[] = [];
+  if (aPedido) partes.push(`${aPedido} ${aPedido === 1 ? 'proveedor' : 'proveedores'} de ASWO para ${comuna}`);
+  if (automaticas.length) {
+    partes.push(
+      mejor
+        ? `${automaticas.length} con precio de lista al instante (la más conveniente: ${mejor.nombre}, ${pesos(mejor.total)} por ${mejor.cubiertos} de ${mejor.pedidos} materiales)`
+        : `${automaticas.length} del reparto automático de ASWO`,
+    );
+  }
+  if (nuevosElegidos.length) {
+    const lejos = Math.ceil(Math.max(...nuevosElegidos.map((n) => n.km)));
+    partes.push(`${nuevosElegidos.length} ferreterías nuevas a menos de ${lejos} km`);
+  }
+  if (!partes.length) return 'No encontré proveedores que cumplan las condiciones. Revisa la comuna o la forma de entrega.';
+  return `Encontré ${new Intl.ListFormat('es').format(partes)}. Revisa la selección y envía cuando estés de acuerdo.`;
 }
 
 /** Las más cercanas y compatibles con el tipo de pedido; primero las que tienen correo. */

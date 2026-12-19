@@ -5,6 +5,7 @@ import {
   MAX_MATERIALES,
   numeroOrden,
   type ArmarEnvio,
+  type LineaLista,
   type Comparacion,
   type Compra,
   type Cotizacion,
@@ -18,6 +19,7 @@ import {
   type Pago,
   type PedirCotizacion,
   type PropuestaEnvio,
+  type PrecioLista,
   type Proveedor,
   type Recepcion,
   type Usuario,
@@ -26,7 +28,7 @@ import {
 import { ErrorNegocio } from '../../../shared/error-negocio.ts';
 import { hoyEnChile } from '../../../shared/hoy.ts';
 import type { Obras } from '../../especificacion/application/obras.ts';
-import { elegirNuevos, elegirRegistrados, RADIO_KM } from '../domain/armar-envio.ts';
+import { elegirNuevos, elegirRegistrados, RADIO_KM, resumirEnvio, sucursalCercana } from '../domain/armar-envio.ts';
 import { FERRETERIAS_DEMO_SANTIAGO } from '../domain/ubicaciones-santiago.ts';
 import { impedimentoCompra } from '../domain/comprable.ts';
 import { cotizables } from '../domain/cotizables.ts';
@@ -60,9 +62,16 @@ export interface Archivo {
 /** ASWO no confirmó si recibió lo enviado. Repetir una solicitud podría enviarla dos veces; una orden, no. */
 export class EnvioIncierto extends Error {}
 
+/** Ferretería del reparto automático de ASWO, con las coordenadas de sus sucursales. */
+export type ProveedorAutomatico = Proveedor & { sucursales: Array<{ lat: number; lon: number; direccion: string | null }> };
+
 /** Puerto hacia el backend de ASWO. */
 export interface Aswo {
   proveedores(): Promise<Proveedor[]>;
+  /** Las que publican su lista de precios y reciben solicitudes. Opcional: un ASWO antiguo no las tiene. */
+  automaticas?(): Promise<ProveedorAutomatico[]>;
+  /** Precio según la lista de cada ferretería automática, por id. Solo lectura. */
+  precioLista?(items: Array<{ nombre: string; cantidad: number }>): Promise<Map<string, PrecioLista>>;
   /** La clave no permite escribirle a proveedores reales. */
   soloPractica(): Promise<boolean>;
   registrar(p: { nombre: string; correo: string; telefono: string | null }): Promise<string>;
@@ -134,18 +143,40 @@ export class Cotizaciones {
   }
 
   /** El agente arma el envío con reglas fijas, sin gastar IA. No envía nada. */
-  async armar({ comuna, despacho, lat: gpsLat, lon: gpsLon, tipo }: ArmarEnvio): Promise<PropuestaEnvio> {
+  async armar(
+    { comuna, despacho, lat: gpsLat, lon: gpsLon, tipo, obra: obraId, pago }: ArmarEnvio,
+    quien?: Usuario,
+  ): Promise<PropuestaEnvio> {
     const [, region, baseLat, baseLon] = COMUNAS.find(([n]) => n === comuna)!;
     const gps = gpsLat !== undefined && gpsLon !== undefined;
     const lat = gps ? gpsLat : baseLat;
     const lon = gps ? gpsLon : baseLon;
-    const [proveedores, soloPractica, cercanasDb] = await Promise.all([
+    const [proveedores, automaticas, soloPractica, cercanasDb, obra] = await Promise.all([
       this.#aswo.proveedores(),
+      this.#automaticas(),
       this.#aswo.soloPractica(),
       this.#directorio.cerca({ lat, lon }, RADIO_KM),
+      obraId && quien ? this.#obras.ver(quien, obraId) : null,
     ]);
+    const materiales = obra?.lista ?? [];
+    const precios = await this.#precios(automaticas, materiales);
+    // Con la lista de referencia del catálogo se sabe si el pedido alcanza el mínimo de cada uno.
+    const estimado = materiales.reduce((s, m) => s + (m.referencia ?? 0) * m.cantidad, 0) || null;
+    const desde = { lat, lon };
+    const conPrecio = automaticas.map((a) => ({ ...sucursalCercana(a, desde), precioLista: precios.get(a.id) ?? null }));
     const esMetropolitana = region.toLowerCase().includes('metropolitana');
     const cercanas = cercanasDb.length || !esMetropolitana ? cercanasDb : FERRETERIAS_DEMO_SANTIAGO;
+    const todos = [...proveedores, ...conPrecio];
+    const registrados = elegirRegistrados(todos, {
+      comuna,
+      region,
+      despacho,
+      desde,
+      tipo,
+      pago: pago ?? obra?.pedido.pago ?? undefined,
+      estimado,
+    });
+    const nuevos = elegirNuevos(cercanas, desde, todos, !soloPractica, { despacho, tipo });
     return {
       origen: {
         nombre: gps ? `Tu ubicación (${comuna})` : comuna,
@@ -155,10 +186,30 @@ export class Cotizaciones {
         lon,
         gps,
       },
-      registrados: elegirRegistrados(proveedores, { comuna, region, despacho, desde: { lat, lon }, tipo }),
-      nuevos: elegirNuevos(cercanas, { lat, lon }, proveedores, !soloPractica, { despacho, tipo }),
+      registrados,
+      nuevos,
       soloPractica,
+      resumen: resumirEnvio(registrados, soloPractica ? [] : nuevos, comuna),
     };
+  }
+
+  /** Si este ASWO todavía no las expone, se sigue sin ellas. */
+  async #automaticas(): Promise<ProveedorAutomatico[]> {
+    if (!this.#aswo.automaticas) return [];
+    return this.#aswo.automaticas().catch((e: unknown) => {
+      console.warn('ASWO: no se pudieron leer las ferreterías automáticas', e instanceof Error ? e.message : e);
+      return [];
+    });
+  }
+
+  async #precios(automaticas: ProveedorAutomatico[], materiales: LineaLista[]): Promise<Map<string, PrecioLista>> {
+    if (!automaticas.length || !materiales.length || !this.#aswo.precioLista) return new Map();
+    return this.#aswo
+      .precioLista(materiales.map((m) => ({ nombre: m.nombre, cantidad: m.cantidad })))
+      .catch((e: unknown) => {
+        console.warn('ASWO: no se pudo calcular el precio de lista', e instanceof Error ? e.message : e);
+        return new Map<string, PrecioLista>();
+      });
   }
 
   async directas(quien: Usuario): Promise<VistaCotizaciones['cotizaciones']> {
@@ -249,7 +300,8 @@ export class Cotizaciones {
     items: ItemCotizado[],
     p: Envio,
   ): Promise<Cotizacion> {
-    const disponibles = await this.#aswo.proveedores();
+    const [vitrina, automaticas] = await Promise.all([this.#aswo.proveedores(), this.#automaticas()]);
+    const disponibles = [...vitrina, ...automaticas];
     const registrados = p.proveedores.map((id): Destinatario => {
       const x = disponibles.find((d) => d.id === id);
       if (!x) throw new ErrorNegocio('invalido', 'Un proveedor ya no está disponible. Actualiza la lista.');
