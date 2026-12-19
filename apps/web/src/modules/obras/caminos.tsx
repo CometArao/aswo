@@ -19,15 +19,16 @@ import { TIPOS_PLANILLA } from '../../lib/planilla';
 import { Aviso, Boton, Campo, CAJA, TARJETA } from '../../ui/piezas';
 import { revisarPlanos } from './planos';
 
-/** Desde dónde parte una compra. La licitación se muestra, pero todavía no se puede elegir. */
-export type Camino = 'especificacion' | 'materiales';
-export const esCamino = (v: string | null): v is Camino => v === 'especificacion' || v === 'materiales';
+/** Desde dónde parte una compra. */
+export type Camino = 'licitacion' | 'especificacion' | 'materiales';
+export const esCamino = (v: string | null): v is Camino =>
+  v === 'licitacion' || v === 'especificacion' || v === 'materiales';
 
 const OPCIONES = [
   {
     clave: 'licitacion',
     titulo: 'Una licitación',
-    texto: 'Trae las bases y los anexos, y prepara los materiales para tu oferta.',
+    texto: 'Pega el código de Mercado Público: traigo la ficha y sus ítems para preparar tu oferta.',
     Icono: Landmark,
   },
   {
@@ -48,7 +49,7 @@ export function ElegirCamino({ elegir }: { elegir: (c: Camino) => void }) {
   return (
     <ul className="grid gap-3 md:grid-cols-3">
       {OPCIONES.map(({ clave, titulo, texto, Icono }) => {
-        const cerrado = clave === 'licitacion';
+        const cerrado = false as boolean;
         return (
           <li key={clave}>
             <button
@@ -93,7 +94,7 @@ export function ElegirCamino({ elegir }: { elegir: (c: Camino) => void }) {
 }
 
 /** Una sola tarjeta: a la izquierda el contexto, a la derecha lo que se completa. */
-function Marco({
+export function Marco({
   titulo,
   texto,
   volver,

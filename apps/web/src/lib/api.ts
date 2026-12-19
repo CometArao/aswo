@@ -30,6 +30,7 @@ import type {
   ResumenObra,
   Usuario,
   VistaCotizaciones,
+  VistaLicitacion,
   VistaObra,
 } from '@aswo/contracts';
 import { anotarConexion, hayInternet, revisarRed } from './red';
@@ -142,6 +143,7 @@ export const api = {
     for (const a of archivos) f.append('archivos', a);
     return pedir<VistaObra>('POST', obra(id, '/planos'), f);
   },
+  licitacion: (codigo: string) => pedir<VistaLicitacion>('GET', `/licitaciones/${encodeURIComponent(codigo)}`),
   subirItemizado(id: string, archivo: File) {
     const f = new FormData();
     f.append('archivo', archivo);

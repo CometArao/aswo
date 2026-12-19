@@ -23,6 +23,8 @@ import { Publico, SesionGuard } from './modules/cuentas/presentation/sesion.guar
 import { extraerDocumentoPdf, textoDePdf } from './modules/documentos/infrastructure/pdf.ts';
 import { Obras } from './modules/especificacion/application/obras.ts';
 import { ObrasSql } from './modules/especificacion/infrastructure/obras-sql.ts';
+import { MercadoPublico } from './modules/licitaciones/infrastructure/mercado-publico.ts';
+import { LicitacionesController } from './modules/licitaciones/presentation/licitaciones.controller.ts';
 import { ElevenLabs } from './modules/voz/infrastructure/elevenlabs.ts';
 import { VozController } from './modules/voz/presentation/voz.controller.ts';
 import { ObrasController } from './modules/especificacion/presentation/obras.controller.ts';
@@ -48,7 +50,7 @@ export class SaludController {
 
 /** Único lugar donde se elige qué adaptador usa cada puerto. */
 @Module({
-  controllers: [SaludController, CuentasController, ObrasController, CatalogoController, CotizacionesController, VozController],
+  controllers: [SaludController, CuentasController, ObrasController, CatalogoController, CotizacionesController, VozController, LicitacionesController],
   providers: [
     {
       provide: DB,
@@ -58,6 +60,7 @@ export class SaludController {
           carpeta: process.env.DATOS_DIR || join(import.meta.dirname, '../.datos'),
         }),
     },
+    { provide: MercadoPublico, useFactory: () => new MercadoPublico() },
     { provide: Catalogo, inject: [DB], useFactory: (db: Db) => new Catalogo(new CatalogoSql(db)) },
     { provide: Cuentas, inject: [DB], useFactory: (db: Db) => new Cuentas(new CuentasSql(db)) },
     {

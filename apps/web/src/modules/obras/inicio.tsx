@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BellRing, ChevronRight, CloudUpload } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import type { Carga, ResumenObra, VistaObra } from '@aswo/contracts';
+import type { Carga, ResumenObra, VistaLicitacion, VistaObra } from '@aswo/contracts';
 import { api, edicion, ErrorApi } from '../../lib/api';
 import { cola, dejarPendiente, usePendientes, usePendientesDe } from '../../lib/pendientes';
 import { hayInternet, useInternet } from '../../lib/red';
@@ -18,6 +18,7 @@ import { planosFallidos } from './planos';
 import { DesdeEspecificacion, DesdeMateriales, ElegirCamino, esCamino, type Camino } from './caminos';
 import { porEnviar } from './chat';
 import { porRevisar } from './obra';
+import { DesdeLicitacion, MAX_ITEMS_OBRA } from './licitacion';
 
 function Estado({ obra }: { obra: ResumenObra }) {
   const [texto, color] =
@@ -44,6 +45,7 @@ interface Entrada {
   lista?: Carga;
   nombre?: string;
   comuna?: string | null;
+  licitacion?: VistaLicitacion;
 }
 
 /** Un nombre de archivo sirve para partir; si no hay, el agente le pone uno al conversar. */
@@ -147,6 +149,18 @@ export function PaginaInicio() {
           return creada;
         });
       }
+      // Cada ítem de la licitación queda como partida, con la cantidad que pide el portal.
+      if (e.licitacion) {
+        const items = e.licitacion.items.slice(0, MAX_ITEMS_OBRA);
+        for (const [n, item] of items.entries()) {
+          const codigo = String(n + 1);
+          obra = await api.sumarPartida(obra.id, { codigo, nombre: item.descripcion.slice(0, 200) });
+          if (item.cantidad !== null) {
+            const unidad = item.unidad && /^unidad(es)?$/i.test(item.unidad) ? 'un' : (item.unidad?.slice(0, 20) ?? null);
+            obra = await api.guardarDato(obra.id, { partida: codigo, campo: 'cantidad', valor: item.cantidad, unidad });
+          }
+        }
+      }
       // Si la comuna no se guarda, se pide más adelante en el pedido.
       return e.comuna ? api.editar(edicion.pedido(obra.id, { comuna: e.comuna })).catch(() => obra) : obra;
     },
@@ -186,7 +200,13 @@ export function PaginaInicio() {
     <main className="flex-1 md:min-h-0 md:overflow-y-auto">
       <div className="mx-auto max-w-5xl space-y-8 p-4 sm:p-6 lg:py-10">
         <section aria-label="Nueva compra" className="space-y-4">
-          {camino === 'especificacion' ? (
+          {camino === 'licitacion' ? (
+            <DesdeLicitacion
+              empezar={(l) => empezar.mutate({ licitacion: l, nombre: l.nombre })}
+              ocupado={empezar.isPending}
+              volver={() => partir(null)}
+            />
+          ) : camino === 'especificacion' ? (
             <DesdeEspecificacion
               empezar={(d) =>
                 empezar.mutate({ ...d, nombre: d.nombre || d.pdf?.name || d.planos[0]?.name.replace(/\.(dxf|dwg)$/i, '') })
