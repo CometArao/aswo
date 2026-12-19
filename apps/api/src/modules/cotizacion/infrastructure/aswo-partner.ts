@@ -81,7 +81,7 @@ const Cuadro = z.object({
       quote_is_valid: z.boolean(),
     }),
   ),
-  pending: z.array(z.object({ supplier_name: z.string(), expires_at: z.string() })),
+  pending: z.array(z.object({ supplier_name: z.string(), expires_at: z.string(), opened_at: z.string().nullish() })),
   items: z.array(
     z.object({
       product_name: z.string(),
@@ -287,7 +287,11 @@ export class AswoPartner implements Aswo {
         validaHasta: o.valid_until,
         vigente: o.quote_is_valid,
       })),
-      pendientes: c.pending.map((p) => ({ proveedor: p.supplier_name, vence: p.expires_at })),
+      pendientes: c.pending.map((p) => ({
+        proveedor: p.supplier_name,
+        vence: p.expires_at,
+        vista: Boolean(p.opened_at),
+      })),
       items: c.items.map((i) => ({
         nombre: i.product_name,
         cantidad: i.quantity,

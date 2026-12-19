@@ -333,7 +333,7 @@ export interface Recomendacion {
 export interface Comparacion {
   recomendacion: Recomendacion | null;
   ofertas: Oferta[];
-  pendientes: Array<{ proveedor: string; vence: string }>;
+  pendientes: Array<{ proveedor: string; vence: string; /** Ya abrió la solicitud. */ vista: boolean }>;
   items: Array<{
     nombre: string;
     cantidad: number;

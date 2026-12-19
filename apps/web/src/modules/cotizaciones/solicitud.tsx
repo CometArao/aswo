@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { MessageCircle, Sparkles } from 'lucide-react';
+import { ChevronDown, Clock, LoaderCircle, MessageCircle, RefreshCw, Sparkles, Truck, Zap } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { TIPOS_PEDIDO, type Comparacion, type Oferta } from '@aswo/contracts';
@@ -47,6 +47,95 @@ function Enlaces({ c, empresa }: { c: SolicitudVista; empresa: string }) {
           );
         })}
       </ul>
+    </div>
+  );
+}
+
+/** "lun 21 dic, 13:00": más corto que una fecha completa. */
+const plazo = (f: string) =>
+  new Date(f).toLocaleString('es-CL', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+
+const sinDemo = (nombre: string) => nombre.replace(/\s*\(Demo\)$/, '');
+
+const iniciales = (nombre: string) =>
+  sinDemo(nombre)
+    .split(/\s+/)
+    .filter((p) => !/^(de|del|la|las|los|el|y|demo|ferreter[ií]a|materiales)$/i.test(p))
+    .slice(0, 2)
+    .map((p) => p[0]!.toUpperCase())
+    .join('') || sinDemo(nombre)[0]!.toUpperCase();
+
+/** Una fila por proveedor, como en la PWA: quién falta se ve de un vistazo, sin repetir el plazo. */
+function Espera({ pendientes, noCotizan }: { pendientes: Comparacion['pendientes']; noCotizan: string[] }) {
+  if (!pendientes.length && !noCotizan.length) return null;
+  const mismoPlazo = new Set(pendientes.map((p) => p.vence)).size < 2;
+  return (
+    <ul className="divide-y divide-borde">
+      {pendientes.map((p, n) => (
+        <li key={n} className="flex items-center gap-3 py-3">
+          <span className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-suave text-xs font-bold text-marca">
+            {iniciales(p.proveedor)}
+            <LoaderCircle
+              size={44}
+              strokeWidth={1.25}
+              className="absolute -inset-0.5 animate-spin text-acento motion-reduce:animate-none"
+              aria-hidden
+            />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold break-words">{sinDemo(p.proveedor)}</p>
+            <p className="text-xs text-tenue">
+              {p.vista ? 'Ya abrió tu solicitud' : 'Aún no la abre'}
+              {mismoPlazo ? '' : ` · hasta el ${plazo(p.vence)}`}
+            </p>
+          </div>
+          <span className="shrink-0 rounded-full bg-acento-fondo px-2.5 py-1 text-[11px] font-semibold text-acento-texto">
+            {p.vista ? 'Preparando precio' : 'Esperando'}
+          </span>
+        </li>
+      ))}
+      {noCotizan.map((nombre) => (
+        <li key={nombre} className="flex items-center gap-3 py-3">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-suave text-xs font-bold text-tenue">
+            {iniciales(nombre)}
+          </span>
+          <p className="min-w-0 flex-1 text-sm break-words text-tenue">{sinDemo(nombre)}</p>
+          <span className="shrink-0 rounded-full bg-suave px-2.5 py-1 text-[11px] font-semibold text-tenue">No cotizó</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Cuántos respondieron y hasta cuándo se espera. */
+function Avance({ c, total }: { c: Comparacion; total: number }) {
+  const respondieron = Math.max(0, total - c.pendientes.length);
+  const ultimo = c.pendientes.map((p) => p.vence).sort().at(-1);
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm">
+        <p className="font-semibold" aria-live="polite">
+          {respondieron} de {total} {total === 1 ? 'respondió' : 'respondieron'}
+        </p>
+        {ultimo ? (
+          <p className="flex items-center gap-1.5 text-xs text-tenue">
+            <Clock size={14} className="text-acento-texto" aria-hidden /> Plazo hasta el {plazo(ultimo)}
+          </p>
+        ) : null}
+      </div>
+      <div className="h-1.5 overflow-hidden rounded-full bg-suave" aria-hidden>
+        <div
+          className="h-full rounded-full bg-emerald-500 transition-[width] duration-500"
+          style={{ width: `${(respondieron / Math.max(1, total)) * 100}%` }}
+        />
+      </div>
     </div>
   );
 }
@@ -171,15 +260,6 @@ function Cuadro({ c, elegir }: { c: Comparacion; elegir: ((o: Oferta) => void) |
           </ul>
         </details>
       ) : null}
-      {c.pendientes.length ? (
-        <ul className="text-sm text-tenue">
-          {c.pendientes.map((p, n) => (
-            <li key={n}>
-              {p.proveedor}: sin respuesta, plazo hasta {cuando(p.vence)}
-            </li>
-          ))}
-        </ul>
-      ) : null}
       {!c.ofertas.length && !c.pendientes.length ? (
         <p className="text-sm text-tenue">Ningún proveedor cotizó.</p>
       ) : null}
@@ -224,19 +304,30 @@ export function Solicitud({ obra, c, abierta }: { obra: string | null; c: Solici
   const [vista, setVista] = useState(abierta);
   const cancelable = !c.compra?.pagos.length && !c.compra?.recibida;
   const { data, error, isFetching, refetch } = useComparacion(c, vista);
+  const Icono = c.tipo === 'rapido' ? Zap : Truck;
+  const conocidos = new Set(data ? [...data.ofertas, ...data.pendientes].map((x) => x.proveedor) : []);
+  const noCotizan = data && !c.compra ? c.proveedores.map((p) => p.nombre).filter((n) => !conocidos.has(n)) : [];
   return (
-    <details open={vista} onToggle={(e) => setVista(e.currentTarget.open)} className={TARJETA}>
-      <summary className="min-h-14 px-4 py-3">
-        <span className="font-semibold break-words">{obra && c.tipo ? TIPOS_PEDIDO[c.tipo] : c.nombre}</span>
-        <span className="block text-sm break-words">{c.proveedores.map((p) => p.nombre).join(', ')}</span>
-        {c.estado === 'cancelada' ? <span className="block text-sm font-semibold text-red-700">Cancelado</span> : null}
-        <span className="block text-xs text-tenue">
-          {c.items.length === 1 ? '1 material' : `${c.items.length} materiales`}, por {c.creadaPor} el{' '}
-          {cuando(c.creada)}
-          {!obra && c.tipo ? ` · ${TIPOS_PEDIDO[c.tipo]}` : ''}
+    <details open={vista} onToggle={(e) => setVista(e.currentTarget.open)} className={`${TARJETA} group`}>
+      <summary className="flex min-h-14 cursor-pointer list-none items-center gap-3 p-4 sm:px-5 [&::-webkit-details-marker]:hidden">
+        <span
+          className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full ${c.tipo === 'rapido' ? 'bg-marca/[0.06] text-marca' : 'bg-acento-fondo text-acento-texto'}`}
+        >
+          <Icono size={20} aria-hidden />
         </span>
+        <span className="min-w-0 flex-1">
+          <span className="font-bold break-words text-marca">{obra && c.tipo ? TIPOS_PEDIDO[c.tipo] : c.nombre}</span>
+          {c.estado === 'cancelada' ? <span className="block text-sm font-semibold text-red-700">Cancelado</span> : null}
+          <span className="block text-xs text-tenue">
+            {c.items.length === 1 ? '1 material' : `${c.items.length} materiales`} a{' '}
+            {c.proveedores.length === 1 ? c.proveedores[0]!.nombre : `${c.proveedores.length} proveedores`}, por {c.creadaPor} el{' '}
+            {cuando(c.creada)}
+            {!obra && c.tipo ? ` · ${TIPOS_PEDIDO[c.tipo]}` : ''}
+          </span>
+        </span>
+        <ChevronDown size={18} className="shrink-0 text-tenue transition-transform group-open:rotate-180" aria-hidden />
       </summary>
-      <div className="space-y-3 border-t border-borde p-4">
+      <div className="space-y-4 border-t border-borde p-4 sm:p-5">
         {c.estado === 'error' ? <Aviso error={c.error} /> : null}
         {c.estado === 'enviando' ? <p className="text-sm text-tenue">Enviando a ASWO…</p> : null}
         {c.cancelada ? (
@@ -261,10 +352,22 @@ export function Solicitud({ obra, c, abierta }: { obra: string | null; c: Solici
               </p>
             ) : null}
             <Aviso error={error} />
-            {data ? <Cuadro c={data} elegir={c.compra || c.impedimento ? null : setElegida} /> : error ? null : <Cargando texto="Consultando respuestas…" />}
+            {data ? (
+              <>
+                {c.compra ? null : <Avance c={data} total={c.proveedores.length} />}
+                <Cuadro c={data} elegir={c.compra || c.impedimento ? null : setElegida} />
+                {c.compra ? null : <Espera pendientes={data.pendientes} noCotizan={noCotizan} />}
+              </>
+            ) : error ? null : (
+              <Cargando texto="Consultando respuestas…" />
+            )}
             <Enlaces c={c} empresa={empresa} />
-            <div className="flex flex-wrap gap-2">
-              <Boton estilo="borde" cargando={isFetching} onClick={() => void refetch()}>
+            <div className="flex flex-wrap items-center gap-2 border-t border-borde pt-4">
+              <p className="mr-auto text-xs text-tenue">
+                {data?.pendientes.length ? 'Reviso las respuestas cada 30 segundos.' : null}
+              </p>
+              <Boton estilo="borde" disabled={isFetching} onClick={() => void refetch()}>
+                <RefreshCw size={16} className={isFetching ? 'animate-spin' : ''} aria-hidden />
                 Actualizar
               </Boton>
               {cancelable ? (
