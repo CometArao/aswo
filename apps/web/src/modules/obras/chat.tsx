@@ -1,5 +1,14 @@
 import { useMutation, useMutationState, useQueryClient } from '@tanstack/react-query';
-import { LoaderCircle, Paperclip, Plus, SendHorizontal, Sparkles } from 'lucide-react';
+import {
+  Check,
+  ChevronRight,
+  Circle,
+  LoaderCircle,
+  Paperclip,
+  Plus,
+  SendHorizontal,
+  Sparkles,
+} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
   CAMPOS_OBRA,
@@ -44,6 +53,185 @@ const VER: Record<Panel, string> = {
   ofertas: 'Ver ofertas',
   compra: 'Ver compra',
 };
+const PANEL_ETIQUETA: Record<Panel, string> = {
+  materiales: 'Materiales',
+  especificacion: 'Especificación',
+  pedido: 'Pedido',
+  ofertas: 'Ofertas',
+  compra: 'Compra',
+};
+
+interface PasoPensamiento {
+  titulo: string;
+  detalle: string;
+}
+
+/** Construye pasos contextuales según el mensaje y la obra para mostrar mientras el agente trabaja. */
+function pasosParaMensaje(texto: string, obra: VistaObra): PasoPensamiento[] {
+  const t = texto.toLowerCase();
+  const hablaEntrega = /\b(despacho|retiro|comuna|calle|direcci[oó]n|contado|cr[eé]dito|pago|fecha|maip[uú]|santiago|providencia|puente|florida|las condes|ñuñoa|vi[nñ]a|concepci[oó]n)\b/i.test(t);
+  const hablaCotizar = /\b(cotiza|proveedor|ferreter[ií]a|oferta|orden|factura|compra|envi)\b/i.test(t);
+  const pasos: PasoPensamiento[] = [
+    {
+      titulo: 'Entendiendo tu solicitud',
+      detalle: obra.lista.length
+        ? `Revisando el pedido actual (${obra.lista.length} ${obra.lista.length === 1 ? 'material' : 'materiales'})`
+        : 'Identificando qué necesitas comprar o construir',
+    },
+  ];
+  if (obra.paginas > 0) {
+    pasos.push({
+      titulo: 'Consultando especificación técnica',
+      detalle: `Verificando partidas y citas en ${obra.paginas} ${obra.paginas === 1 ? 'página' : 'páginas'}`,
+    });
+  }
+  if (hablaEntrega) {
+    pasos.push({
+      titulo: 'Actualizando datos del pedido',
+      detalle: 'Validando comuna, modalidad de entrega y forma de pago',
+    });
+  }
+  if (!hablaEntrega || !hablaCotizar) {
+    pasos.push({
+      titulo: 'Buscando en el catálogo de ferreterías',
+      detalle: 'Cruzando productos exactos y precios públicos de referencia',
+    });
+  }
+  if (hablaCotizar) {
+    pasos.push({
+      titulo: 'Revisando estado de cotización',
+      detalle: 'Comprobando requisitos de empresa, envío y tipo de pedido',
+    });
+  }
+  pasos.push({
+    titulo: 'Armando respuesta y siguiente paso',
+    detalle: 'Verificando números y reglas antes de responderte',
+  });
+  return pasos.slice(0, 4);
+}
+
+/** Línea de pensamiento visible mientras el agente procesa la solicitud. */
+function LineaPensamiento({ mensaje, obra }: { mensaje: string; obra: VistaObra }) {
+  const pasos = pasosParaMensaje(mensaje, obra);
+  const [segundos, setSegundos] = useState(0);
+  useEffect(() => {
+    const id = window.setInterval(() => setSegundos((s) => s + 1), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  // Avanza progresivamente sin cerrar el último paso hasta que llegue la respuesta real.
+  const activo = Math.min(pasos.length - 1, Math.floor(segundos / 2.2));
+
+  return (
+    <li className="mr-2 sm:mr-4">
+      <div
+        role="status"
+        aria-live="polite"
+        className="rounded-2xl border border-borde bg-suave/80 p-3.5 text-sm shadow-xs"
+      >
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <span className="flex items-center gap-2 text-xs font-semibold text-marca">
+            <span className="flex h-6 w-6 items-center justify-center rounded-full bg-acento-fondo text-acento-texto">
+              <Sparkles size={13} className="animate-pulse" aria-hidden />
+            </span>
+            Línea de pensamiento
+          </span>
+          <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-tenue ring-1 ring-borde/80">
+            {segundos}s
+          </span>
+        </div>
+        <ol className="relative space-y-2.5 pl-1">
+          {pasos.map((p, i) => {
+            const hecho = i < activo;
+            const enCurso = i === activo;
+            return (
+              <li key={p.titulo} className="relative flex items-start gap-2.5">
+                {i < pasos.length - 1 ? (
+                  <span
+                    aria-hidden
+                    className={`absolute top-5 left-[9px] h-[calc(100%-0.35rem)] w-px ${
+                      hecho ? 'bg-emerald-300' : 'bg-borde'
+                    }`}
+                  />
+                ) : null}
+                <span
+                  className={`relative z-10 mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full ${
+                    hecho
+                      ? 'bg-emerald-600 text-white'
+                      : enCurso
+                        ? 'bg-marca text-white'
+                        : 'border border-borde bg-white text-tenue'
+                  }`}
+                >
+                  {hecho ? (
+                    <Check size={12} aria-hidden />
+                  ) : enCurso ? (
+                    <LoaderCircle size={12} className="animate-spin" aria-hidden />
+                  ) : (
+                    <Circle size={6} aria-hidden />
+                  )}
+                </span>
+                <div className={`min-w-0 flex-1 ${!hecho && !enCurso ? 'opacity-55' : ''}`}>
+                  <p className={`text-xs leading-snug ${enCurso ? 'font-semibold text-marca' : 'font-medium text-texto'}`}>
+                    {p.titulo}
+                  </p>
+                  <p className="text-[11px] leading-snug text-tenue">{p.detalle}</p>
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+    </li>
+  );
+}
+
+/** Resumen colapsable de los pasos reales que ejecutó el agente en una respuesta. */
+function ProcesoAgente({ m, tienePropuesta }: { m: Mensaje; tienePropuesta: boolean }) {
+  const pasos: string[] = [];
+  if (m.citas.length) {
+    pasos.push(
+      `Verificó ${m.citas.length} ${m.citas.length === 1 ? 'cita' : 'citas'} en la especificación técnica`,
+    );
+  }
+  if (m.anotado && Object.keys(m.anotado).length) {
+    const nombres = Object.keys(m.anotado).map((k) => NOMBRE_DATO[k as keyof CambioPedido].toLowerCase());
+    pasos.push(`Actualizó en el pedido: ${nombres.join(', ')}`);
+  }
+  if (m.recomendados.length) {
+    const opciones = m.recomendados.reduce((s, r) => s + r.opciones.length, 0);
+    pasos.push(
+      opciones
+        ? `Consultó el catálogo: ${opciones} ${opciones === 1 ? 'opción' : 'opciones'} para ${m.recomendados.length} ${m.recomendados.length === 1 ? 'material' : 'materiales'}`
+        : `Sugirió ${m.recomendados.length} ${m.recomendados.length === 1 ? 'material' : 'materiales'} a cotizar con proveedores`,
+    );
+  }
+  if (tienePropuesta) pasos.push('Preparó una propuesta de dato para tu aprobación');
+  if (m.panel) pasos.push(`Enfocó el panel de ${PANEL_ETIQUETA[m.panel]}`);
+
+  if (!pasos.length) return null;
+
+  return (
+    <details className="group mb-1.5 rounded-xl border border-borde/80 bg-suave/70 text-xs">
+      <summary className="flex list-none items-center gap-1.5 px-2.5 py-1.5 font-medium text-tenue hover:text-marca">
+        <Sparkles size={12} className="shrink-0 text-acento-texto" aria-hidden />
+        <span className="flex-1">
+          Proceso del agente · {pasos.length} {pasos.length === 1 ? 'paso' : 'pasos'}
+        </span>
+        <ChevronRight size={14} className="shrink-0 transition-transform group-open:rotate-90" aria-hidden />
+      </summary>
+      <ol className="space-y-1.5 border-t border-borde/70 px-3 py-2 text-texto">
+        {pasos.map((p, i) => (
+          <li key={i} className="flex items-start gap-2">
+            <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+              <Check size={10} aria-hidden />
+            </span>
+            <span>{p}</span>
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
+}
 
 const CAMPOS: Record<string, Campo> = { ...CAMPOS_OBRA, ...CAMPOS_PARTIDA };
 const RESULTADO = { aceptada: 'Aceptada', rechazada: 'Rechazada', con_cambios: 'Pediste cambios' };
@@ -195,7 +383,8 @@ function Burbuja({
   const propuesta = obra.propuestas.find((p) => p.id === m.propuestaId);
   return (
     <li className={m.recomendados.length ? '' : 'mr-4 sm:mr-6'} data-ultimo={ultimo || undefined}>
-      <div className="w-fit rounded-2xl rounded-bl-sm bg-fondo px-3.5 py-2.5 text-sm break-words whitespace-pre-line">
+      <ProcesoAgente m={m} tienePropuesta={Boolean(propuesta)} />
+      <div className="w-fit rounded-2xl rounded-bl-sm border border-borde/70 bg-fondo/80 px-3.5 py-2.5 text-sm leading-relaxed break-words whitespace-pre-line text-marca">
         {m.texto}
         {m.citas.map((c, i) => (
           <blockquote key={i} className="mt-2 border-l-2 border-acento pl-2 text-xs text-tenue">
@@ -401,13 +590,24 @@ export function Chat({
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-white">
+      <div className="hidden shrink-0 items-center gap-2.5 border-b border-borde px-4 py-3 md:flex">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-marca text-acento shadow-2xs">
+          <Sparkles size={16} aria-hidden />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-bold leading-tight text-marca">Agente de abastecimiento</p>
+          <p className="truncate text-xs text-tenue">
+            {enviando ? 'Razonando sobre tu pedido…' : 'Propone materiales, cotiza y tú apruebas'}
+          </p>
+        </div>
+      </div>
       <ul
-        className="@container flex flex-1 flex-col gap-3 overflow-y-auto p-3 sm:p-4"
+        className="@container flex flex-1 flex-col gap-3.5 overflow-y-auto p-3 sm:p-4"
         aria-live="polite"
         aria-label="Conversación"
       >
         <li className="mr-4 space-y-3 sm:mr-6">
-          <p className="w-fit rounded-2xl rounded-bl-sm bg-fondo px-3.5 py-2.5 text-sm">
+          <p className="w-fit rounded-2xl rounded-bl-sm border border-borde/70 bg-fondo/80 px-3.5 py-2.5 text-sm leading-relaxed text-marca">
             Dime qué necesitas comprar o qué vas a construir. Busco los materiales, cotizo con los proveedores y te aviso
             cuando haya que decidir.
           </p>
@@ -431,9 +631,7 @@ export function Chat({
         {enviando ? (
           <>
             <Burbuja m={{ ...DE_PERSONA, texto: enviando }} obra={obra} mostrar={mostrar} />
-            <li className="flex items-center gap-2 text-sm text-tenue">
-              <LoaderCircle size={16} className="animate-spin" aria-hidden /> Pensando…
-            </li>
+            <LineaPensamiento mensaje={enviando} obra={obra} />
           </>
         ) : paso ? (
           <li className="mr-4 space-y-2 rounded-2xl border border-acento bg-acento-fondo p-3.5 text-sm sm:mr-6">

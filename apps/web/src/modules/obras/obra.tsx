@@ -1,4 +1,4 @@
-import { ArrowLeft, Check } from 'lucide-react';
+import { ArrowLeft, Check, FileText } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { PANELES, type Carga, type Panel, type VistaObra } from '@aswo/contracts';
@@ -107,41 +107,69 @@ function Mesa({ obra }: { obra: VistaObra }) {
         aria-label="Resultados"
         className={`min-h-0 min-w-0 flex-1 flex-col md:flex ${vista === 'resultados' ? 'flex' : 'hidden'}`}
       >
-        <header className="shrink-0 border-b border-borde bg-white px-3 md:px-4 md:pt-2">
-          <div className="hidden items-center gap-1 md:flex">
+        <header className="shrink-0 border-b border-borde bg-white px-3 shadow-2xs md:px-5 md:pt-2.5">
+          <div className="hidden items-center gap-2 pb-1 md:flex">
             <Link
               to="/obras"
               aria-label="Volver a tus compras"
-              className="-ml-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg hover:bg-suave"
+              className="-ml-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-texto hover:bg-suave hover:text-marca"
             >
-              <ArrowLeft size={20} />
+              <ArrowLeft size={19} />
             </Link>
-            <h1 className="min-w-0 truncate text-lg font-bold">{obra.nombre}</h1>
+            <div className="min-w-0 flex-1">
+              <h1 className="truncate text-lg font-bold leading-tight text-marca">{obra.nombre}</h1>
+              <p className="text-xs text-tenue">
+                {[
+                  obra.lista.length
+                    ? `${obra.lista.length} ${obra.lista.length === 1 ? 'material' : 'materiales'}`
+                    : 'Sin materiales aún',
+                  obra.paginas ? `Especificación (${obra.paginas} págs.)` : 'Compra directa sin especificación',
+                ].join(' · ')}
+              </p>
+            </div>
           </div>
-          <nav aria-label="Etapas de la compra" className="-mx-3 flex overflow-x-auto px-3 [scrollbar-width:none] md:-mx-4 md:px-4">
-            {[...ETAPAS, 'especificacion' as const].map((p, i) => (
+          <nav
+            aria-label="Etapas de la compra"
+            className="-mx-3 flex items-center gap-1 overflow-x-auto px-3 [scrollbar-width:none] md:-mx-5 md:px-5"
+          >
+            {ETAPAS.map((p, i) => (
               <button
                 key={p}
                 type="button"
                 aria-current={panel === p ? 'step' : undefined}
                 onClick={() => abrir(p)}
-                className={`-mb-px flex min-h-11 items-center gap-1.5 border-b-2 px-2.5 text-sm font-semibold whitespace-nowrap sm:gap-2 sm:px-3 ${
+                className={`-mb-px flex min-h-11 items-center gap-2 border-b-2 px-2.5 text-sm font-semibold whitespace-nowrap transition-colors sm:px-3 ${
                   panel === p ? 'border-acento text-marca' : 'border-transparent text-tenue hover:text-marca'
-                } ${p === 'especificacion' ? 'ml-auto' : ''}`}
+                }`}
               >
-                {p === 'especificacion' ? null : (
-                  <span
-                    className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs ${
-                      hechas[p] ? 'bg-emerald-600 text-white' : 'bg-borde text-texto'
-                    }`}
-                  >
-                    {hechas[p] ? <Check size={12} aria-label="Listo" /> : i + 1}
-                  </span>
-                )}
+                <span
+                  className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                    hechas[p]
+                      ? 'bg-emerald-600 text-white'
+                      : panel === p
+                        ? 'bg-marca text-white'
+                        : 'bg-borde/90 text-texto'
+                  }`}
+                >
+                  {hechas[p] ? <Check size={12} aria-label="Listo" /> : i + 1}
+                </span>
                 {NOMBRES[p]}
-                {p === 'especificacion' && !obra.paginas ? <span className="font-normal">opcional</span> : null}
               </button>
             ))}
+            <button
+              type="button"
+              aria-current={panel === 'especificacion' ? 'step' : undefined}
+              onClick={() => abrir('especificacion')}
+              className={`ml-auto my-1.5 inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold whitespace-nowrap transition-colors ${
+                panel === 'especificacion'
+                  ? 'border-acento bg-acento-fondo text-marca'
+                  : 'border-borde bg-suave/70 text-texto hover:border-marca/30 hover:bg-suave'
+              }`}
+            >
+              <FileText size={14} aria-hidden />
+              <span>{NOMBRES.especificacion}</span>
+              {!obra.paginas ? <span className="font-normal text-tenue">· opcional</span> : null}
+            </button>
           </nav>
         </header>
         <div key={panel} className="seguro-abajo @container min-h-0 flex-1 overflow-y-auto p-3 sm:p-4 lg:p-6">

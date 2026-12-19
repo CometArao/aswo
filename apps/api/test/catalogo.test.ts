@@ -55,6 +55,9 @@ test('entiende medidas pegadas y ofrece parecidos si nada coincide completo', as
 test('primero el material y después sus accesorios', async () => {
   await catalogo.cargar([producto('1', 'Serrucho para yeso cartón', 900), producto('2', 'Yeso cartón 10 mm', 6490)]);
   assert.deepEqual(await nombres('yeso cartón'), ['Yeso cartón 10 mm', 'Serrucho para yeso cartón']);
+  const encontrados = await catalogo.buscar({ q: 'yeso cartón', pagina: 1 });
+  const porId = await catalogo.porIds(encontrados.productos.map((p) => p.id));
+  assert.equal(porId.length, 2);
   await catalogo.cargar([producto('1', 'Plancha OSB 11,1 mm', 15000)]);
 });
 

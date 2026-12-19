@@ -10,9 +10,9 @@ import {
 } from 'react';
 
 const ESTILOS = {
-  principal: 'bg-acento text-marca hover:bg-acento-claro',
-  marca: 'bg-marca text-white hover:bg-marca-claro',
-  borde: 'border border-borde bg-white text-texto hover:bg-suave',
+  principal: 'bg-acento text-marca shadow-xs hover:bg-acento-claro',
+  marca: 'bg-marca text-white shadow-xs hover:bg-marca-claro',
+  borde: 'border border-borde bg-white text-texto shadow-2xs hover:border-marca/30 hover:bg-suave',
 } as const;
 
 interface BotonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -35,9 +35,9 @@ export function Boton({ estilo = 'principal', cargando, disabled, className = ''
 }
 
 export const CAJA =
-  'w-full rounded-lg border border-borde bg-suave px-3 text-base text-marca outline-none placeholder:text-tenue focus:border-marca sm:text-sm';
+  'w-full rounded-xl border border-borde bg-suave/70 px-3 text-base text-marca outline-none transition-colors placeholder:text-tenue focus:border-marca focus:bg-white sm:text-sm';
 
-export const TARJETA = 'rounded-xl border border-borde bg-white';
+export const TARJETA = 'rounded-2xl border border-borde/90 bg-white shadow-xs';
 export const CASILLA = 'h-5 w-5 shrink-0 accent-marca';
 
 /** Elegir una entre pocas vistas. */
@@ -55,14 +55,16 @@ export function Pestanas<T extends string>({
   className?: string;
 }) {
   return (
-    <div role="group" aria-label={nombre} className={`flex gap-1 rounded-lg bg-borde p-1 ${className}`}>
+    <div role="group" aria-label={nombre} className={`inline-flex gap-1 rounded-xl bg-borde/75 p-1 ${className}`}>
       {(Object.entries(opciones) as Array<[T, string]>).map(([clave, texto]) => (
         <button
           key={clave}
           type="button"
           aria-pressed={valor === clave}
           onClick={() => cambiar(clave)}
-          className={`min-h-10 min-w-0 flex-1 truncate rounded-md px-2.5 text-sm font-semibold sm:px-4 ${valor === clave ? 'bg-white shadow-xs' : 'text-tenue'}`}
+          className={`min-h-10 flex-1 rounded-lg px-3.5 text-sm font-semibold whitespace-nowrap transition-all sm:px-4 ${
+            valor === clave ? 'bg-white text-marca shadow-xs ring-1 ring-black/5' : 'text-tenue hover:text-marca'
+          }`}
         >
           {texto}
         </button>

@@ -17,6 +17,7 @@ import type {
   NuevaPartida,
   Pago,
   PedirCotizacion,
+  Producto,
   PropuestaEnvio,
   Registro,
   ResultadoCatalogo,
@@ -101,6 +102,8 @@ export const api = {
       'GET',
       `/catalogo?${new URLSearchParams({ q, pagina: String(pagina), ...(tienda ? { tienda } : {}) })}`,
     ),
+  productosPorId: (ids: number[]) =>
+    pedir<Producto[]>('GET', `/catalogo/por-id?${new URLSearchParams({ ids: ids.join(',') })}`),
   armarEnvio: (comuna: string, despacho: boolean) =>
     pedir<PropuestaEnvio>('GET', `/envio?${new URLSearchParams({ comuna, despacho: String(despacho) })}`),
   directas: () => pedir<VistaCotizaciones['cotizaciones']>('GET', '/cotizaciones'),

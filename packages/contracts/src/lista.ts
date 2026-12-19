@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { TIENDAS } from './catalogo.ts';
 
 /** Tope de ASWO por solicitud. */
 export const MAX_MATERIALES = 300;
@@ -17,6 +18,11 @@ export const LineaLista = MaterialElegido.extend({
   clave: z.string().regex(/^[\w-]{1,40}$/),
   /** Precio publicado por la tienda, con IVA. Solo de referencia. */
   referencia: z.number().nonnegative().nullable(),
+  imagen: z.httpUrl().nullable().optional(),
+  url: z.httpUrl().nullable().optional(),
+  tienda: z.enum(TIENDAS).nullable().optional(),
+  marca: z.string().trim().max(120).nullable().optional(),
+  sku: z.string().trim().max(80).nullable().optional(),
 });
 export type LineaLista = z.infer<typeof LineaLista>;
 
