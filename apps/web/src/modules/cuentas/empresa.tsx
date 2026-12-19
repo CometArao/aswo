@@ -30,7 +30,7 @@ export function FormularioEmpresa({ listo }: { listo?: () => void }) {
         if (r.success) guardar.mutate(r.data);
       }}
     >
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-3 @lg:grid-cols-2">
         <Campo etiqueta="Razón social" name="nombre" defaultValue={empresa.nombre} maxLength={80} required />
         <Campo etiqueta="RUT" name="rut" defaultValue={empresa.rut ?? ''} placeholder="76.123.456-7" maxLength={20} required />
         <Campo etiqueta="Giro" name="giro" defaultValue={empresa.giro ?? ''} placeholder="Construcción de viviendas" maxLength={120} required />
@@ -81,10 +81,11 @@ function Invitar() {
             Envía este enlace a <strong>{invitar.data.correo}</strong>. Sirve una vez, por 7 días, y no se vuelve a
             mostrar.
           </p>
-          <div className="mt-2 flex items-center gap-2">
-            <code className="min-w-0 flex-1 truncate rounded bg-white px-2 py-2 text-xs">{invitar.data.enlace}</code>
+          <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center">
+            <code className="min-w-0 flex-1 truncate rounded bg-white px-2.5 py-2 text-xs">{invitar.data.enlace}</code>
             <Boton
               estilo="marca"
+              className="w-full sm:w-auto"
               onClick={() => void navigator.clipboard.writeText(invitar.data.enlace).then(() => setCopiado(true))}
             >
               {copiado ? <Check size={16} aria-hidden /> : <Copy size={16} aria-hidden />}
@@ -101,9 +102,9 @@ export function PaginaEmpresa() {
   const usuario = useUsuario();
   const equipo = useQuery({ queryKey: ['equipo'], queryFn: api.equipo });
   return (
-    <main className="mx-auto w-full max-w-3xl space-y-5 p-4 sm:p-6">
-      <h1 className="text-2xl font-bold">{usuario.empresa.nombre}</h1>
-      <section className="space-y-4 rounded-xl border border-borde bg-white p-5">
+    <main className="anim-entrar @container mx-auto w-full max-w-4xl space-y-5 p-4 sm:p-6">
+      <h1 className="text-xl font-bold sm:text-2xl">{usuario.empresa.nombre}</h1>
+      <section className="space-y-4 rounded-xl border border-borde bg-white p-4 sm:p-5">
         <div>
           <h2 className="font-bold">Datos de la empresa</h2>
           <p className="text-sm text-tenue">
@@ -121,18 +122,20 @@ export function PaginaEmpresa() {
       {equipo.data ? (
         <ul className="divide-y divide-borde rounded-xl border border-borde bg-white">
           {equipo.data.usuarios.map((u) => (
-            <li key={u.id} className="flex items-center justify-between gap-3 p-4 text-sm">
+            <li key={u.id} className="flex flex-wrap items-center justify-between gap-2 p-4 text-sm">
               <span className="min-w-0">
                 <span className="block font-semibold">{u.nombre}</span>
                 <span className="block truncate text-tenue">{u.correo}</span>
               </span>
-              <span className="text-tenue">{u.rol === 'dueno' ? 'Dueño de la cuenta' : 'Miembro'}</span>
+              <span className="shrink-0 text-xs text-tenue sm:text-sm">
+                {u.rol === 'dueno' ? 'Dueño de la cuenta' : 'Miembro'}
+              </span>
             </li>
           ))}
           {equipo.data.invitaciones.map((i) => (
-            <li key={i.correo} className="flex items-center justify-between gap-3 p-4 text-sm text-tenue">
+            <li key={i.correo} className="flex flex-wrap items-center justify-between gap-2 p-4 text-sm text-tenue">
               <span className="min-w-0 truncate">{i.correo}</span>
-              <span>Invitación hasta el {fecha(i.vence)}</span>
+              <span className="shrink-0 text-xs sm:text-sm">Invitación hasta el {fecha(i.vence)}</span>
             </li>
           ))}
         </ul>

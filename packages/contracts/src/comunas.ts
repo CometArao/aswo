@@ -359,3 +359,21 @@ export const comunaEn = (texto: string): string => {
       .sort((a, b) => t.indexOf(simple(a)) - t.indexOf(simple(b)) || b.length - a.length)[0] ?? ''
   );
 };
+
+/** Comuna cuyo centro está más cerca de una coordenada GPS. */
+export function comunaMasCercana(lat: number, lon: number): string {
+  const rad = (g: number) => (g * Math.PI) / 180;
+  let mejor = COMUNAS[0]![0];
+  let menor = Infinity;
+  for (const [nombre, , cLat, cLon] of COMUNAS) {
+    const h =
+      Math.sin(rad(cLat - lat) / 2) ** 2 +
+      Math.cos(rad(lat)) * Math.cos(rad(cLat)) * Math.sin(rad(cLon - lon) / 2) ** 2;
+    const d = 12_742 * Math.asin(Math.sqrt(h));
+    if (d < menor) {
+      menor = d;
+      mejor = nombre;
+    }
+  }
+  return mejor;
+}

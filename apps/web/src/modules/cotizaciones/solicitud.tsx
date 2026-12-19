@@ -110,7 +110,7 @@ function Cuadro({ c, elegir }: { c: Comparacion; elegir: ((o: Oferta) => void) |
         </p>
       ) : null}
       {c.ofertas.length ? (
-        <ul className="grid gap-3 sm:grid-cols-2">
+        <ul className="grid gap-3 @lg:grid-cols-2">
           {c.ofertas.map((o) => (
             <li key={o.id} className="space-y-1 rounded-lg border border-borde p-3 text-sm">
               <p className="flex flex-wrap items-center gap-1.5 font-semibold">

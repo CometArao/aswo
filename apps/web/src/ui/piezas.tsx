@@ -10,9 +10,9 @@ import {
 } from 'react';
 
 const ESTILOS = {
-  principal: 'bg-acento text-marca hover:bg-acento-claro',
-  marca: 'bg-marca text-white hover:bg-marca-claro',
-  borde: 'border border-borde bg-white text-texto hover:bg-suave',
+  principal: 'bg-acento text-marca shadow-xs hover:bg-acento-claro',
+  marca: 'bg-marca text-white shadow-xs hover:bg-marca-claro',
+  borde: 'border border-borde bg-white text-texto shadow-2xs hover:border-marca/30 hover:bg-suave',
 } as const;
 
 interface BotonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -25,7 +25,7 @@ export function Boton({ estilo = 'principal', cargando, disabled, className = ''
     <button
       type="button"
       disabled={disabled || cargando}
-      className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${ESTILOS[estilo]} ${className}`}
+      className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold transition-all duration-150 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60 disabled:active:scale-100 ${ESTILOS[estilo]} ${className}`}
       {...resto}
     >
       {cargando ? <LoaderCircle size={18} className="animate-spin" aria-hidden /> : null}
@@ -35,9 +35,9 @@ export function Boton({ estilo = 'principal', cargando, disabled, className = ''
 }
 
 export const CAJA =
-  'w-full rounded-lg border border-borde bg-suave px-3 text-base text-marca outline-none placeholder:text-tenue focus:border-marca sm:text-sm';
+  'w-full rounded-xl border border-borde bg-suave/70 px-3 text-base text-marca outline-none transition-colors placeholder:text-tenue focus:border-marca focus:bg-white sm:text-sm';
 
-export const TARJETA = 'rounded-xl border border-borde bg-white';
+export const TARJETA = 'rounded-2xl border border-borde/90 bg-white shadow-xs';
 export const CASILLA = 'h-5 w-5 shrink-0 accent-marca';
 
 /** Elegir una entre pocas vistas. */
@@ -55,14 +55,16 @@ export function Pestanas<T extends string>({
   className?: string;
 }) {
   return (
-    <div role="group" aria-label={nombre} className={`flex gap-1 rounded-lg bg-borde p-1 ${className}`}>
+    <div role="group" aria-label={nombre} className={`inline-flex gap-1 rounded-xl bg-borde/75 p-1 ${className}`}>
       {(Object.entries(opciones) as Array<[T, string]>).map(([clave, texto]) => (
         <button
           key={clave}
           type="button"
           aria-pressed={valor === clave}
           onClick={() => cambiar(clave)}
-          className={`min-h-9 flex-1 rounded-md px-4 text-sm font-semibold whitespace-nowrap ${valor === clave ? 'bg-white' : 'text-tenue'}`}
+          className={`min-h-10 flex-1 rounded-lg px-3.5 text-sm font-semibold whitespace-nowrap transition-all sm:px-4 ${
+            valor === clave ? 'bg-white text-marca shadow-xs ring-1 ring-black/5' : 'text-tenue hover:text-marca'
+          }`}
         >
           {texto}
         </button>
@@ -154,17 +156,25 @@ export function Ventana({ titulo, cerrar, children }: { titulo: string; cerrar: 
         e.preventDefault();
         cerrar();
       }}
-      className="m-auto w-[calc(100%-2rem)] max-w-lg rounded-2xl bg-white p-5 text-marca shadow-xl backdrop:bg-marca/60 sm:p-6"
+      onClick={(e) => {
+        if (e.target === ref.current) cerrar();
+      }}
+      className="anim-escala m-auto flex max-h-[calc(100dvh-2rem)] w-[calc(100%-1.5rem)] max-w-lg flex-col overflow-hidden rounded-2xl bg-white p-0 text-marca shadow-xl backdrop:bg-marca/60 sm:w-[calc(100%-2rem)]"
     >
-      <div className="mb-4 flex items-start justify-between gap-3">
+      <div className="flex shrink-0 items-start justify-between gap-3 border-b border-borde px-5 py-4 sm:px-6">
         <h2 id={id} className="text-lg font-bold">
           {titulo}
         </h2>
-        <button type="button" onClick={cerrar} aria-label="Cerrar" className="-m-2 p-2 text-tenue hover:text-marca">
+        <button
+          type="button"
+          onClick={cerrar}
+          aria-label="Cerrar"
+          className="-m-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-tenue hover:bg-suave hover:text-marca"
+        >
           <X size={20} />
         </button>
       </div>
-      {children}
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 sm:px-6 sm:py-5">{children}</div>
     </dialog>
   );
 }

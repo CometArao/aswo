@@ -9,6 +9,8 @@ export interface RepositorioCatalogo {
     consultas: string[],
     filtro: { minimo: number; tienda?: string | undefined; desde: number; limite: number },
   ): Promise<Producto[]>;
+  /** Busca productos puntuales por su identificador. */
+  porIds(ids: number[]): Promise<Producto[]>;
   /** Deja en el catálogo exactamente estos productos. */
   reemplazar(productos: ProductoNuevo[]): Promise<void>;
 }
@@ -33,6 +35,11 @@ export class Catalogo {
       limite: POR_PAGINA + 1,
     });
     return { productos: filas.slice(0, POR_PAGINA), hayMas: filas.length > POR_PAGINA, parecidos };
+  }
+
+  porIds(ids: number[]): Promise<Producto[]> {
+    const unicos = [...new Set(ids.filter((n) => Number.isInteger(n) && n > 0))].slice(0, 100);
+    return unicos.length ? this.#repo.porIds(unicos) : Promise.resolve([]);
   }
 
   cargar(productos: ProductoNuevo[]): Promise<void> {

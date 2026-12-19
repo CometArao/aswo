@@ -27,6 +27,7 @@ import { ErrorNegocio } from '../../../shared/error-negocio.ts';
 import { hoyEnChile } from '../../../shared/hoy.ts';
 import type { Obras } from '../../especificacion/application/obras.ts';
 import { elegirNuevos, elegirRegistrados, RADIO_KM } from '../domain/armar-envio.ts';
+import { FERRETERIAS_DEMO_SANTIAGO } from '../domain/ubicaciones-santiago.ts';
 import { impedimentoCompra } from '../domain/comprable.ts';
 import { cotizables } from '../domain/cotizables.ts';
 import type { Punto } from '../domain/distancia.ts';
@@ -133,16 +134,29 @@ export class Cotizaciones {
   }
 
   /** El agente arma el envío con reglas fijas, sin gastar IA. No envía nada. */
-  async armar({ comuna, despacho }: ArmarEnvio): Promise<PropuestaEnvio> {
-    const [, region, lat, lon] = COMUNAS.find(([n]) => n === comuna)!;
-    const [proveedores, soloPractica, cercanas] = await Promise.all([
+  async armar({ comuna, despacho, lat: gpsLat, lon: gpsLon, tipo }: ArmarEnvio): Promise<PropuestaEnvio> {
+    const [, region, baseLat, baseLon] = COMUNAS.find(([n]) => n === comuna)!;
+    const gps = gpsLat !== undefined && gpsLon !== undefined;
+    const lat = gps ? gpsLat : baseLat;
+    const lon = gps ? gpsLon : baseLon;
+    const [proveedores, soloPractica, cercanasDb] = await Promise.all([
       this.#aswo.proveedores(),
       this.#aswo.soloPractica(),
       this.#directorio.cerca({ lat, lon }, RADIO_KM),
     ]);
+    const esMetropolitana = region.toLowerCase().includes('metropolitana');
+    const cercanas = cercanasDb.length || !esMetropolitana ? cercanasDb : FERRETERIAS_DEMO_SANTIAGO;
     return {
-      registrados: elegirRegistrados(proveedores, { comuna, region, despacho }),
-      nuevos: elegirNuevos(cercanas, { lat, lon }, proveedores, !soloPractica),
+      origen: {
+        nombre: gps ? `Tu ubicación (${comuna})` : comuna,
+        comuna,
+        region,
+        lat,
+        lon,
+        gps,
+      },
+      registrados: elegirRegistrados(proveedores, { comuna, region, despacho, desde: { lat, lon }, tipo }),
+      nuevos: elegirNuevos(cercanas, { lat, lon }, proveedores, !soloPractica, { despacho, tipo }),
       soloPractica,
     };
   }

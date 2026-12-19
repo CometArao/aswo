@@ -17,6 +17,7 @@ import type {
   NuevaPartida,
   Pago,
   PedirCotizacion,
+  Producto,
   PropuestaEnvio,
   Registro,
   ResultadoCatalogo,
@@ -101,8 +102,24 @@ export const api = {
       'GET',
       `/catalogo?${new URLSearchParams({ q, pagina: String(pagina), ...(tienda ? { tienda } : {}) })}`,
     ),
-  armarEnvio: (comuna: string, despacho: boolean) =>
-    pedir<PropuestaEnvio>('GET', `/envio?${new URLSearchParams({ comuna, despacho: String(despacho) })}`),
+  productosPorId: (ids: number[]) =>
+    pedir<Producto[]>('GET', `/catalogo/por-id?${new URLSearchParams({ ids: ids.join(',') })}`),
+  armarEnvio: (
+    comuna: string,
+    despacho: boolean,
+    extra?: { lat?: number; lon?: number; tipo?: 'rapido' | 'calzada' },
+  ) =>
+    pedir<PropuestaEnvio>(
+      'GET',
+      `/envio?${new URLSearchParams({
+        comuna,
+        despacho: String(despacho),
+        ...(extra?.lat !== undefined && extra?.lon !== undefined
+          ? { lat: String(extra.lat), lon: String(extra.lon) }
+          : {}),
+        ...(extra?.tipo ? { tipo: extra.tipo } : {}),
+      })}`,
+    ),
   directas: () => pedir<VistaCotizaciones['cotizaciones']>('GET', '/cotizaciones'),
   cotizaciones: (id: string) => pedir<VistaCotizaciones>('GET', obra(id, '/cotizaciones')),
   pedirCotizacion: (id: string, d: PedirCotizacion) => pedir<Cotizacion>('POST', obra(id, '/cotizaciones'), d),

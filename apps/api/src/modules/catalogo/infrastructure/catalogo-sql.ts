@@ -35,6 +35,16 @@ export class CatalogoSql implements RepositorioCatalogo {
     );
   }
 
+  porIds(ids: number[]): Promise<Producto[]> {
+    return this.#db.sql<Producto>(
+      `select id::int, tienda, sku, nombre, marca, categoria, unidad, precio,
+              to_char(precio_al, 'YYYY-MM-DD') as "precioAl", url, imagen, grupo
+       from productos
+       where id = any($1::bigint[])`,
+      [ids],
+    );
+  }
+
   /** Todo o nada: si falla a la mitad, queda el catálogo anterior. */
   reemplazar(productos: ProductoNuevo[]): Promise<void> {
     return this.#db.transaccion(async (sql) => {

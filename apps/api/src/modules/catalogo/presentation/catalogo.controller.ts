@@ -15,4 +15,13 @@ export class CatalogoController {
   buscar(@Query() consulta: unknown) {
     return this.catalogo.buscar(validar(BuscarProductos, consulta));
   }
+
+  @Get('por-id')
+  porIds(@Query('ids') ids?: string) {
+    const lista = (ids ?? '')
+      .split(',')
+      .map((x) => Number(x.trim()))
+      .filter((n) => Number.isInteger(n) && n > 0);
+    return this.catalogo.porIds(lista);
+  }
 }

@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { comunaEn, DatosEmpresa, decidirTipo, leerCarga, PEDIDO_VACIO, rutValido, separarFilas } from '@aswo/contracts';
+import {
+  comunaEn,
+  comunaMasCercana,
+  DatosEmpresa,
+  decidirTipo,
+  leerCarga,
+  PEDIDO_VACIO,
+  rutValido,
+  separarFilas,
+} from '@aswo/contracts';
+import { elegirNuevos } from '../src/modules/cotizacion/domain/armar-envio.ts';
+import { FERRETERIAS_DEMO_SANTIAGO } from '../src/modules/cotizacion/domain/ubicaciones-santiago.ts';
 
 test('el RUT se comprueba y se guarda con un solo formato', () => {
   assert.ok(rutValido('76.086.428-5') && rutValido('760864285') && rutValido('10.000.013-k'));
@@ -40,4 +51,18 @@ test('lee listas pegadas, de Excel y CSV sin inventar lo que falta', () => {
 
 test('reconoce la comuna aunque venga sin tilde o dentro de una frase', () => {
   assert.deepEqual(['nunoa', 'Comuna de Natales, Magallanes', 'nada'].map(comunaEn), ['Ñuñoa', 'Natales', '']);
+});
+
+test('ubica la comuna más cercana por GPS y prioriza ferreterías de Santiago según modalidad y distancia', () => {
+  assert.equal(comunaMasCercana(-33.45, -70.66), 'Santiago');
+  assert.equal(comunaMasCercana(-33.515, -70.82), 'Maipú');
+  const maipu = { lat: -33.5105, lon: -70.7574 };
+  const rapido = elegirNuevos(FERRETERIAS_DEMO_SANTIAGO, maipu, [], true, { despacho: true, tipo: 'rapido' });
+  assert.equal(rapido[0]!.id, 'demo-stgo-maipu');
+  assert.equal(rapido[0]!.mejorOpcion, true);
+  assert.ok(rapido[0]!.km < 2);
+
+  const calzada = elegirNuevos(FERRETERIAS_DEMO_SANTIAGO, maipu, [], true, { despacho: true, tipo: 'calzada' });
+  assert.ok(['a_pedido', 'ambas'].includes(calzada[0]!.modalidad!));
+  assert.equal(calzada[0]!.mejorOpcion, true);
 });

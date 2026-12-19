@@ -35,14 +35,14 @@ const texto = ({ valor, unidad }: Pick<Alternativa, 'valor' | 'unidad'>) =>
 export function Progreso({ avance }: { avance: Avance }) {
   const logrado = avance.listaPara ? NIVELES.indexOf(avance.listaPara) : -1;
   return (
-    <ol className="grid grid-cols-3 gap-2" aria-label="Avance de la obra">
+    <ol className="grid grid-cols-1 gap-2 min-[380px]:grid-cols-3" aria-label="Avance de la obra">
       {NIVELES.map((n, i) => {
         const faltan = avance.pendientes.filter((p) => NIVELES.indexOf(p.nivel) <= i).length;
         const lista = i <= logrado;
         return (
           <li
             key={n}
-            className={`rounded-xl border p-3 ${lista ? 'border-emerald-200 bg-emerald-50' : 'border-borde bg-white'}`}
+            className={`rounded-xl border p-2.5 sm:p-3 ${lista ? 'border-emerald-200 bg-emerald-50' : 'border-borde bg-white'}`}
           >
             <span className="flex items-center gap-1.5 text-sm font-bold">
               {lista ? (
@@ -145,7 +145,7 @@ function Editor({ obra, editando, cerrar }: { obra: string; editando: Editando; 
       ) : null}
       <form onSubmit={alEnviar} className="space-y-4">
         {conUnidad ? (
-          <div className="grid grid-cols-[2fr_1fr] gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-[2fr_1fr]">
             <Campo
               etiqueta="Cantidad"
               name="valor"

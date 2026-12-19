@@ -91,13 +91,13 @@ export function PaginaInicio() {
   };
 
   return (
-    <main className="flex flex-col lg:h-[calc(100dvh-4rem)] lg:flex-row">
+    <main className="flex flex-1 flex-col md:min-h-0 md:flex-row">
       <section
         aria-label="Agente"
-        className="flex flex-col justify-center gap-5 border-borde bg-white p-5 sm:p-8 lg:w-[27rem] lg:overflow-y-auto lg:border-r xl:w-[34rem]"
+        className="anim-entrar flex flex-col justify-center gap-4 border-b border-borde bg-white p-4 sm:gap-5 sm:p-6 md:w-[21rem] md:shrink-0 md:overflow-y-auto md:border-r md:border-b-0 lg:w-[26rem] lg:p-8 xl:w-[32rem]"
       >
-        <div className="space-y-2">
-          <h1 className="text-2xl font-bold">Hola, {nombre.split(' ')[0]}. ¿Qué necesitas comprar?</h1>
+        <div className="space-y-1.5 sm:space-y-2">
+          <h1 className="text-xl font-bold sm:text-2xl">Hola, {nombre.split(' ')[0]}. ¿Qué necesitas comprar?</h1>
           <p className="text-sm text-tenue">
             Escríbelo, pega tu lista o adjunta un Excel o una especificación técnica en PDF. El agente cotiza y tú apruebas.
           </p>
@@ -117,7 +117,7 @@ export function PaginaInicio() {
               key={e}
               estilo="borde"
               disabled={empezar.isPending}
-              className="w-full justify-start py-2 text-left font-normal"
+              className="w-full justify-start py-2.5 text-left font-normal leading-snug"
               onClick={() => void enviar(e).catch(() => undefined)}
             >
               {e}
@@ -126,44 +126,52 @@ export function PaginaInicio() {
         </div>
       </section>
 
-      <section aria-label="Tus compras" className="min-w-0 flex-1 space-y-4 p-4 sm:p-8 lg:overflow-y-auto">
-        <h2 className="text-lg font-bold">Tus compras</h2>
-        <Aviso error={obras.error} />
-        {obras.isPending ? <Cargando /> : null}
-        {obras.data?.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-borde bg-white p-10 text-center text-sm text-tenue">
-            Aquí vas a ver cada compra y en qué va.
-          </p>
-        ) : null}
-        {obras.data?.length ? (
-          <ul className="divide-y divide-borde overflow-hidden rounded-xl border border-borde bg-white">
-            {obras.data.map((o) => (
-              <li key={o.id}>
-                <Link to={`/obras/${o.id}`} className="flex items-center gap-3 p-4 -outline-offset-2 hover:bg-suave">
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate font-semibold">{o.nombre}</span>
-                    <span className="text-sm text-tenue">
-                      {[
-                        o.materiales ? `${o.materiales} ${o.materiales === 1 ? 'material' : 'materiales'}` : null,
-                        o.partidas ? `${o.partidas} ${o.partidas === 1 ? 'partida' : 'partidas'}` : null,
-                        dia(o.creada),
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')}
+      <section
+        aria-label="Tus compras"
+        className="anim-entrar min-w-0 flex-1 space-y-4 p-4 sm:p-6 md:overflow-y-auto lg:p-8"
+      >
+        <div className="mx-auto max-w-4xl space-y-4">
+          <h2 className="text-lg font-bold">Tus compras</h2>
+          <Aviso error={obras.error} />
+          {obras.isPending ? <Cargando /> : null}
+          {obras.data?.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-borde bg-white p-8 text-center text-sm text-tenue sm:p-10">
+              Aquí vas a ver cada compra y en qué va.
+            </p>
+          ) : null}
+          {obras.data?.length ? (
+            <ul className="divide-y divide-borde overflow-hidden rounded-xl border border-borde bg-white">
+              {obras.data.map((o) => (
+                <li key={o.id}>
+                  <Link
+                    to={`/obras/${o.id}`}
+                    className="flex items-center gap-3 p-3.5 -outline-offset-2 hover:bg-suave sm:p-4"
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-semibold">{o.nombre}</span>
+                      <span className="block truncate text-xs text-tenue sm:text-sm">
+                        {[
+                          o.materiales ? `${o.materiales} ${o.materiales === 1 ? 'material' : 'materiales'}` : null,
+                          o.partidas ? `${o.partidas} ${o.partidas === 1 ? 'partida' : 'partidas'}` : null,
+                          dia(o.creada),
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </span>
                     </span>
-                  </span>
-                  <Estado obra={o} />
-                  <ChevronRight size={18} className="shrink-0 text-tenue" aria-hidden />
-                </Link>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-        {directas?.length ? (
-          <Link to="/cotizaciones" className="inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-2">
-            Ver cotizaciones anteriores
-          </Link>
-        ) : null}
+                    <Estado obra={o} />
+                    <ChevronRight size={18} className="shrink-0 text-tenue" aria-hidden />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {directas?.length ? (
+            <Link to="/cotizaciones" className="inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-2">
+              Ver cotizaciones anteriores
+            </Link>
+          ) : null}
+        </div>
       </section>
     </main>
   );
