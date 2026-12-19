@@ -11,7 +11,14 @@ const WEB = join(import.meta.dirname, '../../web/dist');
 const app = await NestFactory.create<NestExpressApplication>(AppModule);
 app.setGlobalPrefix('api');
 // Sin HTTPS local, forzar https dejaría la página en blanco.
-app.use(helmet({ contentSecurityPolicy: { directives: { upgradeInsecureRequests: null } } }));
+app.use(
+  helmet({
+    contentSecurityPolicy: {
+      // Las fotos del catálogo están en los sitios de cada tienda.
+      directives: { upgradeInsecureRequests: null, imgSrc: ["'self'", 'data:', 'https:'] },
+    },
+  }),
+);
 // Detrás de un proxy, la IP real viene en una cabecera que solo entonces es confiable.
 if (process.env.DETRAS_DE_PROXY === 'true') app.set('trust proxy', 1);
 app.enableShutdownHooks();
