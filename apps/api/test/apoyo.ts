@@ -49,5 +49,7 @@ export async function armar(ia: ModeloIA, leerPdf: (a: Uint8Array) => Promise<st
       obras.subirPlanos(quien, obra, archivos),
     cambiarParametroPlano: (obra: string, c: CambioParametroPlano) => obras.cambiarParametroPlano(quien, obra, c),
     pasarPlanosALista: (obra: string) => obras.pasarPlanosALista(quien, obra),
+    subirItemizado: (obra: string, archivo: string, hojas: Parameters<Obras['subirItemizado']>[3]) =>
+      obras.subirItemizado(quien, obra, archivo, hojas),
   };
 }

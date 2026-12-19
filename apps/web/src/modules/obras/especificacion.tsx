@@ -18,6 +18,7 @@ import { api } from '../../lib/api';
 import { Mascota } from '../../ui/mascota';
 import { Aviso, Boton, CAJA, Pestanas, TARJETA } from '../../ui/piezas';
 import { Ficha } from './ficha';
+import { PanelItemizado } from './itemizado';
 import { PanelPlanos } from './planos';
 import { useCambiarObra } from './usar-obra';
 
@@ -371,6 +372,7 @@ export function PanelEspecificacion({ obra, seguir }: { obra: VistaObra; seguir?
       ) : null}
 
       <PanelPlanos obra={obra} seguir={seguir} />
+      <PanelItemizado obra={obra} />
 
       {analisis ? (
         <div className="space-y-3">

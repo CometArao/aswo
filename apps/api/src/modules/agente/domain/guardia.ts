@@ -9,6 +9,7 @@ export const PERMITIDO = [
   'responder sobre la obra, sus materiales, su compra y su entrega',
   'preguntar el dato que falta',
   'proponer un dato de la ficha, que la persona acepta o rechaza',
+  'proponer quitar de la ficha las partidas que la persona pidió quitar, y ella confirma',
   'recomendar materiales del catálogo',
   'agregar a la lista los materiales que la persona pidió agregar',
   'quitar de la lista, reemplazar o cambiar la cantidad de los materiales que la persona pidió cambiar',
@@ -71,6 +72,7 @@ export function rechazo(motivo: Motivo): RespuestaIA {
     pedido: null,
     nombre: null,
     panel: null,
+    borrar: null,
   };
 }
 

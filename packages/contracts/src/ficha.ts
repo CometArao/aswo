@@ -42,7 +42,9 @@ export const CLAVES_PARTIDA = Object.keys(CAMPOS_PARTIDA) as [CampoPartida, ...C
 export type Valor = string | number;
 export type Origen =
   | { tipo: 'documento'; pagina: number; cita: string }
-  | { tipo: 'persona'; fecha: string };
+  | { tipo: 'persona'; fecha: string }
+  /** Fila del itemizado o presupuesto en Excel que subió la persona. */
+  | { tipo: 'itemizado'; archivo: string; hoja: string; fila: number; cita: string };
 
 export interface Alternativa {
   valor: Valor;

@@ -1,4 +1,4 @@
-import { CircleAlert, CircleCheck, CircleDashed, FileText, Pencil, Plus, TriangleAlert } from 'lucide-react';
+import { CircleAlert, CircleCheck, CircleDashed, FileText, Pencil, Plus, Sheet, TriangleAlert } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import {
   CAMPOS_OBRA,
@@ -87,7 +87,7 @@ function Fila({
         ) : dato.estado === 'conflicto' ? (
           <div className="text-red-700">
             <p className="flex items-center gap-1.5 font-semibold">
-              <TriangleAlert size={14} aria-hidden /> El documento da valores distintos
+              <TriangleAlert size={14} aria-hidden /> Los documentos dan valores distintos
             </p>
             <p>{dato.alternativas.map(texto).join(' · ')}</p>
           </div>
@@ -101,6 +101,10 @@ function Fila({
                 </summary>
                 <blockquote className="border-l-2 border-acento pl-2 italic">{dato.origen.cita}</blockquote>
               </details>
+            ) : dato.origen.tipo === 'itemizado' ? (
+              <p className="flex items-center gap-1 text-xs text-tenue">
+                <Sheet size={12} aria-hidden /> Itemizado, fila {dato.origen.fila}: {dato.origen.cita}
+              </p>
             ) : (
               <p className="text-xs text-emerald-800">Confirmado por tu equipo</p>
             )}
@@ -150,6 +154,10 @@ function Editor({ obra, editando, cerrar }: { obra: string; editando: Editando; 
               {a.origen.tipo === 'documento' ? (
                 <span className="block text-xs text-tenue">
                   Página {a.origen.pagina}: {a.origen.cita}
+                </span>
+              ) : a.origen.tipo === 'itemizado' ? (
+                <span className="block text-xs text-tenue">
+                  Itemizado, fila {a.origen.fila}: {a.origen.cita}
                 </span>
               ) : null}
             </button>

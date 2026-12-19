@@ -1,11 +1,12 @@
 import type { AnalisisEett, Ficha, ProgresoLectura } from '@aswo/contracts';
 import type { Db } from '../../../shared/db.ts';
 import type { CacheEett, Obra, ObraListada, RepositorioObras } from '../application/obras.ts';
+import type { ItemizadoGuardado } from '../domain/itemizado.ts';
 import type { PlanosGuardados } from '../domain/planos.ts';
 
 type Fila = Omit<
   Obra,
-  'empresaId' | 'creadaPor' | 'creada' | 'documentoSha256' | 'lecturaProgreso' | 'analisis' | 'planos'
+  'empresaId' | 'creadaPor' | 'creada' | 'documentoSha256' | 'lecturaProgreso' | 'analisis' | 'planos' | 'itemizado'
 > & {
   empresa_id: string;
   creada_por: string;
@@ -14,6 +15,7 @@ type Fila = Omit<
   lectura_progreso: ProgresoLectura | null;
   analisis: AnalisisEett | null;
   planos: PlanosGuardados | null;
+  itemizado: ItemizadoGuardado | null;
 };
 
 const aObra = ({
@@ -24,6 +26,7 @@ const aObra = ({
   lectura_progreso,
   analisis,
   planos,
+  itemizado,
   ...f
 }: Fila): Obra => ({
   ...f,
@@ -34,6 +37,7 @@ const aObra = ({
   lecturaProgreso: lectura_progreso ?? null,
   analisis: analisis ?? null,
   planos: planos ?? null,
+  itemizado: itemizado ?? null,
 });
 
 /** Columnas que cambian después de crear la obra. */
@@ -48,6 +52,7 @@ const contenido = (o: Obra) => [
   o.lecturaProgreso ? JSON.stringify(o.lecturaProgreso) : null,
   o.analisis ? JSON.stringify(o.analisis) : null,
   o.planos ? JSON.stringify(o.planos) : null,
+  o.itemizado ? JSON.stringify(o.itemizado) : null,
 ];
 
 export class ObrasSql implements RepositorioObras {
@@ -60,8 +65,8 @@ export class ObrasSql implements RepositorioObras {
   async crear(o: Obra): Promise<void> {
     await this.#db.sql(
       `insert into obras (nombre, estado, error, ficha, descartes, turnos, propuestas, cubicaciones, paginas, lista, pedido,
-         documento_sha256, lectura_progreso, analisis, planos, id, empresa_id, creada_por, creada)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)`,
+         documento_sha256, lectura_progreso, analisis, planos, itemizado, id, empresa_id, creada_por, creada)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)`,
       [...contenido(o), o.id, o.empresaId, o.creadaPor, o.creada],
     );
   }
@@ -92,7 +97,7 @@ export class ObrasSql implements RepositorioObras {
       await sql(
         `update obras set nombre = $1, estado = $2, error = $3, ficha = $4, descartes = $5, turnos = $6, propuestas = $7,
          cubicaciones = $8, paginas = $9, lista = $10, pedido = $11, documento_sha256 = $12, lectura_progreso = $13,
-         analisis = $14, planos = $15 where id = $16`,
+         analisis = $14, planos = $15, itemizado = $16 where id = $17`,
         [...contenido(nueva), id],
       );
       return nueva;

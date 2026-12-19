@@ -20,6 +20,7 @@
     "@nestjs/common": "^11.0.1",
     "@nestjs/core": "^11.0.1",
     "@nestjs/platform-express": "^11.0.1",
+    "fflate": "0.8.4",
     "helmet": "^9.0.0",
     "pdfkit": "^0.21.0",
     "pg": "^8.23.1",

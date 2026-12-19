@@ -5,6 +5,7 @@ import type { Cubicacion } from './cubicacion.ts';
 import { CLAVES_OBRA, CLAVES_PARTIDA, type Avance, type Ficha, type Nivel } from './ficha.ts';
 import type { LineaLista } from './lista.ts';
 import type { CambioPedido, Pedido } from './pedido.ts';
+import type { VistaItemizado } from './itemizado.ts';
 import type { VistaPlanos } from './planos.ts';
 
 export const NuevaObra = z.object({
@@ -101,4 +102,6 @@ export interface VistaObra {
   analisis?: AnalisisEett | null;
   /** Cubicación medida en los planos DXF. null si no se subieron. */
   planos?: VistaPlanos | null;
+  /** Cantidades sacadas del itemizado (Excel). null si no se subió. */
+  itemizado?: VistaItemizado | null;
 }

@@ -70,6 +70,10 @@ function revisarCambios(r: RespuestaIA, ctx: Contexto, conocidos: Set<number>): 
   return errores;
 }
 
+/** La persona pide quitar partidas de la ficha. */
+const PIDE_BORRAR = /(?<!\p{L})(?:borra|borrar|borre|borres|borrame|elimina|eliminar|elimine|elimines|quita|quitar|quite|quites|saca|sacar|saque)(?!\p{L})/iu;
+export const pidioBorrar = (mensaje: string) => PIDE_BORRAR.test(mensaje);
+
 /** Revisa con código lo que las instrucciones piden. Lista vacía = se puede mostrar. */
 export function revisarRespuesta(r: RespuestaIA, ctx: Contexto): string[] {
   const errores: string[] = [];
@@ -101,6 +105,17 @@ export function revisarRespuesta(r: RespuestaIA, ctx: Contexto): string[] {
     ? []
     : r.materiales.filter((m) => estaDescartado(m.nombre, ctx.descartados ?? [])).map((m) => m.nombre);
   if (vetados.length) errores.push(`La persona no quiere que consideres: ${vetados.join(', ')}. Sácalos de "materiales".`);
+
+  if (r.borrar) {
+    if (!pidioBorrar(ctx.mensajesPersona.at(-1) ?? '')) {
+      errores.push('"borrar" va solo si la persona pidió borrar o quitar partidas en su último mensaje.');
+    } else if (!r.borrar.todas) {
+      const existen = new Set(ctx.ficha.partidas.map((p) => p.codigo));
+      const ajenas = r.borrar.partidas.filter((c) => !existen.has(c.trim()));
+      if (!r.borrar.partidas.length) errores.push('Di qué partidas borrar, o "todas": true.');
+      if (ajenas.length) errores.push(`Estas partidas no están en la ficha: ${ajenas.join(', ')}.`);
+    }
+  }
 
   const grupos = [ctx.ficha.obra, ...ctx.ficha.partidas.map((p) => p.datos)];
   const valores = grupos.flatMap((g) => Object.values(g)).flatMap((d) => ('valor' in d ? [d.valor] : []));

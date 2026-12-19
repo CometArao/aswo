@@ -55,6 +55,7 @@ import {
 } from '../domain/ficha.ts';
 import { pideEmpezar } from '../domain/empezar.ts';
 import { cambiarLista, claveDe, type CambioPedidoLista } from '../domain/cambios-lista.ts';
+import { aplicarItemizado, leerItemizado, type HojaItemizado, type ItemizadoGuardado } from '../domain/itemizado.ts';
 import { cambiarParametro, leerPlanos, lineasDesdePlanos, vistaPlanos, type PlanosGuardados } from '../domain/planos.ts';
 
 /** Al mejorar la lectura se sube la versión, para no reutilizar resultados de la anterior. */
@@ -104,6 +105,7 @@ export interface Obra {
   lecturaProgreso?: ProgresoLectura | null;
   analisis?: AnalisisEett | null;
   planos?: PlanosGuardados | null;
+  itemizado?: ItemizadoGuardado | null;
 }
 
 export interface CacheEett {
@@ -378,9 +380,10 @@ export class Obras {
     const repetida =
       (r.propuesta?.campo === 'fecha_requerida' && Boolean(r.pedido?.fecha)) ||
       (r.propuesta?.campo === 'comuna' && Boolean(r.pedido?.comuna));
-    const propuesta: Propuesta | null = r.propuesta && !repetida
-      ? { id: randomUUID(), ...r.propuesta, estado: 'pendiente', comentario: null }
-      : null;
+    // Borrar partidas también queda como propuesta: solo se quitan cuando la persona lo confirma.
+    const propuesta: Propuesta | null =
+      propuestaDeBorrar(r, obra.ficha) ??
+      (r.propuesta && !repetida ? { id: randomUUID(), ...r.propuesta, estado: 'pendiente', comentario: null } : null);
     return vista(
       await this.#cambiar(quien, id, (o) => {
         // La persona pidió agregarlos (revisar-respuesta.ts lo comprueba): no tiene que elegirlos uno por uno.
@@ -528,6 +531,26 @@ export class Obras {
     return this.guardarEnLista(quien, id, lineas);
   }
 
+  /**
+   * Lee el itemizado con código (sin IA) y pasa sus cantidades a las partidas con el mismo código.
+   * Si la ficha no tiene partidas, las crea. Lo que la persona ya confirmó no se toca.
+   */
+  async subirItemizado(quien: Usuario, id: string, archivo: string, hojas: HojaItemizado[]): Promise<VistaObra> {
+    const items = leerItemizado(hojas);
+    if (!items.length) {
+      throw new ErrorNegocio(
+        'invalido',
+        'No encontré el itemizado en el Excel: necesito una hoja con columnas de ítem (código) y cantidad.',
+      );
+    }
+    return vista(
+      await this.#cambiar(quien, id, (o) => {
+        const r = aplicarItemizado(o.ficha, items, archivo.slice(0, 120), new Date().toISOString());
+        return { ...o, ficha: r.ficha, itemizado: r.itemizado };
+      }),
+    );
+  }
+
   quitarDeLista(quien: Usuario, id: string, clave: string): Promise<VistaObra> {
     return this.#cambiarLista(quien, id, (lista) => lista.filter((l) => l.clave !== clave));
   }
@@ -571,6 +594,24 @@ export class Obras {
           rechazada: 'Propuesta rechazada.',
           con_cambios: `Cambios pedidos: ${comentario}`,
         }[estado];
+        if (p.borrar) {
+          const quitar = new Set(d.decision === 'aceptar' ? p.borrar : []);
+          const resultado = {
+            aceptada: `Partidas quitadas: ${quitar.size}.`,
+            rechazada: 'No se quitaron las partidas.',
+            con_cambios: `Cambios pedidos: ${comentario}`,
+          }[estado];
+          return {
+            ...o,
+            ficha: { ...o.ficha, partidas: o.ficha.partidas.filter((x) => !quitar.has(x.codigo)) },
+            cubicaciones: Object.fromEntries(Object.entries(o.cubicaciones).filter(([c]) => !quitar.has(c))),
+            analisis: o.analisis
+              ? { ...o.analisis, partidas: o.analisis.partidas.filter((x) => !quitar.has(x.codigo)) }
+              : o.analisis,
+            propuestas: o.propuestas.map((x) => (x.id === p.id ? { ...x, estado, comentario } : x)),
+            turnos: [...o.turnos, { rol: 'persona', texto: resultado, aviso: true }],
+          };
+        }
         return {
           ...o,
           ficha:
@@ -760,6 +801,7 @@ function dichoPorCodigo(mensaje: string, panel: Panel | null): TurnoGuardado {
     pedido: null,
     nombre: null,
     panel,
+    borrar: null,
   };
   return { rol: 'agente', texto: JSON.stringify(r) };
 }
@@ -875,6 +917,27 @@ function descartadosDe({ turnos }: Pick<Obra, 'turnos'>): string[] {
   return fuera;
 }
 
+/** Propuesta de quitar partidas, con los códigos que existen en la ficha. null si no hay qué quitar. */
+function propuestaDeBorrar({ borrar }: RespuestaIA, ficha: Ficha): Propuesta | null {
+  if (!borrar) return null;
+  const pedidas = new Set(borrar.partidas.map((c) => c.trim()));
+  const codigos = ficha.partidas.map((p) => p.codigo).filter((c) => borrar.todas || pedidas.has(c));
+  if (!codigos.length) return null;
+  const todas = codigos.length === ficha.partidas.length;
+  return {
+    id: randomUUID(),
+    partida: null,
+    campo: 'borrar_partidas',
+    valor: todas ? `Todas las partidas (${codigos.length})` : codigos.join(', '),
+    unidad: null,
+    motivo: 'Lo pediste en la conversación.',
+    efecto: `Se quita${codigos.length === 1 ? ' 1 partida' : `n ${codigos.length} partidas`} de la ficha, con sus datos y cubicaciones. Los materiales que ya están en la lista no se tocan.`,
+    estado: 'pendiente',
+    comentario: null,
+    borrar: codigos,
+  };
+}
+
 /** Lo que el agente anotó del pedido, sin los datos que la persona no dijo. */
 function anotadoEn({ pedido }: RespuestaIA): CambioPedido | null {
   const dichos = Object.entries(pedido ?? {}).filter(([, v]) => v !== null);
@@ -955,5 +1018,6 @@ const vista = (o: Obra): VistaObra => {
     lecturaProgreso: o.lecturaProgreso ?? null,
     analisis: o.analisis ?? null,
     planos: vistaPlanos(o.planos, o.lista, o.ficha),
+    itemizado: o.itemizado ?? null,
   };
 };

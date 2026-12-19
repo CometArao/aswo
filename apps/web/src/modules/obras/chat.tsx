@@ -206,8 +206,7 @@ function TarjetaPropuesta({ obra, p }: { obra: string; p: Propuesta }) {
   return (
     <div className="mt-2 rounded-xl border-2 border-acento bg-white p-3 text-sm">
       <p className="text-xs font-semibold text-tenue">
-        {p.partida ? `Partida ${p.partida} · ` : ''}
-        {CAMPOS[p.campo]?.nombre ?? p.campo}
+        {p.borrar ? 'Quitar partidas de la ficha' : `${p.partida ? `Partida ${p.partida} · ` : ''}${CAMPOS[p.campo]?.nombre ?? p.campo}`}
       </p>
       <p className="font-bold break-words">
         {valor} {p.unidad}
@@ -219,7 +218,18 @@ function TarjetaPropuesta({ obra, p }: { obra: string; p: Propuesta }) {
         <strong>Qué cambia:</strong> {p.efecto}
       </p>
       {p.estado !== 'pendiente' ? (
-        <p className="mt-2 font-semibold text-tenue">{RESULTADO[p.estado]}</p>
+        <p className="mt-2 font-semibold text-tenue">
+          {p.borrar ? (p.estado === 'aceptada' ? 'Partidas quitadas.' : 'No se quitaron.') : RESULTADO[p.estado]}
+        </p>
+      ) : p.borrar ? (
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Boton estilo="marca" cargando={responder.isPending} onClick={() => responder.mutate({ decision: 'aceptar' })}>
+            Quitar {p.borrar.length === 1 ? 'la partida' : `${p.borrar.length} partidas`}
+          </Boton>
+          <Boton estilo="borde" disabled={responder.isPending} onClick={() => responder.mutate({ decision: 'rechazar' })}>
+            No quitar
+          </Boton>
+        </div>
       ) : comentando ? (
         <form
           className="mt-3 space-y-2"

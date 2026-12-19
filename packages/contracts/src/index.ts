@@ -14,3 +14,4 @@ export * from './cotizacion.ts';
 export * from './comunas.ts';
 export * from './ferreteria.ts';
 export * from './planos.ts';
+export * from './itemizado.ts';

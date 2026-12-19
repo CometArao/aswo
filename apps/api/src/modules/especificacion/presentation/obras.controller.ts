@@ -22,6 +22,7 @@ import {
   Decision,
   DisenoAprobado,
   LineasLista,
+  MAX_ITEMIZADO_MB,
   MAX_PLANOS,
   MaterialesPartida,
   MensajePersona,
@@ -35,6 +36,7 @@ import { Quien } from '../../cuentas/presentation/sesion.guard.ts';
 import { Cotizaciones } from '../../cotizacion/application/cotizaciones.ts';
 import { Obras } from '../application/obras.ts';
 import { dwgADxf, esDwg } from '../infrastructure/dwg.ts';
+import { leerXlsx } from '../infrastructure/xlsx.ts';
 
 const MAX_PDF = 35 * 1024 * 1024;
 
@@ -45,6 +47,7 @@ function exigirPdf(archivo: Uint8Array): void {
 }
 
 const MAX_PLANO = 20 * 1024 * 1024;
+const MAX_ITEMIZADO = MAX_ITEMIZADO_MB * 1024 * 1024;
 /** Un DWG se expande unas 35 veces al pasarlo a DXF: más grande dejaría sin memoria al servidor. */
 const MAX_DWG = 10 * 1024 * 1024;
 
@@ -125,6 +128,24 @@ export class ObrasController {
     const planos = [];
     for (const a of archivos) planos.push(await leerPlano(a));
     return this.obras.subirPlanos(quien, id, planos);
+  }
+
+  /** Itemizado o presupuesto en Excel: se lee con código y no se guarda el archivo. */
+  @Post(':id/itemizado')
+  @UseInterceptors(FileInterceptor('archivo', { limits: { fileSize: MAX_ITEMIZADO, files: 1 } }))
+  subirItemizado(
+    @Quien() quien: Usuario,
+    @Param('id', ParseUUIDPipe) id: string,
+    @UploadedFile() archivo?: { buffer: Uint8Array; originalname: string },
+  ) {
+    if (!archivo?.buffer.length) throw new ErrorNegocio('invalido', 'Falta el itemizado.');
+    let hojas;
+    try {
+      hojas = leerXlsx(archivo.buffer);
+    } catch (e) {
+      throw new ErrorNegocio('invalido', e instanceof Error ? e.message : 'No pude leer el Excel.');
+    }
+    return this.obras.subirItemizado(quien, id, archivo.originalname, hojas);
   }
 
   @Put(':id/planos/parametros')

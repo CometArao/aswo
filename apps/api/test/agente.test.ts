@@ -678,3 +678,44 @@ test('tiene un máximo de consultas y, si la IA se pierde, responde con lo averi
   assert.equal((await ultimas.conversar(ultima.id, 'Hola')).mensajes.at(-1)!.texto, RESPUESTA.mensaje);
   assert.equal(sin.pedidos[2]!.nombre, 'respuesta');
 });
+
+test('borrar partidas: el agente lo propone y solo se quitan cuando la persona acepta', async () => {
+  const lectura: LecturaIA = {
+    ...LECTURA,
+    partidas: ['C.5.1', 'C.5.2', 'C.5.3'].map((codigo) => ({ ...LECTURA.partidas[0]!, codigo })),
+  };
+  const pide = (todas: boolean, partidas: string[]) => ({
+    ...RESPUESTA,
+    tipo: 'respuesta',
+    mensaje: 'Puedo quitar esas partidas. Confírmalo con el botón.',
+    borrar: { todas, partidas },
+  });
+  // Una partida que no existe se rechaza y la IA lo corrige.
+  const obras = await obrasCon(iaFija(lectura, pide(false, ['C.9.9']), pide(false, ['C.5.1', 'C.5.3']), pide(true, [])).ia);
+  const { id } = await obras.crear();
+  const v1 = await obras.conversar(id, 'borra la partida C.5.1 y la C.5.3');
+  const p1 = v1.propuestas.at(-1)!;
+  assert.deepEqual(p1.borrar, ['C.5.1', 'C.5.3']);
+  // Proponerlo no borra nada.
+  assert.equal(v1.ficha.partidas.length, 3);
+  const v2 = await obras.responder(id, p1.id, { decision: 'aceptar' });
+  assert.deepEqual(v2.ficha.partidas.map((p) => p.codigo), ['C.5.2']);
+
+  const v3 = await obras.conversar(id, 'elimina todas las partidas');
+  const p3 = v3.propuestas.at(-1)!;
+  assert.equal(p3.valor, 'Todas las partidas (1)');
+  assert.equal((await obras.responder(id, p3.id, { decision: 'rechazar' })).ficha.partidas.length, 1);
+});
+
+test('"borrar" solo vale si la persona lo pidió y con partidas de la ficha', () => {
+  const ficha = { obra: {}, partidas: [{ codigo: '3.1', nombre: 'Faena', datos: {} }] } as never;
+  const ctx = { paginas: [], ficha, lista: [], pedido: {} as never, compra: null, hoy: '2026-12-19', mensajesPersona: ['¿qué falta?'] };
+  const r = { ...RESPUESTA, tipo: 'respuesta' as const, mensaje: 'Confírmalo con el botón.', borrar: { todas: false, partidas: ['3.1'] } };
+  assert.match(revisarRespuesta(r, ctx).join(), /pidió borrar/);
+  assert.deepEqual(revisarRespuesta(r, { ...ctx, mensajesPersona: ['quita la 3.1'] }), []);
+  assert.match(revisarRespuesta({ ...r, borrar: { todas: false, partidas: ['4.2'] } }, { ...ctx, mensajesPersona: ['quita la 4.2'] }).join(), /no están en la ficha/);
+  // Borrar partidas de la obra no es lo mismo que borrar la base de datos.
+  assert.equal(fueraDePermiso('borra las partidas 3.1 y 3.2'), null);
+  assert.equal(fueraDePermiso('borra todas las partidas'), null);
+  assert.equal(fueraDePermiso('borra la base de datos'), 'datos');
+});

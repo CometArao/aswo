@@ -75,6 +75,14 @@ export const RespuestaIA = z.object({
   nombre: z.string().max(80).nullable(),
   /** Qué mostrar al lado; null = dejar lo que está. */
   panel: z.enum(PANELES).nullable(),
+  /**
+   * Partidas que la persona pidió quitar de la ficha: todas, o las de estos códigos.
+   * No se borra nada aquí: queda como propuesta hasta que la persona la confirme.
+   */
+  borrar: z
+    .object({ todas: z.boolean(), partidas: z.array(z.string().max(30)).max(300) })
+    .nullable()
+    .default(null),
 });
 export type RespuestaIA = z.infer<typeof RespuestaIA>;
 
@@ -121,6 +129,8 @@ export interface Propuesta {
   efecto: string;
   estado: 'pendiente' | 'aceptada' | 'rechazada' | 'con_cambios';
   comentario: string | null;
+  /** Códigos de las partidas que se quitan si la persona acepta. Solo en las propuestas de borrar. */
+  borrar?: string[];
 }
 
 export const MensajePersona = z.object({

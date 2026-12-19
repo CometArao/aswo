@@ -95,6 +95,11 @@ export const api = {
     for (const a of archivos) f.append('archivos', a);
     return pedir<VistaObra>('POST', obra(id, '/planos'), f);
   },
+  subirItemizado(id: string, archivo: File) {
+    const f = new FormData();
+    f.append('archivo', archivo);
+    return pedir<VistaObra>('POST', obra(id, '/itemizado'), f);
+  },
   cambiarParametroPlano: (id: string, d: CambioParametroPlano) =>
     pedir<VistaObra>('PUT', obra(id, '/planos/parametros'), d),
   pasarPlanosALista: (id: string) => pedir<VistaObra>('POST', obra(id, '/planos/lista')),
