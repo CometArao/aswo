@@ -35,12 +35,21 @@ Requiere Node 22.14 o superior y pnpm 11.
 
 ```
 pnpm install
-cp apps/api/.env.example apps/api/.env    # y completar OPENCODE_API_KEY
+cp apps/api/.env.example apps/api/.env    # y completar las claves; un .env en la raíz no se lee
 pnpm test                                 # compila y prueba todo
 pnpm start                                # http://localhost:3001
 ```
 
 No hace falta instalar una base de datos: sin `DATABASE_URL` se usa un Postgres local en `apps/api/.datos`. Sin la clave de IA también funciona, completando la ficha a mano.
+
+La base local parte vacía. Con los archivos del equipo en `apps/api/datos-locales` (no están en el repositorio) se cargan el catálogo y las ferreterías, con el servidor detenido:
+
+```
+pnpm --filter @aswo/api catalogo:cargar datos-locales/catalogo.json
+pnpm --filter @aswo/api ferreterias:cargar datos-locales/ferreterias.json
+```
+
+Para trabajar en tu equipo deja `DATABASE_URL` vacía: con la dirección de Supabase, el servidor local usa los mismos datos que obras.aswo.cl y, al partir, da por cortadas las lecturas y los envíos que estén en curso allá.
 
 Para cambiar la web y verla al instante, deja `pnpm start` corriendo y ejecuta `pnpm dev` en otra terminal (http://localhost:5180).
 
