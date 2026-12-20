@@ -331,7 +331,18 @@ export interface Compra {
   recibida: Recepcion | null;
   /** La segunda mejor oferta al comprar, por si este proveedor no cumple. */
   respaldo?: Respaldo | null;
+  /** Retiro en tienda programado. null = no ha elegido el día, o es con despacho. */
+  retiro?: Retiro | null;
 }
+
+/** La ferretería ingresa el código en su enlace para probar que la persona retiró. */
+export interface Retiro {
+  fecha: string;
+  codigo: string;
+  /** Códigos probados. Al llegar a MAX_INTENTOS_RETIRO hay que pedir otro. */
+  intentos: number;
+}
+export const MAX_INTENTOS_RETIRO = 5;
 
 export interface Respaldo {
   proveedor: string;
@@ -354,6 +365,7 @@ export interface Pago {
 }
 
 export interface Recepcion {
+  /** Quién lo confirmó: una persona de la empresa o, con el código, la ferretería. */
   por: string;
   fecha: string;
   nota: string | null;
@@ -363,6 +375,18 @@ export const RegistrarPago = z.object({
   /** Lo que la persona tenía a la vista: si cambió, no se registra. */
   monto: z.coerce.number().int().positive(),
 });
+export const ProgramarRetiro = z.object({ fecha: z.iso.date('Elige el día del retiro.') });
+/** El token del enlace con que la ferretería responde en ASWO. */
+export const VerRetiro = z.object({ token: z.uuid() });
+export const ValidarRetiro = VerRetiro.extend({
+  codigo: z.string().trim().regex(/^\d{6}$/, 'El código tiene 6 números.'),
+});
+/** Lo que ve la ferretería: nunca el código. */
+export interface RetiroTienda {
+  fecha: string;
+  retirado: string | null;
+  bloqueado: boolean;
+}
 export const RegistrarRecepcion = z.object({ nota: z.string().trim().max(500).nullable() });
 
 /** Número con que el proveedor reconoce la orden. */

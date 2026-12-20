@@ -1,4 +1,4 @@
-import type { Compra, Destinatario, EstadoOrden, Pago, Recepcion } from '@aswo/contracts';
+import { MAX_INTENTOS_RETIRO, type Compra, type Destinatario, type EstadoOrden, type Pago, type Recepcion, type Retiro } from '@aswo/contracts';
 import type { Db } from '../../../shared/db.ts';
 import type { Cobro, CotizacionGuardada, CotizacionVigilada, RepositorioCotizaciones } from '../application/cotizaciones.ts';
 
@@ -8,7 +8,7 @@ const COLUMNAS = `c.id, empresa_id as "empresaId", obra_id as "obraId", c.nombre
   creada_por as "creadaPor", c.items, proveedores, direccion, to_char(c.fecha, 'YYYY-MM-DD') as fecha, c.pago, c.tipo, c.cancelada,
   case when k.id is not null then
     jsonb_build_object('id', k.id, 'oferta', k.oferta, 'items', k.items, 'aprobadaPor', k.aprobada_por, 'fecha', k.fecha,
-      'enviada', k.enviada, 'pagos', k.pagos, 'recibida', k.recibida, 'respaldo', k.respaldo)
+      'enviada', k.enviada, 'pagos', k.pagos, 'recibida', k.recibida, 'respaldo', k.respaldo, 'retiro', k.retiro)
   end as compra, k.cobro`;
 const DESDE = 'from cotizaciones c left join compras k on k.cotizacion_id = c.id and k.anulada is null';
 const aCotizacion = (f: Fila): CotizacionGuardada => ({ ...f, creada: f.creada.toISOString() });
@@ -134,6 +134,29 @@ export class CotizacionesSql implements RepositorioCotizaciones {
       JSON.stringify(r),
       compra,
     ]);
+  }
+
+  async porOferta(oferta: string): Promise<CotizacionGuardada | null> {
+    const [f] = await this.#db.sql<Fila>(`select ${COLUMNAS} ${DESDE} where k.oferta->>'id' = $1 limit 1`, [oferta]);
+    return f ? aCotizacion(f) : null;
+  }
+
+  async guardarRetiro(compra: string, r: Retiro): Promise<void> {
+    await this.#db.sql('update compras set retiro = $1 where id = $2 and anulada is null and recibida is null', [
+      JSON.stringify(r),
+      compra,
+    ]);
+  }
+
+  async intentarRetiro(compra: string): Promise<string | null> {
+    // Se cuenta antes de comparar y en una sola sentencia: probar varios a la vez no da más intentos.
+    const [f] = await this.#db.sql<{ codigo: string }>(
+      `update compras set retiro = jsonb_set(retiro, '{intentos}', to_jsonb((retiro->>'intentos')::int + 1))
+       where id = $1 and anulada is null and recibida is null and (retiro->>'intentos')::int < $2
+       returning retiro->>'codigo' as codigo`,
+      [compra, MAX_INTENTOS_RETIRO],
+    );
+    return f?.codigo ?? null;
   }
 
   async cuentas(empresaId: string, proveedor: string, compra: string): Promise<EstadoOrden['banco'][]> {

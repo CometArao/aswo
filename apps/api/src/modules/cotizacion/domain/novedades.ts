@@ -89,7 +89,7 @@ export function consejo(envio: Array<Pick<Respuestas, 'comparacion'>>): string |
 
 /** Lo que pasó con la orden después de comprar. */
 export function hechosDeCompra(
-  c: Pick<Cotizacion, 'id' | 'fecha' | 'pago'> & { compra: Compra },
+  c: Pick<Cotizacion, 'id' | 'fecha' | 'pago'> & { compra: Compra; direccion?: string | null },
   orden: EstadoOrden,
   hoy: string,
   ahora: number,
@@ -113,7 +113,9 @@ export function hechosDeCompra(
     const pago = orden.porPagar
       ? ` Toca pagar ${pesos(orden.porPagar.monto)}.`
       : c.pago === 'credito'
-        ? ' Es a crédito: no tienes que pagar ahora. Cuando tengas los materiales, confírmalo en la compra.'
+        ? ` Es a crédito: no tienes que pagar ahora. ${
+            c.direccion === null ? 'Elige en la compra qué día los retiras.' : 'Cuando tengas los materiales, confírmalo en la compra.'
+          }`
         : '';
     hechos.push(hecho(`factura:${orden.factura}`, `${quien} subió la factura ${orden.factura}.${pago}`));
   } else if (orden.estado === 'aceptada') {
@@ -126,7 +128,10 @@ export function hechosDeCompra(
   for (const h of orden.entrega ?? []) {
     hechos.push(hecho(`entrega:${h.nombre}`, `${quien} informó: ${h.nombre.toLowerCase()}.${h.nota ? ` ${h.nota}` : ''}`));
   }
-  if (c.fecha && c.fecha >= hoy && c.fecha <= manana(hoy) && orden.estado === 'aceptada' && !orden.entrega?.length) {
+  if (c.compra.retiro?.fecha === hoy) {
+    hechos.push(hecho(`retiro:${hoy}`, `Hoy retiras el pedido en ${quien}. El código que debes mostrar está en la compra.`));
+  }
+  if (!c.compra.retiro && c.fecha && c.fecha >= hoy && c.fecha <= manana(hoy) && orden.estado === 'aceptada' && !orden.entrega?.length) {
     const cuando = c.fecha === hoy ? 'hoy' : 'mañana';
     hechos.push(
       hecho(

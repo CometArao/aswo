@@ -1,9 +1,10 @@
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import {
   COMUNAS,
   comunaEn,
   empresaCompleta,
   faltaParaRecibir,
+  MAX_INTENTOS_RETIRO,
   MAX_MATERIALES,
   mismoEnvio,
   numeroOrden,
@@ -28,6 +29,8 @@ import {
   type Proveedor,
   type Recepcion,
   type Respaldo,
+  type Retiro,
+  type RetiroTienda,
   type RecomendacionEnvio,
   type RecomendarEnvio,
   type Usuario,
@@ -99,6 +102,8 @@ export interface Aswo {
   informarPago(aswoId: string, monto: number, comprobante: Archivo | null): Promise<boolean>;
   /** false = este ASWO no recibe la confirmación. */
   informarRecepcion(aswoId: string, nota: string | null): Promise<boolean>;
+  /** La solicitud a la que pertenece el enlace de una ferretería, si ya tiene pedido. null = no existe. */
+  solicitudDe(token: string): Promise<string | null>;
   /** Sin una orden vigente no hace nada. */
   anularOrden(aswoId: string): Promise<void>;
   /** Cierra la solicitud para todos los proveedores y les avisa. Repetirlo no hace nada. */
@@ -163,6 +168,11 @@ export interface RepositorioCotizaciones {
   abrirCobro(compra: string, cobro: Cobro): Promise<boolean>;
   cerrarCobro(compra: string, id: string): Promise<void>;
   recibir(compra: string, r: Recepcion): Promise<void>;
+  /** La compra vigente de esa oferta, de cualquier empresa. */
+  porOferta(oferta: string): Promise<CotizacionGuardada | null>;
+  guardarRetiro(compra: string, r: Retiro): Promise<void>;
+  /** Cuenta un intento y entrega el código. null = no quedan intentos o ya se retiró. */
+  intentarRetiro(compra: string): Promise<string | null>;
   /** Cuentas ya vistas: la primera de esta compra y la de la última compra a ese proveedor. */
   cuentas(empresaId: string, proveedor: string, compra: string): Promise<Cuenta[]>;
   /** Solo guarda la primera. */
@@ -793,6 +803,61 @@ export class Cotizaciones {
     await this.#confirmado(() => this.#aswo.informarRecepcion(c.aswoId!, nota));
     await this.#repo.recibir(compra.id, { por: quien.nombre, fecha: new Date().toISOString(), nota });
     await this.#anotar(quien, c.obraId, 'compra', `Confirmaste que recibiste el pedido de ${compra.oferta.proveedor}.`);
+  }
+
+  /** La persona elige el día y recibe el código que muestra en la tienda. Cambiar el día no cambia el código. */
+  async programarRetiro(quien: Usuario, id: string, fecha: string): Promise<Retiro> {
+    const { c, compra } = await this.#conCompra(quien, id);
+    if (c.direccion) throw new ErrorNegocio('invalido', 'Este pedido va con despacho: no se retira en tienda.');
+    if (compra.recibida) throw new ErrorNegocio('invalido', 'Este pedido ya se retiró.');
+    if (fecha < hoyEnChile()) throw new ErrorNegocio('invalido', 'Elige hoy o un día que venga.');
+    const falta = faltaParaRecibir(c.pago, await this.estadoOrden(quien, id), compra.pagos);
+    if (falta) throw new ErrorNegocio('invalido', falta);
+    const antes = compra.retiro;
+    const sirve = antes && antes.intentos < MAX_INTENTOS_RETIRO;
+    const retiro = sirve
+      ? { ...antes, fecha }
+      : { fecha, codigo: String(randomInt(1_000_000)).padStart(6, '0'), intentos: 0 };
+    await this.#repo.guardarRetiro(compra.id, retiro);
+    if (antes?.fecha !== fecha) {
+      const dia = fecha.split('-').reverse().join('-');
+      await this.#anotar(quien, c.obraId, 'compra', `Vas a retirar el pedido en ${compra.oferta.proveedor} el ${dia}.`);
+    }
+    return retiro;
+  }
+
+  async #compraDelEnlace(token: string) {
+    const solicitud = await this.#aswo.solicitudDe(token);
+    const c = solicitud ? await this.#repo.porOferta(solicitud) : null;
+    return c?.compra?.retiro ? { c, compra: c.compra, retiro: c.compra.retiro } : null;
+  }
+
+  /** Para la página de la ferretería. null = no hay un retiro programado. */
+  async verRetiro(token: string): Promise<RetiroTienda | null> {
+    const x = await this.#compraDelEnlace(token);
+    if (!x) return null;
+    const retirado = x.compra.recibida?.fecha ?? null;
+    return { fecha: x.retiro.fecha, retirado, bloqueado: !retirado && x.retiro.intentos >= MAX_INTENTOS_RETIRO };
+  }
+
+  /** La ferretería ingresa el código que le muestra la persona: con eso el pedido queda retirado. */
+  async validarRetiro(token: string, codigo: string): Promise<void> {
+    const x = await this.#compraDelEnlace(token);
+    if (!x) throw new ErrorNegocio('no_existe', 'No hay un retiro programado para este pedido.');
+    const { c, compra, retiro } = x;
+    if (compra.recibida) return;
+    const correcto = await this.#repo.intentarRetiro(compra.id);
+    if (!correcto) {
+      throw new ErrorNegocio('demasiados_intentos', 'Se acabaron los intentos. Pide al cliente que genere otro código.');
+    }
+    if (correcto !== codigo) throw new ErrorNegocio('invalido', 'El código no corresponde. Revísalo con el cliente.');
+    // El código era el correcto: si ASWO falla, se puede repetir sin gastar intentos.
+    await this.#repo.guardarRetiro(compra.id, { ...retiro, intentos: 0 });
+    const nota = 'Retirado en tienda, validado con el código.';
+    await this.#confirmado(() => this.#aswo.informarRecepcion(c.aswoId!, nota));
+    await this.#repo.recibir(compra.id, { por: compra.oferta.proveedor, fecha: new Date().toISOString(), nota });
+    const texto = `${compra.oferta.proveedor} validó tu código: el pedido quedó retirado.`;
+    await this.#anotar({ empresa: { id: c.empresaId } }, c.obraId, 'compra', texto);
   }
 
   /** Estas acciones se pueden repetir: la duda se muestra como un error para intentar de nuevo. */

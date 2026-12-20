@@ -13,6 +13,7 @@ import type {
   Decision,
   ElegirOferta,
   EstadoOrden,
+  Retiro,
   Equipo,
   Ingreso,
   LineaLista,
@@ -218,6 +219,7 @@ export const api = {
     return pedir<Pago>('POST', `/cotizaciones/${id}/pago`, f);
   },
   pagarEnLinea: (id: string, monto: number) => pedir<{ url: string }>('POST', `/cotizaciones/${id}/pago-en-linea`, { monto }),
+  programarRetiro: (id: string, fecha: string) => pedir<Retiro>('PUT', `/cotizaciones/${id}/retiro`, { fecha }),
   recibir: (id: string, nota: string | null) => pedir<void>('POST', `/cotizaciones/${id}/recepcion`, { nota }),
   cancelarSolicitud: (id: string) => pedir<void>('DELETE', `/cotizaciones/${id}`),
   anularCompra: (id: string) => pedir<void>('DELETE', `/cotizaciones/${id}/compra`),

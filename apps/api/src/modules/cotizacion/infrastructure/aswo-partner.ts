@@ -188,6 +188,8 @@ const siEsta = <T>(pedido: Promise<T>): Promise<T | null> =>
 export class AswoPartner implements Aswo {
   readonly #clave: string | undefined;
   readonly #url: string;
+  /** De quién es cada enlace ya verificado: no cambia, y la página de la ferretería pregunta seguido. */
+  readonly #tokens = new Map<string, string>();
 
   constructor(config: { clave: string | undefined; url?: string | undefined }) {
     this.#clave = config.clave;
@@ -359,6 +361,26 @@ export class AswoPartner implements Aswo {
   async informarRecepcion(aswoId: string, nota: string | null): Promise<boolean> {
     const cuerpo = nota ? { note: nota } : {};
     return (await siEsta(this.#pedir('POST', `/requests/${aswoId}/receipt`, z.object({}), cuerpo))) !== null;
+  }
+
+  async solicitudDe(token: string): Promise<string | null> {
+    const ya = this.#tokens.get(token);
+    if (ya) return ya;
+    let r: Response;
+    try {
+      r = await fetch(`${this.#url.replace(/\/partner\/v1$/, '')}/store-requests/public/${token}/fulfillment`, {
+        redirect: 'error',
+        signal: AbortSignal.timeout(ESPERA_MS),
+      });
+    } catch {
+      throw new SinRespuesta();
+    }
+    if (r.status >= 500 || r.status === 429) throw new SinRespuesta();
+    const leido = z.object({ data: z.object({ store_request_id: z.string() }) }).safeParse(await r.json().catch(() => null));
+    if (!r.ok || !leido.success) return null;
+    const id = leido.data.data.store_request_id;
+    this.#tokens.set(token, id);
+    return id;
   }
 
   async anularOrden(aswoId: string): Promise<void> {

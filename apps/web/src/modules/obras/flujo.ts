@@ -11,7 +11,7 @@ import {
   type VistaObra,
 } from '@aswo/contracts';
 import { api } from '../../lib/api';
-import { pesos } from '../../ui/formato';
+import { dia, pesos } from '../../ui/formato';
 import { useUsuario } from '../cuentas/sesion';
 
 export type SolicitudVista = VistaCotizaciones['cotizaciones'][number];
@@ -74,9 +74,13 @@ function pasoCompra(c: SolicitudVista, o: EstadoOrden | undefined): Omit<Paso, '
   if (o.porPagar) return { texto: `Llegó la factura ${o.factura ?? ''} de ${quien}. Toca pagar ${pesos(o.porPagar.monto)}.`, boton: 'Ver cómo pagar' };
   if (compra!.recibida) return { texto: `Compra terminada: recibiste el pedido de ${quien}.`, boton: 'Ver el resumen' };
   const ultimo = o.entrega?.at(-1);
-  const cierre = c.direccion ? 'Confirma cuando te llegue.' : 'Confirma cuando lo retires.';
+  const cierre = c.direccion ? 'Confirma cuando te llegue.'
+    : compra!.retiro ? `Lo retiras el ${dia(compra!.retiro.fecha)}: muestra tu código en la tienda.` : 'Elige qué día lo retiras.';
   if (ultimo && o.factura) return { texto: `${quien} informó: ${ultimo.nombre.toLowerCase()}. ${cierre}`, boton: 'Seguir la entrega' };
-  if ((o.pagos ?? compra!.pagos).length || o.pagado) return { texto: 'El pago está registrado. Ahora sigo la entrega.', boton: 'Seguir la entrega' };
+  if ((o.pagos ?? compra!.pagos).length || o.pagado)
+    return c.direccion || o.porPagar
+      ? { texto: 'El pago está registrado. Ahora sigo la entrega.', boton: 'Seguir la entrega' }
+      : { texto: `El pago está registrado. ${cierre}`, boton: 'Ver el retiro' };
   if (o.factura && c.pago === 'credito') return { texto: `Llegó la factura ${o.factura}. Es a crédito: no pagas ahora. ${cierre}`, boton: 'Ver la compra' };
   if (o.estado === 'aceptada') return { texto: `${quien} aceptó la orden. Falta su factura${c.pago === 'credito' ? '' : ' para pagar'}.`, boton: 'Ver la compra' };
   return { texto: `La orden de compra está con ${quien}. Falta que la acepte.`, boton: 'Ver la compra' };

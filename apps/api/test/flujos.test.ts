@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { NestFactory } from '@nestjs/core';
-import type { Comparacion, Cotizacion, EstadoOrden, RecomendacionEnvio, VistaCotizaciones, VistaObra } from '@aswo/contracts';
+import type { Comparacion, Cotizacion, EstadoOrden, RecomendacionEnvio, Retiro, VistaCotizaciones, VistaObra } from '@aswo/contracts';
 import { textoDePdf } from '../src/modules/documentos/infrastructure/pdf.ts';
 import { crearPdf } from './crear-pdf.ts';
 
@@ -64,6 +64,9 @@ const ferreteria = (id: string, name: string) => ({
   can_send: true,
 });
 
+/** Enlace de cada ferretería y la solicitud que le corresponde. */
+const enlaces = new Map<string, string>();
+
 const aswo = await simular(async (q, cuerpo, r) => {
   const ruta = q.url!.split('?')[0]!;
   const formulario = () => new Response(Uint8Array.from(cuerpo), { headers: { 'content-type': q.headers['content-type']! } }).formData();
@@ -94,6 +97,10 @@ const aswo = await simular(async (q, cuerpo, r) => {
       cancelado: false,
     });
     return r(201, { data: { budget_id: id, requests: s.recipients.map((x: { storeId: string }) => ({ store_id: x.storeId })) } });
+  }
+  if (ruta.startsWith('/store-requests/public/')) {
+    const solicitud = enlaces.get(ruta.split('/')[3]!);
+    return solicitud ? r(200, { data: { store_request_id: solicitud } }) : r(404, { message: 'No existe' });
   }
   const [, , id, accion] = ruta.split('/');
   const p = pedidos.get(id!);
@@ -313,15 +320,15 @@ async function contratista() {
       pedir<VistaObra>('PUT', `/obras/${obra}/datos`, { partida, campo, valor, unidad }),
 
     /** Entrega y pago, recomendación y Empezar: salen los dos pedidos, igual que en la pantalla. */
-    async enviar(obra: string, pago: 'contado' | 'credito') {
+    async enviar(obra: string, pago: 'contado' | 'credito', despacho = true) {
       const { pedido, lista } = await pedir<VistaObra>('PUT', `/obras/${obra}/pedido`, {
         comuna: 'Maipú',
-        despacho: true,
+        despacho,
         calle: 'Los Pajaritos 1234',
         fecha: '2099-01-15',
         pago,
       });
-      const { planes } = await pedir<RecomendacionEnvio>('GET', `/envio?comuna=${encodeURIComponent(pedido.comuna!)}&despacho=true&obra=${obra}&pago=${pago}`);
+      const { planes } = await pedir<RecomendacionEnvio>('GET', `/envio?comuna=${encodeURIComponent(pedido.comuna!)}&despacho=${despacho}&obra=${obra}&pago=${pago}`);
       assert.deepEqual(planes.map((p) => p.tipo).sort(), ['calzada', 'rapido']);
       const { partidas } = await pedir<VistaCotizaciones>('GET', `/obras/${obra}/cotizaciones`);
       for (const { tipo, horas, proveedores } of planes) {
@@ -331,7 +338,7 @@ async function contratista() {
           materiales: lista.map(({ clave, cantidad }) => ({ clave, cantidad })),
           proveedores: proveedores.map((p) => p.id),
           nuevos: [],
-          direccion: `${pedido.calle}, ${pedido.comuna}`,
+          direccion: despacho ? `${pedido.calle}, ${pedido.comuna}` : null,
           fecha: pedido.fecha,
           horas,
           notas: null,
@@ -503,6 +510,55 @@ test('«cancela el pedido» en la conversación pregunta, cancela los dos envío
   assert.deepEqual([...pedidos.values()].slice(-2).map((p) => p.cancelado), [true, true]);
   await ana.enviar(obra, 'contado');
   assert.equal((await estados()).filter((e) => e === 'enviada').length, 2);
+});
+
+test('retiro en tienda: la persona elige el día y la ferretería cierra la compra con el código', async () => {
+  anticipoPct = 0;
+  const ana = await contratista();
+  const { id: obra } = await ana.crear('Baño');
+  const lineas = [{ clave: 'a', nombre: 'Cemento 25 kg', unidad: 'un', cantidad: 2, nota: '', referencia: null }];
+  await ana.pedir('PUT', `/obras/${obra}/lista`, { lineas });
+  await ana.enviar(obra, 'contado', false);
+  const { id, p, total } = await ana.aprobar(obra);
+  const programar = (fecha: string) => ana.pedir<Retiro>('PUT', `/cotizaciones/${id}/retiro`, { fecha });
+  await assert.rejects(programar('2099-01-15'), /después del pago/);
+  await ana.pagar(id, total, 'transferencia');
+  proveedor.confirmaPago(p);
+
+  // La ferretería no tiene sesión: entra con su enlace.
+  const token = randomUUID();
+  enlaces.set(token, `of-${[...pedidos].find(([, x]) => x === p)![0]}`);
+  const tienda = async (ruta: string, cuerpo: object) => {
+    const r = await fetch(base + ruta, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(cuerpo) });
+    const texto = await r.text();
+    return { estado: r.status, datos: texto ? JSON.parse(texto) : null };
+  };
+  assert.deepEqual((await tienda('/retiro/ver', { token })).datos, { retiro: null });
+  await assert.rejects(programar('2020-01-01'), /hoy o un día que venga/);
+  const { codigo } = await programar('2099-01-15');
+  assert.match(codigo, /^\d{6}$/);
+  assert.equal((await programar('2099-01-16')).codigo, codigo);
+  // La página de la ferretería sabe el día, no el código.
+  assert.deepEqual((await tienda('/retiro/ver', { token })).datos, { retiro: { fecha: '2099-01-16', retirado: null, bloqueado: false } });
+  assert.deepEqual((await tienda('/retiro/ver', { token: randomUUID() })).datos, { retiro: null });
+  assert.equal((await tienda('/retiro', { token: randomUUID(), codigo })).estado, 404);
+
+  const malo = codigo === '000000' ? '111111' : '000000';
+  const intentos = await Promise.all(Array.from({ length: 8 }, () => tienda('/retiro', { token, codigo: malo })));
+  assert.equal(intentos.filter((x) => /no corresponde/.test(x.datos.message)).length, 5);
+  assert.match((await tienda('/retiro', { token, codigo })).datos.message, /genere otro código/);
+  assert.equal((await tienda('/retiro/ver', { token })).datos.retiro.bloqueado, true);
+  assert.equal(p.recibido, false);
+
+  const nuevo = await programar('2099-01-16');
+  assert.equal(nuevo.intentos, 0);
+  assert.equal((await tienda('/retiro', { token, codigo: nuevo.codigo })).estado, 204);
+  assert.equal(p.recibido, true);
+  assert.equal((await tienda('/retiro', { token, codigo: nuevo.codigo })).estado, 204);
+  assert.ok((await tienda('/retiro/ver', { token })).datos.retiro.retirado);
+  const [resumen] = await ana.pedir<Array<{ compra: string }>>('GET', '/obras');
+  assert.equal(resumen!.compra, 'recibida');
+  assert.match((await ana.ver(obra)).mensajes.filter((m) => m.hito).at(-1)!.texto, /validó tu código: el pedido quedó retirado/);
 });
 
 test('especificación sin plano, a crédito: lee, cubica una partida, cotiza y confirma', async () => {

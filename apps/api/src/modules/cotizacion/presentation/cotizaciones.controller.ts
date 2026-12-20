@@ -9,6 +9,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Put,
   Query,
   UploadedFile,
   UseInterceptors,
@@ -17,14 +18,17 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import {
   ElegirOferta,
   PedirCotizacion,
+  ProgramarRetiro,
   RecomendarEnvio,
   RegistrarPago,
   RegistrarRecepcion,
+  ValidarRetiro,
+  VerRetiro,
   type Usuario,
 } from '@aswo/contracts';
 import { ErrorNegocio } from '../../../shared/error-negocio.ts';
 import { validar } from '../../../shared/validar.ts';
-import { Quien } from '../../cuentas/presentation/sesion.guard.ts';
+import { Publico, Quien } from '../../cuentas/presentation/sesion.guard.ts';
 import { Cotizaciones } from '../application/cotizaciones.ts';
 
 /** Tope de ASWO para un comprobante. */
@@ -108,6 +112,27 @@ export class CotizacionesController {
   @HttpCode(204)
   recibir(@Quien() quien: Usuario, @Param('id', ParseUUIDPipe) id: string, @Body() cuerpo: unknown) {
     return this.cotizaciones.registrarRecepcion(quien, id, validar(RegistrarRecepcion, cuerpo).nota);
+  }
+
+  @Put('cotizaciones/:id/retiro')
+  programarRetiro(@Quien() quien: Usuario, @Param('id', ParseUUIDPipe) id: string, @Body() cuerpo: unknown) {
+    return this.cotizaciones.programarRetiro(quien, id, validar(ProgramarRetiro, cuerpo).fecha);
+  }
+
+  // Los usa la página de la ferretería. Por POST: el token no debe quedar en la dirección ni en los registros.
+  @Publico()
+  @Post('retiro/ver')
+  @HttpCode(200)
+  async verRetiro(@Body() cuerpo: unknown) {
+    return { retiro: await this.cotizaciones.verRetiro(validar(VerRetiro, cuerpo).token) };
+  }
+
+  @Publico()
+  @Post('retiro')
+  @HttpCode(204)
+  validarRetiro(@Body() cuerpo: unknown) {
+    const { token, codigo } = validar(ValidarRetiro, cuerpo);
+    return this.cotizaciones.validarRetiro(token, codigo);
   }
 
   @Delete('cotizaciones/:id')

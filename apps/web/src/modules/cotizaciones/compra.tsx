@@ -1,11 +1,11 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Check, ExternalLink, FileText, Upload } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { faltaParaRecibir, numeroOrden, type EstadoOrden } from '@aswo/contracts';
+import { faltaParaRecibir, MAX_INTENTOS_RETIRO, numeroOrden, type EstadoOrden } from '@aswo/contracts';
 import { api } from '../../lib/api';
-import { pesos } from '../../ui/formato';
-import { Aviso, Boton, CAJA, Cargando, CASILLA, TARJETA, Ventana } from '../../ui/piezas';
+import { dia, pesos } from '../../ui/formato';
+import { Aviso, Boton, CAJA, Campo, Cargando, CASILLA, TARJETA, Ventana } from '../../ui/piezas';
 import { claveCotizaciones, useOrden, type SolicitudVista } from '../obras/flujo';
 import { cuando, SinActualizar } from './solicitud';
 
@@ -157,6 +157,75 @@ function Recibir({ c, listo }: { c: SolicitudVista; listo: () => Promise<unknown
   );
 }
 
+const hoy = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
+
+/** La persona elige el día y muestra el código. La ferretería lo ingresa en su enlace y la compra se cierra sola. */
+function Retirar({ c, listo }: { c: SolicitudVista; listo: () => Promise<unknown> }) {
+  const retiro = c.compra!.retiro;
+  const bloqueado = Boolean(retiro && retiro.intentos >= MAX_INTENTOS_RETIRO);
+  const [cambiando, setCambiando] = useState(false);
+  const programar = useMutation({
+    mutationFn: (fecha: string) => api.programarRetiro(c.id, fecha),
+    onSuccess: async () => {
+      await listo();
+      setCambiando(false);
+    },
+  });
+  // La ferretería valida desde su página: aquí se pregunta seguido para mostrarlo al tiro.
+  const cache = useQueryClient();
+  const espera = Boolean(retiro);
+  useEffect(() => {
+    if (!espera) return;
+    const reloj = setInterval(() => void cache.invalidateQueries({ queryKey: ['cotizaciones'] }), 10_000);
+    return () => clearInterval(reloj);
+  }, [cache, espera]);
+  return (
+    <div className="space-y-3">
+      {retiro && !bloqueado && !cambiando ? (
+        <div className="space-y-2 rounded-lg bg-acento-fondo p-4">
+          <p>
+            Retiras el <strong>{dia(retiro.fecha)}</strong> en {c.compra!.oferta.proveedor}. Muestra este código cuando te
+            entreguen los materiales:
+          </p>
+          <p className="text-3xl font-bold tracking-[0.25em] tabular-nums select-all">{retiro.codigo}</p>
+          <p className="text-tenue">La ferretería lo ingresa en su enlace y la compra se cierra sola. No lo entregues antes.</p>
+          <Boton estilo="borde" onClick={() => setCambiando(true)}>
+            Cambiar el día
+          </Boton>
+        </div>
+      ) : (
+        <form
+          className="space-y-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            programar.mutate(String(new FormData(e.currentTarget).get('fecha')));
+          }}
+        >
+          {bloqueado ? (
+            <p className="text-acento-texto">La ferretería probó demasiados códigos equivocados. Genera uno nuevo.</p>
+          ) : null}
+          <Campo
+            etiqueta="¿Qué día lo retiras?"
+            name="fecha"
+            type="date"
+            required
+            min={hoy()}
+            defaultValue={retiro && retiro.fecha >= hoy() ? retiro.fecha : hoy()}
+          />
+          <Aviso error={programar.error} />
+          <Boton type="submit" estilo="marca" cargando={programar.isPending} className="w-full sm:w-auto">
+            {retiro && !bloqueado ? 'Guardar el día' : 'Obtener código de retiro'}
+          </Boton>
+        </form>
+      )}
+      <details>
+        <summary className="min-h-11 cursor-pointer py-2.5 text-tenue">¿Ya lo retiraste y la ferretería no ingresó el código?</summary>
+        <Recibir c={c} listo={listo} />
+      </details>
+    </div>
+  );
+}
+
 /** Desde la orden de compra hasta que el pedido llega. */
 export function TarjetaCompra({ obra, c }: { obra: string | null; c: SolicitudVista }) {
   const cache = useQueryClient();
@@ -272,15 +341,12 @@ export function TarjetaCompra({ obra, c }: { obra: string | null; c: SolicitudVi
           ))}
           {recibida ? (
             <p className="break-words text-tenue">
-              Recibido por {recibida.por}, {cuando(recibida.fecha)}.{recibida.nota ? ` ${recibida.nota}` : ''}
+              {c.direccion ? 'Recibido por' : 'Retiro confirmado por'} {recibida.por}, {cuando(recibida.fecha)}.{recibida.nota ? ` ${recibida.nota}` : ''}
             </p>
           ) : !orden || !aceptada ? null : porRecibir ? (
             <p className="text-tenue">{porRecibir}</p>
           ) : (
-            <>
-              {c.direccion ? null : <p className="text-tenue">Cuando retires los materiales, confírmalo aquí para cerrar la compra.</p>}
-              <Recibir c={c} listo={actualizar} />
-            </>
+            c.direccion ? <Recibir c={c} listo={actualizar} /> : <Retirar c={c} listo={actualizar} />
           )}
         </Etapa>
       </ol>
