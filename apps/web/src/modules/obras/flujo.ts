@@ -74,9 +74,11 @@ function pasoCompra(c: SolicitudVista, o: EstadoOrden | undefined): Omit<Paso, '
   if (o.porPagar) return { texto: `Llegó la factura ${o.factura ?? ''} de ${quien}. Toca pagar ${pesos(o.porPagar.monto)}.`, boton: 'Ver cómo pagar' };
   if (compra!.recibida) return { texto: `Compra terminada: recibiste el pedido de ${quien}.`, boton: 'Ver el resumen' };
   const ultimo = o.entrega?.at(-1);
-  if (ultimo && o.factura) return { texto: `${quien} informó: ${ultimo.nombre.toLowerCase()}. Confirma cuando te llegue.`, boton: 'Seguir la entrega' };
+  const cierre = c.direccion ? 'Confirma cuando te llegue.' : 'Confirma cuando lo retires.';
+  if (ultimo && o.factura) return { texto: `${quien} informó: ${ultimo.nombre.toLowerCase()}. ${cierre}`, boton: 'Seguir la entrega' };
   if ((o.pagos ?? compra!.pagos).length || o.pagado) return { texto: 'El pago está registrado. Ahora sigo la entrega.', boton: 'Seguir la entrega' };
-  if (o.estado === 'aceptada') return { texto: `${quien} aceptó la orden. Falta su factura para pagar.`, boton: 'Ver la compra' };
+  if (o.factura && c.pago === 'credito') return { texto: `Llegó la factura ${o.factura}. Es a crédito: no pagas ahora. ${cierre}`, boton: 'Ver la compra' };
+  if (o.estado === 'aceptada') return { texto: `${quien} aceptó la orden. Falta su factura${c.pago === 'credito' ? '' : ' para pagar'}.`, boton: 'Ver la compra' };
   return { texto: `La orden de compra está con ${quien}. Falta que la acepte.`, boton: 'Ver la compra' };
 }
 
@@ -172,7 +174,7 @@ export function useFlujo(obra: VistaObra) {
       especificacion: obra.avance.listaPara !== null,
       pedido: envio.length > 0,
       ofertas: Boolean(compra),
-      compra: Boolean(compra?.recibida && ((orden?.pagos ?? compra.pagos).length || orden?.pagado)),
+      compra: Boolean(compra?.recibida && (comprada?.pago === 'credito' || (orden?.pagos ?? compra.pagos).length || orden?.pagado)),
     } satisfies Record<Panel, boolean>,
   };
 }

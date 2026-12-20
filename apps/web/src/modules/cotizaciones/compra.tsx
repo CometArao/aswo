@@ -128,6 +128,10 @@ function Pagar({ c, orden, listo }: { c: SolicitudVista; orden: EstadoOrden; lis
   );
 }
 
+/** A crédito no hay nada que pagar aquí: con la factura, ASWO la da por autorizada. */
+export const aCredito = (c: Pick<SolicitudVista, 'pago'>, orden: EstadoOrden | undefined) =>
+  c.pago === 'credito' && Boolean(orden?.factura) && !orden?.porPagar;
+
 function Recibir({ c, listo }: { c: SolicitudVista; listo: () => Promise<unknown> }) {
   const recibir = useMutation({ mutationFn: (nota: string | null) => api.recibir(c.id, nota), onSuccess: listo });
   return (
@@ -142,12 +146,12 @@ function Recibir({ c, listo }: { c: SolicitudVista; listo: () => Promise<unknown
         name="nota"
         maxLength={500}
         aria-label="Nota de la recepción"
-        placeholder="¿Llegó todo bien? (opcional)"
+        placeholder={c.direccion ? '¿Llegó todo bien? (opcional)' : '¿Estaba todo bien? (opcional)'}
         className={`${CAJA} h-11`}
       />
       <Aviso error={recibir.error} />
       <Boton type="submit" estilo="marca" cargando={recibir.isPending} className="w-full sm:w-auto">
-        Confirmar que llegó
+        {c.direccion ? 'Confirmar que llegó' : 'Confirmar que lo retiré'}
       </Boton>
     </form>
   );
@@ -240,7 +244,13 @@ export function TarjetaCompra({ obra, c }: { obra: string | null; c: SolicitudVi
           ) : null}
         </Etapa>
         <Etapa titulo={orden?.factura ? `Factura ${orden.factura}` : 'Factura del proveedor'} hecha={Boolean(orden?.factura)} />
-        <Etapa titulo="Pago" hecha={pagada}>
+        <Etapa titulo={c.pago === 'credito' ? 'Pago a crédito' : 'Pago'} hecha={pagada || aCredito(c, orden)}>
+          {aCredito(c, orden) && !pagada ? (
+            <p>
+              No tienes que pagar ahora. Le pagas {pesos(oferta.total)} a {oferta.proveedor} directamente, en el plazo que
+              acordaron.
+            </p>
+          ) : null}
           {pagos.map((p) => (
             <p key={p.tipo} className="text-tenue">
               {NOMBRE_PAGO[p.tipo]} de {pesos(p.monto)}
@@ -250,7 +260,7 @@ export function TarjetaCompra({ obra, c }: { obra: string | null; c: SolicitudVi
           ))}
           {orden?.pagado ? <p className="text-tenue">El proveedor confirmó {pesos(orden.pagado)}.</p> : null}
           {orden?.porPagar ? <Pagar key={orden.porPagar.tipo} c={c} orden={orden} listo={actualizar} /> : null}
-          {orden && !orden.factura && !pagos.length ? <p className="text-tenue">Se paga cuando llegue la factura.</p> : null}
+          {orden && !orden.factura && !pagos.length ? <p className="text-tenue">{c.pago === 'credito' ? 'Es a crédito: queda autorizado con la factura.' : 'Se paga cuando llegue la factura.'}</p> : null}
         </Etapa>
         <Etapa titulo={c.direccion ? 'Entrega' : 'Retiro en tienda'} hecha={Boolean(recibida)}>
           {c.direccion ? <p className="break-words text-tenue">{c.direccion}</p> : null}
@@ -267,7 +277,10 @@ export function TarjetaCompra({ obra, c }: { obra: string | null; c: SolicitudVi
           ) : !orden || !aceptada ? null : porRecibir ? (
             <p className="text-tenue">{porRecibir}</p>
           ) : (
-            <Recibir c={c} listo={actualizar} />
+            <>
+              {c.direccion ? null : <p className="text-tenue">Cuando retires los materiales, confírmalo aquí para cerrar la compra.</p>}
+              <Recibir c={c} listo={actualizar} />
+            </>
           )}
         </Etapa>
       </ol>

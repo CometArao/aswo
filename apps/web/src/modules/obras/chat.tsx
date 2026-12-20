@@ -845,7 +845,6 @@ function LoQueSigue({
     aqui && recomendar ? { texto: 'Cambiar los datos', panel: 'pedido' as const } : null,
     paso.panel === 'pedido' && lugar.panel !== 'materiales' ? { texto: 'Agregar materiales', panel: 'materiales' as const } : null,
     paso.panel === 'ofertas' && lugar.panel !== 'pedido' ? { texto: 'Ver el pedido', panel: 'pedido' as const } : null,
-    paso.panel === 'compra' && lugar.panel !== 'ofertas' ? { texto: 'Ver las ofertas', panel: 'ofertas' as const } : null,
   ].filter((x) => x !== null);
   if (pidiendo) {
     return (

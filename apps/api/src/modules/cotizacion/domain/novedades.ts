@@ -113,7 +113,7 @@ export function hechosDeCompra(
     const pago = orden.porPagar
       ? ` Toca pagar ${pesos(orden.porPagar.monto)}.`
       : c.pago === 'credito'
-        ? ' Es a crédito: se paga después.'
+        ? ' Es a crédito: no tienes que pagar ahora. Cuando tengas los materiales, confírmalo en la compra.'
         : '';
     hechos.push(hecho(`factura:${orden.factura}`, `${quien} subió la factura ${orden.factura}.${pago}`));
   } else if (orden.estado === 'aceptada') {
