@@ -43,15 +43,35 @@ function itemsDeHoja(h: HojaItemizado): ItemPresupuesto[] {
     if (!col) continue;
     return h.filas.slice(i + 1).flatMap((f, j) => {
       const codigo = String(f[col.codigo] ?? '').trim().replace(/\.$/, '');
-      const cantidad = numero(f[col.cantidad] ?? null);
+      const leida = numero(f[col.cantidad] ?? null);
+      const cantidad = leida !== null && leida > 0 ? leida : null;
       const descripcion = String(f[col.descripcion] ?? '').trim();
-      if (!CODIGO.test(codigo) || cantidad === null || cantidad <= 0 || descripcion.length < 2) return [];
       const unidad = col.unidad >= 0 ? String(f[col.unidad] ?? '').trim() || null : null;
+      // Sin cantidad vale si trae unidad: es una partida por completar. Sin ninguna de las dos es un título.
+      if (!CODIGO.test(codigo) || descripcion.length < 2 || (cantidad === null && !unidad)) return [];
       return [{ codigo, descripcion: descripcion.slice(0, 200), unidad, cantidad, hoja: h.nombre, fila: i + j + 2 }];
     });
   }
   return [];
 }
+
+/** Títulos de capítulo: «3.0 CAMARINES», sin unidad ni cantidad. */
+export function capitulosDe(hojas: HojaItemizado[]): Record<string, string> {
+  const r: Record<string, string> = {};
+  for (const h of hojas) {
+    const i = h.filas.slice(0, 40).findIndex((f) => columnas(f ?? []));
+    const col = i < 0 ? null : columnas(h.filas[i]!);
+    if (!col) continue;
+    for (const f of h.filas.slice(i + 1)) {
+      const n = /^(\d+)(?:\.0*)?$/.exec(String(f[col.codigo] ?? '').trim())?.[1];
+      const titulo = String(f[col.descripcion] ?? '').trim();
+      if (n && titulo.length > 1 && !(numero(f[col.cantidad] ?? null) ?? 0)) r[n] ??= titulo.slice(0, 120);
+    }
+  }
+  return r;
+}
+
+const conCantidad = (items: ItemPresupuesto[]) => items.filter((i) => i.cantidad !== null).length;
 
 /**
  * Busca la hoja del itemizado: la que tiene columnas de código y cantidad. Si hay varias
@@ -64,6 +84,7 @@ export function leerItemizado(hojas: HojaItemizado[]): ItemPresupuesto[] {
     .sort(
       (a, b) =>
         Number(/presupuesto|itemizado/i.test(b.h.nombre)) - Number(/presupuesto|itemizado/i.test(a.h.nombre)) ||
+        conCantidad(b.items) - conCantidad(a.items) ||
         b.items.length - a.items.length,
     );
   return candidatas[0]?.items ?? [];
@@ -124,10 +145,10 @@ export function cruzarItemizado(partidas: Partida[], items: ItemPresupuesto[]) {
   return { pares, sinPartida: items.filter((i) => !usados.has(i)) };
 }
 
-const UNIDADES: Record<string, string> = { m2: 'm²', mt2: 'm²', m3: 'm³', mt3: 'm³', ml: 'ml', un: 'un', u: 'un', und: 'un', gl: 'gl' };
+const UNIDADES: Record<string, string> = { m2: 'm²', mt2: 'm²', m3: 'm³', mt3: 'm³', ml: 'ml', un: 'un', u: 'un', und: 'un', gl: 'gl', gastosgenerales: 'gl' };
 const unidadFicha = (u: string | null) => (u ? (UNIDADES[simple(u).replace(/[.\s]/g, '')] ?? u) : null);
 
-function alternativa(item: ItemPresupuesto, archivo: string): Alternativa {
+function alternativa(item: ItemPresupuesto & { cantidad: number }, archivo: string): Alternativa {
   return {
     valor: item.cantidad,
     unidad: unidadFicha(item.unidad),
@@ -151,7 +172,13 @@ function cantidadNueva(actual: Dato, nueva: Alternativa): { dato: Dato; resultad
  * desde el itemizado. Un número distinto al del documento queda como conflicto para que
  * la persona elija.
  */
-export function aplicarItemizado(ficha: Ficha, items: ItemPresupuesto[], archivo: string, fecha: string) {
+export function aplicarItemizado(
+  ficha: Ficha,
+  items: ItemPresupuesto[],
+  archivo: string,
+  fecha: string,
+  capitulos: Record<string, string> = {},
+) {
   let base = ficha;
   let creadas = 0;
   if (!ficha.partidas.length) {
@@ -167,8 +194,14 @@ export function aplicarItemizado(ficha: Ficha, items: ItemPresupuesto[], archivo
   const partidas = base.partidas.map((p) => {
     const par = porCodigo.get(p.codigo);
     if (!par) return p;
-    const { dato, resultado } = cantidadNueva(p.datos.cantidad, alternativa(par.item, archivo));
-    asignadas.push({ partida: p.codigo, item: par.item, por: par.por, resultado });
+    const { cantidad } = par.item;
+    const item = { ...par.item, unidad: unidadFicha(par.item.unidad) };
+    if (cantidad === null) {
+      asignadas.push({ partida: p.codigo, item, por: par.por, resultado: 'sin_cantidad' });
+      return p;
+    }
+    const { dato, resultado } = cantidadNueva(p.datos.cantidad, alternativa({ ...par.item, cantidad }, archivo));
+    asignadas.push({ partida: p.codigo, item, por: par.por, resultado });
     return { ...p, datos: { ...p.datos, cantidad: dato } };
   });
   const guardado: ItemizadoGuardado = {
@@ -178,6 +211,22 @@ export function aplicarItemizado(ficha: Ficha, items: ItemPresupuesto[], archivo
     asignadas,
     sinPartida: sinPartida.slice(0, MAX_SIN_PARTIDA),
     creadas,
+    capitulos,
   };
   return { ficha: { ...base, partidas }, itemizado: guardado };
+}
+
+/**
+ * La especificación se terminó de leer después del itemizado: manda su lista de partidas. Las que
+ * creó el itemizado y nadie completó salen, y sus cantidades se vuelven a poner.
+ */
+export function reaplicarItemizado(anterior: Ficha, g: ItemizadoGuardado) {
+  const suyas = g.creadas ? new Set(g.asignadas.map((a) => a.partida)) : new Set<string>();
+  const deLaPersona = (d: Dato) => d.estado === 'confirmado';
+  const previa = { ...anterior, partidas: anterior.partidas.filter((p) => !suyas.has(p.codigo) || Object.values(p.datos).some(deLaPersona)) };
+  const items = [...g.asignadas.map((a) => a.item), ...g.sinPartida];
+  return {
+    previa,
+    en: (ficha: Ficha) => aplicarItemizado(ficha, items, g.archivo, g.fecha, g.capitulos),
+  };
 }

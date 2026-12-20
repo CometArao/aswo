@@ -190,6 +190,16 @@ export class ObrasController {
     return this.obras.pasarPlanosALista(quien, id);
   }
 
+  @Post(':id/planos/cantidades')
+  usarCantidadesDePlano(@Quien() quien: Usuario, @Param('id', ParseUUIDPipe) id: string) {
+    return this.obras.usarCantidadesDePlano(quien, id);
+  }
+
+  @Post(':id/especificacion/lista')
+  pasarEspecificacionALista(@Quien() quien: Usuario, @Param('id', ParseUUIDPipe) id: string) {
+    return this.obras.pasarEspecificacionALista(quien, id);
+  }
+
   @Get(':id')
   ver(@Quien() quien: Usuario, @Param('id', ParseUUIDPipe) id: string) {
     return this.obras.ver(quien, id);

@@ -94,6 +94,23 @@ export function licitacionCerrada(l: Pick<VistaLicitacion, 'estado' | 'cierre'>,
     : null;
 }
 
+const raices = (t: string) =>
+  new Set(t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().split(/[^a-z0-9]+/).filter((p) => p.length > 3));
+
+/**
+ * La licitación pide la obra completa en un solo ítem («1 Unidad» con el nombre del proyecto).
+ * Ese ítem no es un material ni una partida: lo que hay que comprar está en los adjuntos.
+ */
+export function pideObraCompleta(l: Pick<VistaLicitacion, 'nombre' | 'items'>): boolean {
+  const [item, ...otros] = l.items;
+  if (!item || otros.length || (item.cantidad ?? 1) !== 1) return false;
+  const obra = raices(l.nombre);
+  const detalle = raices(item.detalle ?? item.descripcion);
+  const comunes = [...detalle].filter((p) => obra.has(p)).length;
+  const servicio = /construcci|remodelaci|\bobras?\b|reparaci|mantenimiento de edific|contratista/i.test(item.descripcion);
+  return comunes >= 3 && comunes / Math.min(obra.size, detalle.size) >= 0.6 ? true : servicio && /^(unidad|un|global|gl)?$/i.test(item.unidad ?? '');
+}
+
 export const DOCUMENTOS_VACIOS: DocumentosLicitacion = { administrativos: [], tecnicos: [], economicos: [], contratar: [] };
 
 /** Lo que la persona eligió hacer con la licitación al crear la obra. */

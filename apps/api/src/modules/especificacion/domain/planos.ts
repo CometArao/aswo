@@ -8,9 +8,9 @@ import {
   type LecturaPlanos,
   type Valores,
 } from '@aswo/core';
-import type { Ficha, LineaLista, MaterialPlano, ParametroPlano, VistaPlanos } from '@aswo/contracts';
+import type { AnalisisEett, Ficha, LineaLista, MaterialPlano, ParametroPlano, VistaItemizado, VistaPlanos } from '@aswo/contracts';
 import { ErrorNegocio } from '../../../shared/error-negocio.ts';
-import { cruzar } from './cruce.ts';
+import { cruzar, cruzarRecintos } from './cruce.ts';
 
 /** Lo que se guarda de los planos de una obra. Los archivos no se guardan: solo lo medido. */
 export interface PlanosGuardados extends LecturaPlanos {
@@ -23,10 +23,10 @@ const CLAVES = new Set<string>(PARAMETROS.map((p) => p.clave));
 
 export function leerPlanos(archivos: Array<{ nombre: string; texto: string }>, ahora: string): PlanosGuardados {
   const lectura = medirPlanos(archivos);
-  if (lectura.laminas.every((l) => l.tipo === 'otra')) {
+  if (!lectura.recintos && lectura.laminas.every((l) => l.tipo === 'otra')) {
     throw new ErrorNegocio(
       'invalido',
-      'No encontré planta, estructura ni corte en los DXF. Revisa que las capas sigan la norma del proyecto (A-TABIQUE, E-MURO…).',
+      'No encontré planta, estructura ni corte, ni recintos con su superficie escrita (como «BAÑO 12,5 m2»). Puedes escribir las cantidades en la ficha.',
     );
   }
   return { ...lectura, cambios: {}, subidos: ahora };
@@ -55,6 +55,7 @@ const nombreEnLista = (m: MaterialPlano) => (m.envase ? `${m.nombre} (${m.envase
 const num = (n: number) => n.toLocaleString('es-CL', { maximumFractionDigits: 2 });
 
 export function lineasDesdePlanos(p: PlanosGuardados): LineaLista[] {
+  if (p.recintos) return [];
   const materiales = totalMateriales(cubicarPlanos(valores(p)));
   return materiales.map((m) => ({
     clave: claveDe(m.nombre),
@@ -66,8 +67,38 @@ export function lineasDesdePlanos(p: PlanosGuardados): LineaLista[] {
   }));
 }
 
-export function vistaPlanos(p: PlanosGuardados | null | undefined, lista: LineaLista[], ficha: Ficha): VistaPlanos | null {
+/** Títulos de los capítulos, de la especificación o del itemizado. */
+function capitulosDeObra(analisis?: AnalisisEett | null, itemizado?: VistaItemizado | null): Record<string, string> {
+  const r: Record<string, string> = { ...itemizado?.capitulos };
+  for (const x of analisis?.partidas ?? []) {
+    const n = x.capituloCodigo?.split('.')[0];
+    if (n && x.capituloTitulo) r[n] = x.capituloTitulo;
+  }
+  return r;
+}
+
+export function vistaPlanos(
+  p: PlanosGuardados | null | undefined,
+  lista: LineaLista[],
+  ficha: Ficha,
+  analisis?: AnalisisEett | null,
+  itemizado?: VistaItemizado | null,
+): VistaPlanos | null {
   if (!p) return null;
+  if (p.recintos) {
+    const unidades = new Map(itemizado?.asignadas.map((a) => [a.partida, a.item.unidad]));
+    return {
+      laminas: p.laminas,
+      parametros: [],
+      avisos: p.avisos,
+      partidas: [],
+      materiales: [],
+      margen: MARGEN_PLANOS,
+      cruces: cruzarRecintos(ficha, p.recintos, capitulosDeObra(analisis, itemizado), unidades),
+      enLista: 0,
+      recintos: p.recintos,
+    };
+  }
   const v = valores(p);
   const completos = completarValores(v);
   const medidas = new Map(p.medidas.map((m) => [m.clave as string, m]));

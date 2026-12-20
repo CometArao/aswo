@@ -45,7 +45,7 @@ export interface CrucePlano {
   /** Código de la partida en la especificación. */
   partida: string;
   nombre: string;
-  /** Partida medida en el plano. */
+  /** Partida medida en el plano, o los recintos que la forman. */
   plano: string;
   cantidad: number;
   unidad: string;
@@ -67,6 +67,8 @@ export interface VistaPlanos {
   cruces: CrucePlano[];
   /** Cuántos de esos materiales ya están en la lista con la cantidad de hoy. */
   enLista: number;
+  /** Superficies escritas en el plano. Con ellas no se miden muros ni losas. */
+  recintos?: Array<{ nombre: string; area: number; plano: string }>;
 }
 
 export const CambioParametroPlano = z.object({

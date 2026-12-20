@@ -205,16 +205,25 @@ const CRUCE: Record<CrucePlano['estado'], { texto: string; clase: string }> = {
 };
 
 /** La especificación dice qué y el plano cuánto: aquí se juntan. La persona decide si usa la medida. */
-function Cruces({ obra, cruces }: { obra: string; cruces: CrucePlano[] }) {
+function Cruces({ obra, cruces, detalle = false }: { obra: string; cruces: CrucePlano[]; detalle?: boolean }) {
+  const todas = useCambiarObra(obra, () => api.usarCantidadesDePlano(obra));
+  const faltan = cruces.filter((c) => c.estado === 'falta').length;
   const usar = useCambiarObra(obra, (c: CrucePlano) =>
     api.guardarDato(obra, { partida: c.partida, campo: 'cantidad', valor: c.cantidad, unidad: c.unidad }),
   );
   return (
     <section className="space-y-2 rounded-xl border border-borde p-3">
-      <h4 className="text-sm font-bold text-marca">Coinciden con tu especificación</h4>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h4 className="text-sm font-bold text-marca">Coinciden con tu especificación</h4>
+        {faltan > 1 ? (
+          <Boton estilo="marca" cargando={todas.isPending} onClick={() => todas.mutate(undefined)}>
+            Usar las {faltan} cantidades
+          </Boton>
+        ) : null}
+      </div>
       <ul className="divide-y divide-borde/60">
         {cruces.map((c) => (
-          <li key={c.plano} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-2.5 text-sm">
+          <li key={`${c.partida}-${c.plano}`} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-2.5 text-sm">
             <div className="min-w-0 flex-1">
               <p className="font-semibold break-words">
                 <span className="mr-1.5 text-xs font-bold text-tenue">{c.partida}</span>
@@ -224,6 +233,7 @@ function Cruces({ obra, cruces }: { obra: string; cruces: CrucePlano[] }) {
                 {CRUCE[c.estado].texto}
                 {c.enFicha ? `: ${c.enFicha}` : ''}
               </p>
+              {detalle ? <p className="text-xs text-tenue">{c.plano}</p> : null}
             </div>
             {c.estado === 'calza' ? (
               <strong className="whitespace-nowrap tabular-nums">
@@ -237,7 +247,7 @@ function Cruces({ obra, cruces }: { obra: string; cruces: CrucePlano[] }) {
           </li>
         ))}
       </ul>
-      <Aviso error={usar.error} />
+      <Aviso error={usar.error ?? todas.error} />
     </section>
   );
 }
@@ -261,12 +271,49 @@ export function PanelPlanos({ obra, seguir }: { obra: VistaObra; seguir?: () => 
             <h3 className="font-bold text-marca">Cubica con los planos</h3>
             <p className="text-tenue">
               Sube la planta de arquitectura, la de estructura y el corte en DXF o DWG. Mido muros, losas, tabiques y recintos
-              con código, sin IA, y calculo los materiales con un margen único de 5 %.
+              con código, sin IA, y calculo los materiales con un margen único de 5 %. Si el plano trae la superficie escrita en
+              cada recinto, completo con ella las partidas de piso y cielo.
             </p>
           </div>
         </div>
         {fallo ? <Aviso error={`No se pudieron medir los planos: ${fallo}`} /> : null}
         <SubirPlanos obra={obra.id} hay={false} />
+      </section>
+    );
+  }
+
+  if (planos.recintos) {
+    return (
+      <section className={`${TARJETA} space-y-4 p-5`}>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-marca text-acento">
+              <Ruler size={20} aria-hidden />
+            </span>
+            <div className="space-y-1">
+              <h3 className="font-bold text-marca">Superficies del plano</h3>
+              <p className="text-sm text-tenue">
+                Leí {planos.recintos.length} recintos con su superficie escrita. Sirven para piso y cielo, medidos en planta;
+                muros, paneles y artefactos los completas tú.
+              </p>
+            </div>
+          </div>
+          <SubirPlanos obra={obra.id} hay />
+        </div>
+        <ul className="flex flex-wrap gap-1.5" aria-label="Recintos">
+          {planos.recintos.map((r) => (
+            <li key={`${r.nombre}-${r.area}`} className="rounded-full border border-borde bg-suave px-2.5 py-1 text-xs">
+              {r.nombre} <strong className="tabular-nums">{n(r.area)} m²</strong>
+            </li>
+          ))}
+        </ul>
+        {planos.cruces.length ? (
+          <Cruces obra={obra.id} cruces={planos.cruces} detalle />
+        ) : (
+          <p className="text-sm text-tenue">
+            Sube la especificación o el itemizado para saber a qué partidas van estas superficies.
+          </p>
+        )}
       </section>
     );
   }

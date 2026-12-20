@@ -2,6 +2,8 @@ import { useMutation } from '@tanstack/react-query';
 import {
   ArrowRight,
   CalendarClock,
+  CircleCheck,
+  CircleDashed,
   ClipboardList,
   ExternalLink,
   FileStack,
@@ -15,7 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { useState, type DragEvent, type FormEvent } from 'react';
-import { codigoLicitacion, enlaceFicha, licitacionCerrada, type VistaLicitacion, type VistaObra } from '@aswo/contracts';
+import { codigoLicitacion, enlaceFicha, licitacionCerrada, pideObraCompleta, type VistaLicitacion, type VistaObra } from '@aswo/contracts';
 import { api } from '../../lib/api';
 import { numero } from '../../ui/formato';
 import { Aviso, Boton, CAJA, TARJETA } from '../../ui/piezas';
@@ -49,7 +51,7 @@ export interface ArchivoLicitacion {
 
 const DESTINOS: Record<Destino, string> = {
   especificacion: 'Especificación técnica (leo partidas y materiales)',
-  itemizado: 'Itemizado (cantidades por partida)',
+  itemizado: 'Itemizado (unidad y cantidad por partida)',
   planos: 'Plano (mido las superficies)',
   antecedente: 'Bases o formulario (no se usa para comprar)',
   no: 'No se puede usar',
@@ -511,7 +513,9 @@ export function DesdeLicitacion({
               <p className="text-xs text-tenue">
                 {et
                   ? 'Las partidas salen de la especificación; los ítems quedan en la tarjeta de la licitación.'
-                  : l.items.length > MAX_ITEMS_OBRA
+                  : pideObraCompleta(l)
+                    ? 'Pide la obra completa en un solo ítem: suma la especificación, el itemizado y los planos, ahora o después.'
+                    : l.items.length > MAX_ITEMS_OBRA
                     ? `Pasan los primeros ${MAX_ITEMS_OBRA} ítems como partidas; el resto lo sumas en la ficha.`
                     : 'Cada ítem queda como partida, con su cantidad. Los archivos también se pueden sumar después.'}
               </p>
@@ -526,6 +530,41 @@ export function DesdeLicitacion({
 
 // ── La licitación dentro de la obra ──────────────────────────────────────────
 
+/** La obra completa en un ítem no dice qué comprar: lo dicen tres de los adjuntos. */
+function ArchivosQueFaltan({ obra }: { obra: VistaObra }) {
+  const archivos: Array<[boolean, string, string]> = [
+    [obra.paginas > 0, 'Especificación técnica (PDF)', 'De aquí salen las partidas, los materiales y sus marcas.'],
+    [Boolean(obra.itemizado), 'Itemizado (Excel)', 'Da la unidad de cada partida, aunque venga sin cantidades.'],
+    [Boolean(obra.planos), 'Planos (DWG o DXF)', 'De aquí salen las superficies.'],
+  ];
+  return (
+    <div className="space-y-3 rounded-xl bg-acento-fondo p-4 text-sm">
+      <p>
+        <strong>Esta licitación pide la obra completa en un solo ítem.</strong> Para saber qué comprar necesito estos archivos
+        de sus adjuntos:
+      </p>
+      <ul className="space-y-2">
+        {archivos.map(([listo, nombre, para]) => (
+          <li key={nombre} className="flex items-start gap-2">
+            {listo ? (
+              <CircleCheck size={16} className="mt-0.5 shrink-0 text-emerald-700" aria-label="Listo" />
+            ) : (
+              <CircleDashed size={16} className="mt-0.5 shrink-0 text-tenue" aria-label="Falta" />
+            )}
+            <span>
+              <strong>{nombre}.</strong> {para}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="text-xs text-tenue">
+        Las bases administrativas te sirven para preparar la oferta. Para comprar materiales no hacen falta, ni tampoco los
+        decretos o la disponibilidad presupuestaria.
+      </p>
+    </div>
+  );
+}
+
 /** Tarjeta de la licitación en la obra: lo que pide el portal y atajos para usarlo. */
 export function PanelLicitacion({ obra }: { obra: VistaObra }) {
   const l = obra.licitacion;
@@ -536,6 +575,7 @@ export function PanelLicitacion({ obra }: { obra: VistaObra }) {
   const codigos = new Set(obra.ficha.partidas.map((p) => p.codigo));
   const yaComoPartidas = obra.ficha.partidas.some((p) => Object.values(p.datos).some((d) => 'origen' in d && d.origen?.tipo === 'licitacion'));
   const enLista = obra.lista.some((x) => x.clave.startsWith('lic-'));
+  const completa = pideObraCompleta(l);
   const conCantidad = l.items.some((i) => i.cantidad !== null);
   const leyendo = obra.estado === 'leyendo';
   // Datos de la obra que la licitación puede completar y todavía faltan.
@@ -564,6 +604,7 @@ export function PanelLicitacion({ obra }: { obra: VistaObra }) {
         </div>
       </details>
       <EnlacesPortal l={l} />
+      {completa ? <ArchivosQueFaltan obra={obra} /> : null}
       {faltan.length && !leyendo ? (
         <div className="flex flex-wrap items-center gap-3 rounded-xl bg-acento-fondo p-3 text-sm">
           <p className="min-w-0 flex-1">
@@ -575,7 +616,7 @@ export function PanelLicitacion({ obra }: { obra: VistaObra }) {
           </Boton>
         </div>
       ) : null}
-      {l.items.length ? (
+      {l.items.length && !completa ? (
         <div className="flex flex-wrap gap-2 border-t border-borde pt-3">
           {!yaComoPartidas && !leyendo ? (
             <Boton estilo="borde" cargando={aPartidas.isPending} onClick={() => aPartidas.mutate()}>

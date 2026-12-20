@@ -53,6 +53,8 @@ export async function armar(ia: ModeloIA, leerPdf: (a: Uint8Array) => Promise<st
       obras.subirItemizado(quien, obra, archivo, hojas),
     vincularLicitacion: (obra: string, l: Parameters<Obras['vincularLicitacion']>[2], partidas: boolean) =>
       obras.vincularLicitacion(quien, obra, l, partidas),
+    usarCantidadesDePlano: (obra: string) => obras.usarCantidadesDePlano(quien, obra),
+    pasarEspecificacionALista: (obra: string) => obras.pasarEspecificacionALista(quien, obra),
     licitacionAPartidas: (obra: string) => obras.licitacionAPartidas(quien, obra),
     licitacionALista: (obra: string) => obras.licitacionALista(quien, obra),
     licitacionADatos: (obra: string) => obras.licitacionADatos(quien, obra),

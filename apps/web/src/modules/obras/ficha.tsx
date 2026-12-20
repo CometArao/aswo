@@ -297,7 +297,7 @@ function TarjetaPartida({
 }
 
 /** Las cantidades suelen venir en los planos: se completan todas aquí, sin abrir cada partida. */
-function Cantidades({ obra, partidas }: { obra: string; partidas: Partida[] }) {
+function Cantidades({ obra, partidas, unidades }: { obra: string; partidas: Partida[]; unidades: Map<string, string | null> }) {
   const guardar = useCambiarObra(obra, (d: DatoPersona) => api.guardarDato(obra, d));
   const [problema, setProblema] = useState<string | null>(null);
   if (!partidas.length) return null;
@@ -344,6 +344,7 @@ function Cantidades({ obra, partidas }: { obra: string; partidas: Partida[] }) {
                 maxLength={20}
                 aria-label={`Unidad de ${p.nombre}`}
                 placeholder="m²"
+                defaultValue={unidades.get(p.codigo) ?? ''}
                 className={`${CAJA} h-11 w-20`}
               />
               <Boton
@@ -366,11 +367,13 @@ export function Ficha({ obra }: { obra: VistaObra }) {
   const [editando, setEditando] = useState<Editando | null>(null);
   const [sumando, setSumando] = useState(false);
   const { ficha, avance, descartes } = obra;
+  /** La unidad que pide el itemizado, aunque venga sin cantidad. */
+  const unidades = new Map(obra.itemizado?.asignadas.map((a) => [a.partida, a.item.unidad]));
   return (
     <div className="space-y-5">
       <Progreso avance={avance} />
 
-      <Cantidades obra={obra.id} partidas={ficha.partidas.filter((p) => p.datos.cantidad.estado === 'falta')} />
+      <Cantidades obra={obra.id} unidades={unidades} partidas={ficha.partidas.filter((p) => p.datos.cantidad.estado === 'falta')} />
 
       <section className="rounded-xl border border-borde bg-white">
         <h2 className="border-b border-borde px-4 py-3 font-bold">Datos de la obra</h2>

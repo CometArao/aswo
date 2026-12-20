@@ -1,4 +1,5 @@
 import { area, caja, dentro, distancia, largo, leerDxf, type Caja, type Entidad, type Punto } from './dxf.ts';
+import { recintosRotulados, type Recinto } from './recintos.ts';
 
 /** Lo que se mide en los planos. Todo por piso tipo, en metros. */
 export type ClaveMedida =
@@ -30,6 +31,8 @@ export interface LecturaPlanos {
   laminas: Array<{ nombre: string; tipo: TipoLamina }>;
   medidas: Medida[];
   avisos: string[];
+  /** Solo si ningún plano sigue las capas conocidas: las superficies que trae escritas. */
+  recintos?: Recinto[];
 }
 
 interface Lamina {
@@ -146,6 +149,10 @@ const numeroCl = (t: string) => Number(t.replace(',', '.'));
 export function medirPlanos(archivos: Array<{ nombre: string; texto: string }>): LecturaPlanos {
   const laminas = archivos.map((a): Lamina => ({ nombre: a.nombre, entidades: leerDxf(a.texto) }));
   const tipos = laminas.map((l) => ({ nombre: l.nombre, tipo: clasificar(l) }));
+  if (tipos.every((t) => t.tipo === 'otra')) {
+    const recintos = recintosRotulados(laminas);
+    if (recintos.length) return { laminas: tipos, medidas: [], avisos: [], recintos };
+  }
   const de = (t: TipoLamina) => laminas.filter((_, i) => tipos[i]!.tipo === t);
   const medidas: Medida[] = [];
   const avisos: string[] = [];

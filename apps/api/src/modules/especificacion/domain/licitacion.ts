@@ -1,4 +1,4 @@
-import { CLAVES_PARTIDA, comunaEn, type CampoObra, type Ficha, type ItemLicitacion, type LineaLista, type VistaLicitacion } from '@aswo/contracts';
+import { CLAVES_PARTIDA, comunaEn, pideObraCompleta, type CampoObra, type Ficha, type ItemLicitacion, type LineaLista, type VistaLicitacion } from '@aswo/contracts';
 
 export const MAX_ITEMS_OBRA = 60;
 
@@ -15,6 +15,7 @@ const vacios = () => Object.fromEntries(CLAVES_PARTIDA.map((c) => [c, { estado: 
  * están en la ficha no se repiten. Devuelve cuántas se sumaron.
  */
 export function partidasDeLicitacion(ficha: Ficha, l: VistaLicitacion): { ficha: Ficha; sumadas: number } {
+  if (pideObraCompleta(l)) return { ficha, sumadas: 0 };
   const usados = new Set(ficha.partidas.map((p) => p.codigo));
   // Ítems que ya están en la ficha porque vinieron de esta licitación.
   const traidos = new Set(
@@ -33,6 +34,17 @@ export function partidasDeLicitacion(ficha: Ficha, l: VistaLicitacion): { ficha:
     return [{ codigo, nombre: nombreItem(item), tipo: 'definida' as const, datos }];
   });
   return { ficha: { ...ficha, partidas: [...ficha.partidas, ...nuevas] }, sumadas: nuevas.length };
+}
+
+/** Obras guardadas antes: el ítem único con la obra completa había quedado como una partida «lista». */
+export function sinObraCompleta(ficha: Ficha, l: VistaLicitacion | null): Ficha {
+  if (!l || !pideObraCompleta(l)) return ficha;
+  const deLicitacion = (p: Ficha['partidas'][number]) => {
+    const datos = Object.values(p.datos).filter((d) => d.estado !== 'falta');
+    return datos.length > 0 && datos.every((d) => 'origen' in d && d.origen.tipo === 'licitacion');
+  };
+  const partidas = ficha.partidas.filter((p) => !deLicitacion(p));
+  return partidas.length === ficha.partidas.length ? ficha : { ...ficha, partidas };
 }
 
 const recortar = (t: string, max: number) => (t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t);
@@ -73,6 +85,7 @@ export function datosDeLicitacion(ficha: Ficha, l: VistaLicitacion): { ficha: Fi
 
 /** Los ítems con cantidad como materiales de la lista, listos para cotizar. */
 export function lineasDeLicitacion(l: VistaLicitacion): LineaLista[] {
+  if (pideObraCompleta(l)) return [];
   return l.items.slice(0, MAX_ITEMS_OBRA).flatMap((item, n) =>
     item.cantidad === null || nombreItem(item).length < 2
       ? []

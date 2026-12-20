@@ -7,3 +7,5 @@ export * from './planos/dxf.ts';
 export * from './planos/medir.ts';
 export * from './planos/cubicar.ts';
 export * from './segmentar.ts';
+export * from './planos/recintos.ts';
+export * from './consumos.ts';

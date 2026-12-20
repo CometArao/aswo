@@ -17,6 +17,7 @@ const RESULTADO: Record<Asignada['resultado'], { texto: string; clase: string }>
   nueva: { texto: 'Cantidad nueva', clase: 'bg-acento-fondo text-acento-texto' },
   igual: { texto: 'Igual al documento', clase: 'bg-borde/70 text-tenue' },
   conflicto: { texto: 'Distinta: elige en la ficha', clase: 'bg-amber-100 text-amber-800' },
+  sin_cantidad: { texto: 'Falta la cantidad', clase: 'bg-amber-100 text-amber-800' },
   se_mantiene: { texto: 'Se mantiene la tuya', clase: 'bg-borde/70 text-tenue' },
 };
 
@@ -88,6 +89,7 @@ export function PanelItemizado({ obra }: { obra: VistaObra }) {
   }
 
   const nuevas = it.asignadas.filter((a) => a.resultado === 'nueva').length;
+  const vacias = it.asignadas.filter((a) => a.resultado === 'sin_cantidad').length;
   const distintas = it.asignadas.filter((a) => a.resultado === 'conflicto').length;
 
   return (
@@ -108,6 +110,14 @@ export function PanelItemizado({ obra }: { obra: VistaObra }) {
         <Subir obra={obra.id} hay />
       </div>
 
+      {vacias ? (
+        <p className="flex items-start gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+          <TriangleAlert size={16} className="mt-0.5 shrink-0" aria-hidden />
+          El itemizado trae {vacias === 1 ? '1 partida' : `${vacias} partidas`} con la cantidad en blanco: la calcula quien
+          oferta. Dejé la unidad de cada una; las de piso y cielo pueden salir del plano.
+        </p>
+      ) : null}
+
       {distintas ? (
         <p className="flex items-start gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
           <TriangleAlert size={16} className="mt-0.5 shrink-0" aria-hidden />
@@ -119,7 +129,7 @@ export function PanelItemizado({ obra }: { obra: VistaObra }) {
       {it.asignadas.length ? (
         <details className="group">
           <summary className="cursor-pointer text-sm font-semibold text-marca">
-            Ver las {it.asignadas.length} partidas con cantidad del itemizado
+            Ver las {it.asignadas.length} partidas del itemizado
           </summary>
           <ul className="mt-2 divide-y divide-borde text-sm">
             {it.asignadas.map((a) => (
@@ -135,7 +145,7 @@ export function PanelItemizado({ obra }: { obra: VistaObra }) {
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   <span className="font-semibold tabular-nums">
-                    {numero(a.item.cantidad)} {a.item.unidad ?? ''}
+                    {a.item.cantidad === null ? '' : numero(a.item.cantidad)} {a.item.unidad ?? ''}
                   </span>
                   <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${RESULTADO[a.resultado].clase}`}>
                     {RESULTADO[a.resultado].texto}
@@ -159,7 +169,7 @@ export function PanelItemizado({ obra }: { obra: VistaObra }) {
                   <span className="text-tenue">{i.codigo}</span> {i.descripcion}
                 </span>
                 <span className="shrink-0 tabular-nums">
-                  {numero(i.cantidad)} {i.unidad ?? ''}
+                  {i.cantidad === null ? '' : numero(i.cantidad)} {i.unidad ?? ''}
                 </span>
               </li>
             ))}

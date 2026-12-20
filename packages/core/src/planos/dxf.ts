@@ -28,7 +28,14 @@ const textoPlano = (t: string) =>
     .trim();
 
 export function leerDxf(texto: string): Entidad[] {
-  const lineas = texto.split(/\r?\n/);
+  // Línea por línea: un DWG de 10 MB convertido trae millones, y juntarlas todas agota la memoria.
+  let pos = 0;
+  const linea = () => {
+    const fin = texto.indexOf('\n', pos);
+    const l = texto.slice(pos, fin < 0 ? texto.length : fin).trim();
+    pos = fin < 0 ? texto.length + 1 : fin + 1;
+    return l;
+  };
   const entidades: Entidad[] = [];
   let enEntidades = false;
   let actual: Entidad | null = null;
@@ -55,9 +62,9 @@ export function leerDxf(texto: string): Entidad[] {
     }
     entidades.push(e);
   };
-  for (let i = 0; i + 1 < lineas.length; i += 2) {
-    const codigo = lineas[i]!.trim();
-    const valor = lineas[i + 1]!.trim();
+  while (pos < texto.length) {
+    const codigo = linea();
+    const valor = linea();
     if (!enEntidades) {
       if (codigo === '2' && valor === 'ENTITIES') enEntidades = true;
       continue;

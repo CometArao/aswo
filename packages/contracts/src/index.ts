@@ -16,6 +16,7 @@ export * from './comunas.ts';
 export * from './ferreteria.ts';
 export * from './planos.ts';
 export * from './itemizado.ts';
+export * from './materiales-especificacion.ts';
 export * from './licitaciones.ts';
 export * from './voz.ts';
 export * from './preguntas.ts';

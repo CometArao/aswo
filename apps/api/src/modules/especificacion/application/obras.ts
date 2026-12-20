@@ -38,6 +38,7 @@ import {
   type SugerenciaParecido,
   type UsarParecido,
   licitacionCerrada,
+  pideObraCompleta,
   esPregunta,
   pideVer,
   type VistaLicitacion,
@@ -66,8 +67,9 @@ import { pideEmpezar } from '../domain/empezar.ts';
 import { dijoQueCancelo } from '../domain/cancelar.ts';
 import { eligeOpcion, ultimosMostrados } from '../domain/elegir.ts';
 import { cambiarLista, claveDe, type CambioPedidoLista } from '../domain/cambios-lista.ts';
+import { lineasDeFicha, materialesDeFicha, vistaMateriales } from '../domain/materiales.ts';
 import { datosDeLicitacion, lineasDeLicitacion, partidasDeLicitacion } from '../domain/licitacion.ts';
-import { aplicarItemizado, leerItemizado, type HojaItemizado, type ItemizadoGuardado } from '../domain/itemizado.ts';
+import { aplicarItemizado, capitulosDe, leerItemizado, reaplicarItemizado, type HojaItemizado, type ItemizadoGuardado } from '../domain/itemizado.ts';
 import { cambiarParametro, leerPlanos, lineasDesdePlanos, vistaPlanos, type PlanosGuardados } from '../domain/planos.ts';
 
 /** Líneas sin producto que se revisan de una vez. */
@@ -583,6 +585,35 @@ export class Obras {
     return this.guardarEnLista(quien, id, lineas);
   }
 
+  /** La persona acepta las superficies del plano: completan solo las partidas sin cantidad. */
+  usarCantidadesDePlano(quien: Usuario, id: string): Promise<VistaObra> {
+    return this.#cambiar(quien, id, (o) => {
+      const cruces = vistaPlanos(o.planos, o.lista, o.ficha, o.analisis, o.itemizado)?.cruces.filter((c) => c.estado === 'falta') ?? [];
+      if (!cruces.length) throw new ErrorNegocio('invalido', 'No hay cantidades del plano por completar.');
+      const ahora = new Date().toISOString();
+      return {
+        ...o,
+        ficha: cruces.reduce((f, c) => confirmar(f, c.partida, 'cantidad', { valor: c.cantidad, unidad: c.unidad }, ahora), o.ficha),
+      };
+    }).then(vista);
+  }
+
+  /** La persona aprueba lo calculado: los materiales de la especificación pasan a la lista. */
+  async pasarEspecificacionALista(quien: Usuario, id: string): Promise<VistaObra> {
+    const obra = await this.#obtener(quien, id);
+    exigirLibre(obra);
+    const lineas = lineasDeFicha(materialesDeFicha(obra.ficha, cubicadas(obra)));
+    if (!lineas.length) throw new ErrorNegocio('invalido', 'Completa primero la cantidad de alguna partida con materiales.');
+    const vigentes = new Set(lineas.map((l) => l.clave));
+    return this.#cambiarLista(quien, id, (lista) => {
+      // Lo que la especificación ya no pide sale; el resto de la lista no se toca.
+      const otras = lista.filter((l) => !l.clave.startsWith('esp-') || vigentes.has(l.clave));
+      const porClave = new Map([...otras, ...lineas].map((l) => [l.clave, l]));
+      if (porClave.size > MAX_MATERIALES) throw new ErrorNegocio('invalido', `Máximo ${MAX_MATERIALES} materiales.`);
+      return [...porClave.values()];
+    });
+  }
+
   /**
    * Lee el itemizado con código (sin IA) y pasa sus cantidades a las partidas con el mismo código.
    * Si la ficha no tiene partidas, las crea. Lo que la persona ya confirmó no se toca.
@@ -592,12 +623,12 @@ export class Obras {
     if (!items.length) {
       throw new ErrorNegocio(
         'invalido',
-        'No encontré el itemizado en el Excel: necesito una hoja con columnas de ítem (código) y cantidad.',
+        'No encontré el itemizado en el Excel: necesito una hoja con columnas de ítem (código), unidad y cantidad.',
       );
     }
     return vista(
       await this.#cambiar(quien, id, (o) => {
-        const r = aplicarItemizado(o.ficha, items, archivo.slice(0, 120), new Date().toISOString());
+        const r = aplicarItemizado(o.ficha, items, archivo.slice(0, 120), new Date().toISOString(), capitulosDe(hojas));
         return { ...o, ficha: r.ficha, itemizado: r.itemizado };
       }),
     );
@@ -641,6 +672,7 @@ export class Obras {
   licitacionAPartidas(quien: Usuario, id: string): Promise<VistaObra> {
     return this.#cambiar(quien, id, (o) => {
       if (!o.licitacion) throw new ErrorNegocio('invalido', 'Esta obra no viene de una licitación.');
+      if (pideObraCompleta(o.licitacion)) throw new ErrorNegocio('invalido', PIDE_OBRA);
       const r = partidasDeLicitacion(o.ficha, o.licitacion);
       if (!r.sumadas) throw new ErrorNegocio('invalido', 'Los ítems de la licitación ya están como partidas.');
       return { ...o, ficha: r.ficha };
@@ -651,6 +683,7 @@ export class Obras {
   async licitacionALista(quien: Usuario, id: string): Promise<VistaObra> {
     const obra = await this.#obtener(quien, id);
     if (!obra.licitacion) throw new ErrorNegocio('invalido', 'Esta obra no viene de una licitación.');
+    if (pideObraCompleta(obra.licitacion)) throw new ErrorNegocio('invalido', PIDE_OBRA);
     const lineas = lineasDeLicitacion(obra.licitacion);
     if (!lineas.length) throw new ErrorNegocio('invalido', 'Los ítems de la licitación no traen cantidades.');
     return this.guardarEnLista(quien, id, lineas);
@@ -893,7 +926,7 @@ export class Obras {
           ...o,
           estado: 'lista',
           error: null,
-          ficha: conservarConfirmados(o.ficha, ficha),
+          ...alTerminarDeLeer(o, ficha),
           descartes,
           lecturaProgreso: null,
           analisis,
@@ -1019,6 +1052,9 @@ function conHito(o: Obra, hito: Hito, texto: string | null, panel: Panel): Obra 
 const conLectura = (o: Obra): Obra =>
   conHito(o, 'documento', `Leí tu especificación: ${contar(o.ficha.partidas.length, 'partida', 'partidas')}.`, 'especificacion');
 
+const PIDE_OBRA =
+  'La licitación pide la obra completa en un solo ítem. Sube la especificación técnica, el itemizado y los planos para saber qué materiales lleva.';
+
 const NOMBRADOS = 3;
 function textoLista(lista: LineaLista[]): string {
   if (!lista.length) return 'Vaciaste tu lista.';
@@ -1127,9 +1163,10 @@ function pedidoDe(o: Obra): Pedido {
 
 /** Para el agente: cuánto se midió y con qué partida de la especificación coincide. */
 function planosBreve(o: Obra): object | null {
-  const v = vistaPlanos(o.planos, o.lista, o.ficha);
+  const v = vistaPlanos(o.planos, o.lista, o.ficha, o.analisis, o.itemizado);
   return (
     v && {
+      ...(v.recintos ? { recintos: v.recintos } : {}),
       medidas: v.partidas.map(({ codigo, nombre, cantidad, unidad }) => ({ codigo, nombre, cantidad, unidad })),
       coinciden: v.cruces.map(({ partida, plano, enFicha, estado }) => ({ partida, plano, enFicha, estado })),
       materialesEnLista: v.enLista,
@@ -1169,6 +1206,19 @@ function aMensaje(t: TurnoGuardado): Mensaje {
   };
 }
 
+/** Partidas que la persona cubicó a mano: sus materiales ya van por ese lado. */
+const cubicadas = (o: Obra) =>
+  new Set(o.ficha.partidas.filter((p) => cubicacionDe(o, p.codigo)?.materiales.length).map((p) => p.codigo));
+
+/** Lo leído de la especificación, junto con lo que ya dieron el itemizado y la licitación. */
+function alTerminarDeLeer(o: Obra, leida: Ficha): Pick<Obra, 'ficha' | 'itemizado'> {
+  const it = o.itemizado ? reaplicarItemizado(o.ficha, o.itemizado) : null;
+  const unida = conservarConfirmados(it?.previa ?? o.ficha, leida);
+  const r = it?.en(unida);
+  const ficha = r?.ficha ?? unida;
+  return { ficha: o.licitacion ? datosDeLicitacion(ficha, o.licitacion).ficha : ficha, itemizado: r?.itemizado ?? o.itemizado ?? null };
+}
+
 const vista = (o: Obra): VistaObra => {
   const avance = evaluar(o.ficha);
   return {
@@ -1189,8 +1239,9 @@ const vista = (o: Obra): VistaObra => {
     pedido: pedidoDe(o),
     lecturaProgreso: o.lecturaProgreso ?? null,
     analisis: o.analisis ?? null,
-    planos: vistaPlanos(o.planos, o.lista, o.ficha),
+    planos: vistaPlanos(o.planos, o.lista, o.ficha, o.analisis, o.itemizado),
     itemizado: o.itemizado ?? null,
+    especificados: vistaMateriales(o.ficha, cubicadas(o), o.lista),
     licitacion: o.licitacion ?? null,
   };
 };

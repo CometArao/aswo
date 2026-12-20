@@ -3,6 +3,7 @@ import type { Db } from '../../../shared/db.ts';
 import type { CacheEett, Obra, ObraListada, RepositorioObras } from '../application/obras.ts';
 import type { VistaLicitacion } from '@aswo/contracts';
 import type { ItemizadoGuardado } from '../domain/itemizado.ts';
+import { sinObraCompleta } from '../domain/licitacion.ts';
 import type { PlanosGuardados } from '../domain/planos.ts';
 
 type Fila = Omit<
@@ -33,6 +34,7 @@ const aObra = ({
   ...f
 }: Fila): Obra => ({
   ...f,
+  ficha: sinObraCompleta(f.ficha, licitacion),
   empresaId: empresa_id,
   creadaPor: creada_por,
   creada: creada.toISOString(),

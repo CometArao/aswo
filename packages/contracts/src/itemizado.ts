@@ -1,9 +1,9 @@
-/** Una línea del itemizado o presupuesto: código, descripción, unidad y cantidad. */
+/** Una línea del itemizado o presupuesto. Los oficiales suelen traer la cantidad en blanco: la pone quien oferta. */
 export interface ItemPresupuesto {
   codigo: string;
   descripcion: string;
   unidad: string | null;
-  cantidad: number;
+  cantidad: number | null;
   hoja: string;
   fila: number;
 }
@@ -14,7 +14,7 @@ export interface Asignada {
   /** Cómo se encontró: mismo código (y nombre parecido) o solo por el nombre. */
   por: 'codigo' | 'nombre';
   /** Qué pasó con la cantidad de la partida. */
-  resultado: 'nueva' | 'igual' | 'conflicto' | 'se_mantiene';
+  resultado: 'nueva' | 'igual' | 'conflicto' | 'se_mantiene' | 'sin_cantidad';
 }
 
 /** Lo que se sacó del itemizado y a qué partidas fue. */
@@ -27,6 +27,8 @@ export interface VistaItemizado {
   sinPartida: ItemPresupuesto[];
   /** Partidas creadas desde el itemizado porque la ficha no tenía ninguna. */
   creadas: number;
+  /** Título de cada capítulo por su número: «3» → «CAMARINES». */
+  capitulos?: Record<string, string>;
 }
 
 export const MAX_ITEMIZADO_MB = 10;

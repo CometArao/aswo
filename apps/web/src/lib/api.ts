@@ -166,6 +166,8 @@ export const api = {
   },
   cambiarParametroPlano: (id: string, d: CambioParametroPlano) =>
     pedir<VistaObra>('PUT', obra(id, '/planos/parametros'), d),
+  usarCantidadesDePlano: (id: string) => pedir<VistaObra>('POST', obra(id, '/planos/cantidades')),
+  pasarEspecificacionALista: (id: string) => pedir<VistaObra>('POST', obra(id, '/especificacion/lista')),
   pasarPlanosALista: (id: string) => pedir<VistaObra>('POST', obra(id, '/planos/lista')),
   guardarDato: (id: string, d: DatoPersona) => pedir<VistaObra>('PUT', obra(id, '/datos'), d),
   sumarPartida: (id: string, d: NuevaPartida) => pedir<VistaObra>('POST', obra(id, '/partidas'), d),

@@ -3,6 +3,7 @@ import {
   empresaCompleta,
   faltaEnPedido,
   mejorOferta,
+  pideObraCompleta,
   ultimoEnvio,
   type Comparacion,
   type EstadoOrden,
@@ -43,7 +44,7 @@ export const useOrden = (c: SolicitudVista | undefined, activa = true) =>
 
 /** La compra partió (o siguió) con un documento: la especificación pasa a ser la primera etapa. */
 export const conEspecificacion = (o: VistaObra) =>
-  o.paginas > 0 || o.estado === 'leyendo' || o.estado === 'error' || Boolean(o.planos);
+  o.paginas > 0 || o.estado === 'leyendo' || o.estado === 'error' || Boolean(o.planos) || Boolean(o.itemizado) || Boolean(o.licitacion && pideObraCompleta(o.licitacion));
 
 export interface Paso {
   /** Etapa en que va la compra. */
@@ -133,6 +134,24 @@ function siguientePaso(
       panel: 'especificacion',
       texto: `Medí los planos: ${contar(medidas, 'partida', 'partidas')} y ${contar(obra.planos.materiales.length, 'material', 'materiales')} con ${obra.planos.margen * 100} % de margen. Revísalos y pásalos a la lista.`,
       boton: 'Revisar la cubicación',
+    };
+  }
+  const especificados = obra.especificados?.materiales.length ?? 0;
+  if (!obra.lista.length && !aprobadas && especificados) {
+    const faltan = obra.especificados!.pendientes.length;
+    return {
+      panel: 'especificacion',
+      texto: `Calculé ${contar(especificados, 'material', 'materiales')} de la especificación${
+        faltan ? `; faltan datos en ${contar(faltan, 'partida', 'partidas')}` : ''
+      }. Revísalos y pásalos a la lista.`,
+      boton: 'Revisar los materiales',
+    };
+  }
+  if (!obra.ficha.partidas.length && !obra.lista.length && obra.licitacion && pideObraCompleta(obra.licitacion)) {
+    return {
+      panel: 'especificacion',
+      texto: 'La licitación pide la obra completa en un solo ítem. Sube su especificación técnica, el itemizado y los planos para armar la lista.',
+      boton: 'Subir los archivos',
     };
   }
   if (!obra.lista.length && !aprobadas) {

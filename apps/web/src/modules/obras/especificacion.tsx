@@ -20,6 +20,7 @@ import { useInternet } from '../../lib/red';
 import { Mascota } from '../../ui/mascota';
 import { Aviso, Boton, CAJA, Pestanas, TARJETA } from '../../ui/piezas';
 import { Ficha } from './ficha';
+import { PanelMateriales } from './materiales-especificacion';
 import { PanelItemizado } from './itemizado';
 import { PanelLicitacion } from './licitacion';
 import { PanelPlanos } from './planos';
@@ -386,6 +387,7 @@ export function PanelEspecificacion({ obra, seguir }: { obra: VistaObra; seguir?
       <PanelLicitacion obra={obra} />
       <PanelPlanos obra={obra} seguir={seguir} />
       <PanelItemizado obra={obra} />
+      <PanelMateriales obra={obra} {...(seguir ? { seguir } : {})} />
 
       {analisis ? (
         <div className="space-y-3">
