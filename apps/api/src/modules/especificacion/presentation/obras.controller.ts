@@ -1,3 +1,4 @@
+import { extractText, getDocumentProxy } from 'unpdf';
 import {
   Body,
   Controller,
@@ -62,9 +63,23 @@ function decodificar(datos: Uint8Array): string {
   return utf8.includes('\uFFFD') ? new TextDecoder('windows-1252').decode(datos) : utf8;
 }
 
-/** Plano DXF de texto o DWG. El DWG se convierte a DXF y se mide igual. */
-async function leerPlano(archivo: { buffer: Uint8Array; originalname: string }): Promise<{ nombre: string; texto: string }> {
+/** Un plano en PDF solo aporta lo escrito: no trae líneas que se puedan medir. */
+const MAX_PLANO_PDF = 20 * 1024 * 1024;
+
+/** Plano DXF de texto, DWG o PDF. El DWG se convierte a DXF y se mide igual; del PDF se lee el texto. */
+async function leerPlano(
+  archivo: { buffer: Uint8Array; originalname: string },
+): Promise<{ nombre: string; texto: string; pdf?: boolean }> {
   const nombre = Buffer.from(archivo.originalname, 'latin1').toString('utf8').slice(0, 120);
+  if (/\.pdf$/i.test(nombre)) {
+    if (Buffer.from(archivo.buffer.subarray(0, 5)).toString('latin1') !== '%PDF-') {
+      throw new ErrorNegocio('invalido', `${nombre} no es un PDF.`);
+    }
+    if (archivo.buffer.byteLength > MAX_PLANO_PDF) throw new ErrorNegocio('invalido', `${nombre} pesa más de 20 MB.`);
+    const pdf = await getDocumentProxy(new Uint8Array(archivo.buffer));
+    const { text } = await extractText(pdf, { mergePages: true });
+    return { nombre, texto: text.replaceAll('\0', ''), pdf: true };
+  }
   if (/\.dwg$/i.test(nombre)) {
     if (!esDwg(archivo.buffer)) throw new ErrorNegocio('invalido', `${nombre} no es un DWG de AutoCAD.`);
     if (archivo.buffer.byteLength > MAX_DWG) {
@@ -78,7 +93,7 @@ async function leerPlano(archivo: { buffer: Uint8Array; originalname: string }):
   }
   // Algunos DXF parten con un comentario (999) antes de la primera sección.
   if (!/\.dxf$/i.test(nombre) || !/^\s*0\s*\r?\n\s*SECTION\s*$/m.test(inicio)) {
-    throw new ErrorNegocio('invalido', `${nombre} no es un plano DXF ni DWG. Expórtalo desde AutoCAD o Revit.`);
+    throw new ErrorNegocio('invalido', `${nombre} no es un plano DXF, DWG ni PDF. Expórtalo desde AutoCAD o Revit.`);
   }
   return { nombre, texto: decodificar(soloDibujo(archivo.buffer)) };
 }

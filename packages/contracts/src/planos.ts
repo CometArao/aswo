@@ -69,6 +69,8 @@ export interface VistaPlanos {
   enLista: number;
   /** Superficies escritas en el plano. Con ellas no se miden muros ni losas. */
   recintos?: Array<{ nombre: string; area: number; plano: string; perimetro?: number }>;
+  /** Planos en PDF: no se miden; se calcula con las medidas escritas (por ahora, cierres perimetrales). */
+  pdf?: boolean;
 }
 
 export const CambioParametroPlano = z.object({

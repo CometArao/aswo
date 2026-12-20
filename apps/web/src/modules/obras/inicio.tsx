@@ -328,7 +328,7 @@ export function PaginaInicio() {
           ) : camino === 'especificacion' ? (
             <DesdeEspecificacion
               empezar={(d) =>
-                empezar.mutate({ ...d, nombre: d.nombre || d.pdf?.name || d.planos[0]?.name.replace(/\.(dxf|dwg)$/i, '') })
+                empezar.mutate({ ...d, nombre: d.nombre || d.pdf?.name || d.planos[0]?.name.replace(/\.(dxf|dwg|pdf)$/i, '') })
               }
               ocupado={empezar.isPending}
               volver={() => partir(null)}

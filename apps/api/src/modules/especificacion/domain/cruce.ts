@@ -20,7 +20,7 @@ const misma = (u: string | null) =>
 /** Diferencia que se considera la misma medida. */
 const TOLERANCIA = 0.05;
 
-function comparar(d: Dato, cantidad: number, unidad: string): Pick<CrucePlano, 'enFicha' | 'estado'> {
+export function comparar(d: Dato, cantidad: number, unidad: string): Pick<CrucePlano, 'enFicha' | 'estado'> {
   if (d.estado === 'falta') return { enFicha: null, estado: 'falta' };
   if (d.estado === 'conflicto') return { enFicha: 'valores distintos', estado: 'revisar' };
   const valor = typeof d.valor === 'number' ? d.valor.toLocaleString('es-CL') : d.valor;

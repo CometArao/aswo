@@ -71,7 +71,7 @@ import { cambiarLista, claveDe, type CambioPedidoLista } from '../domain/cambios
 import { lineasDeFicha, materialesDeFicha, vistaMateriales } from '../domain/materiales.ts';
 import { datosDeLicitacion, lineasDeLicitacion, partidasDeLicitacion } from '../domain/licitacion.ts';
 import { aplicarItemizado, capitulosDe, leerItemizado, reaplicarItemizado, type HojaItemizado, type ItemizadoGuardado } from '../domain/itemizado.ts';
-import { cambiarParametro, leerPlanos, lineasDesdePlanos, vistaPlanos, type PlanosGuardados } from '../domain/planos.ts';
+import { cambiarParametro, leerPlanos, leerPlanosPdf, lineasDesdePlanos, vistaPlanos, type PlanosGuardados } from '../domain/planos.ts';
 
 /** Líneas sin producto que se revisan de una vez. */
 const MAX_PARECIDOS = 40;
@@ -575,9 +575,18 @@ export class Obras {
   }
 
   /** Mide los planos con código: la IA no interviene en las cantidades. Reemplaza los planos anteriores. */
-  async subirPlanos(quien: Usuario, id: string, archivos: Array<{ nombre: string; texto: string }>): Promise<VistaObra> {
-    const planos = leerPlanos(archivos, new Date().toISOString());
-    const texto = `Subiste ${contar(archivos.length, 'plano', 'planos')} y medí las cantidades.`;
+  async subirPlanos(
+    quien: Usuario,
+    id: string,
+    archivos: Array<{ nombre: string; texto: string; pdf?: boolean }>,
+  ): Promise<VistaObra> {
+    const ahora = new Date().toISOString();
+    const dibujos = archivos.filter((a) => !a.pdf);
+    // Si viene algún DXF o DWG se mide ese; los PDF solo cuando no hay otro plano.
+    const planos = dibujos.length ? leerPlanos(dibujos, ahora) : leerPlanosPdf(archivos, ahora);
+    const texto = dibujos.length
+      ? `Subiste ${contar(archivos.length, 'plano', 'planos')} y medí las cantidades.`
+      : `Subiste ${contar(archivos.length, 'plano', 'planos')} en PDF y calculé con las medidas escritas.`;
     return vista(
       existente(
         await this.#repo.actualizar(quien.empresa.id, id, (o) => conHito({ ...o, planos }, 'documento', texto, 'especificacion')),
@@ -1182,8 +1191,14 @@ function pedidoDe(o: Obra): Pedido {
 }
 
 const planosDe = (o: Obra) =>
-  vistaPlanos(o.planos, o.lista, o.ficha, o.analisis, o.itemizado, () =>
-    new Map(segmentarDocumento(o.paginas).partidas.map((p) => [p.codigo, p.texto])),
+  vistaPlanos(
+    o.planos,
+    o.lista,
+    o.ficha,
+    o.analisis,
+    o.itemizado,
+    () => new Map(segmentarDocumento(o.paginas).partidas.map((p) => [p.codigo, p.texto])),
+    () => o.paginas.join('\n'),
   );
 
 /** Para el agente: cuánto se midió y con qué partida de la especificación coincide. */

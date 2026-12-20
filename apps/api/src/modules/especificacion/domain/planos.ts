@@ -10,6 +10,7 @@ import {
 } from '@aswo/core';
 import type { AnalisisEett, Ficha, LineaLista, MaterialPlano, ParametroPlano, VistaItemizado, VistaPlanos } from '@aswo/contracts';
 import { ErrorNegocio } from '../../../shared/error-negocio.ts';
+import { calcularCierre, CLAVES_CIERRE } from './cierre.ts';
 import { calzaPorRecinto, cruzar, cruzarEdificio, cruzarRecintos } from './cruce.ts';
 
 /** Lo que se guarda de los planos de una obra. Los archivos no se guardan: solo lo medido. */
@@ -17,11 +18,13 @@ export interface PlanosGuardados extends LecturaPlanos {
   /** Valores que la persona corrigió, por clave. */
   cambios: Record<string, number>;
   subidos: string;
+  /** Texto de los planos en PDF: no traen geometría, solo lo escrito. */
+  pdf?: string;
 }
 
 /** Altura de piso a cielo: las plantas no la traen. */
 const ALTURA = 'h_cielo';
-const CLAVES = new Set<string>([...PARAMETROS.map((p) => p.clave), ALTURA]);
+const CLAVES = new Set<string>([...PARAMETROS.map((p) => p.clave), ALTURA, ...CLAVES_CIERRE]);
 
 export function leerPlanos(archivos: Array<{ nombre: string; texto: string }>, ahora: string): PlanosGuardados {
   const lectura = medirPlanos(archivos);
@@ -32,6 +35,18 @@ export function leerPlanos(archivos: Array<{ nombre: string; texto: string }>, a
     );
   }
   return { ...lectura, cambios: {}, subidos: ahora };
+}
+
+/** Planos en PDF: se guarda lo escrito en ellos para calcular con esas medidas. */
+export function leerPlanosPdf(archivos: Array<{ nombre: string; texto: string }>, ahora: string): PlanosGuardados {
+  return {
+    laminas: archivos.map((a) => ({ nombre: a.nombre, tipo: 'otra' as const })),
+    medidas: [],
+    avisos: [],
+    cambios: {},
+    subidos: ahora,
+    pdf: archivos.map((a) => a.texto).join('\n').slice(0, 20_000),
+  };
 }
 
 export function cambiarParametro(p: PlanosGuardados, clave: string, valor: number | null): PlanosGuardados {
@@ -57,7 +72,7 @@ const nombreEnLista = (m: MaterialPlano) => (m.envase ? `${m.nombre} (${m.envase
 const num = (n: number) => n.toLocaleString('es-CL', { maximumFractionDigits: 2 });
 
 export function lineasDesdePlanos(p: PlanosGuardados): LineaLista[] {
-  if (p.recintos) return [];
+  if (p.recintos || p.pdf !== undefined) return [];
   const materiales = totalMateriales(cubicarPlanos(valores(p)));
   return materiales.map((m) => ({
     clave: claveDe(m.nombre),
@@ -87,8 +102,15 @@ export function vistaPlanos(
   itemizado?: VistaItemizado | null,
   /** Texto de cada partida en el documento. Se pide solo si hace falta. */
   textos: () => Map<string, string> = () => new Map(),
+  /** Texto completo de la especificación. */
+  documento: () => string = () => '',
 ): VistaPlanos | null {
   if (!p) return null;
+  if (p.pdf !== undefined) {
+    const unidades = new Map(itemizado?.asignadas.map((a) => [a.partida, a.item.unidad]));
+    const { parametros, cruces, avisos } = calcularCierre(ficha, unidades, documento(), p.pdf, p.cambios);
+    return { laminas: p.laminas, parametros, avisos, partidas: [], materiales: [], margen: MARGEN_PLANOS, cruces, enLista: 0, pdf: true };
+  }
   if (p.recintos) {
     const unidades = new Map(itemizado?.asignadas.map((a) => [a.partida, a.item.unidad]));
     const capitulos = capitulosDeObra(analisis, itemizado);

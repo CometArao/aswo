@@ -269,11 +269,11 @@ export function DesdeEspecificacion({
             <span className="block font-semibold">
               {planos.length
                 ? `${planos.length} ${planos.length === 1 ? 'plano' : 'planos'}`
-                : 'Planos DXF o DWG (recomendado)'}
+                : 'Planos DXF, DWG o PDF (recomendado)'}
             </span>
             <span className="block truncate text-sm text-tenue">
               {planos.length
-                ? planos.map((p) => p.name.replace(/\.(dxf|dwg)$/i, '')).join(' · ')
+                ? planos.map((p) => p.name.replace(/\.(dxf|dwg|pdf)$/i, '')).join(' · ')
                 : 'Planta, estructura y corte: cubico con las medidas reales.'}
             </span>
           </span>
@@ -282,7 +282,7 @@ export function DesdeEspecificacion({
           </span>
           <input
             type="file"
-            accept=".dxf,.dwg"
+            accept=".dxf,.dwg,.pdf"
             multiple
             className="sr-only"
             onChange={(e) => {

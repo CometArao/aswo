@@ -14,8 +14,8 @@ const MAX_DWG = 10 * 1024 * 1024;
 
 export function revisarPlanos(archivos: File[]): string | null {
   if (archivos.length > MAX_PLANOS) return `Máximo ${MAX_PLANOS} planos.`;
-  const malo = archivos.find((a) => !/\.(dxf|dwg)$/i.test(a.name));
-  if (malo) return `${malo.name} no es un plano DXF ni DWG. Expórtalo desde AutoCAD o Revit.`;
+  const malo = archivos.find((a) => !/\.(dxf|dwg|pdf)$/i.test(a.name));
+  if (malo) return `${malo.name} no es un plano DXF, DWG ni PDF. Expórtalo desde AutoCAD o Revit.`;
   const pesado = archivos.find((a) => a.size > (/\.dwg$/i.test(a.name) ? MAX_DWG : MAX_DXF));
   if (!pesado) return null;
   return /\.dwg$/i.test(pesado.name)
@@ -56,10 +56,10 @@ function SubirPlanos({ obra, hay }: { obra: string; hay: boolean }) {
         } ${subir.isPending ? 'pointer-events-none opacity-60' : ''}`}
       >
         <Upload size={16} aria-hidden />
-        {subir.isPending ? 'Midiendo los planos…' : hay ? 'Reemplazar planos' : 'Subir planos DXF o DWG'}
+        {subir.isPending ? 'Midiendo los planos…' : hay ? 'Reemplazar planos' : 'Subir planos DXF, DWG o PDF'}
         <input
           type="file"
-          accept=".dxf,.dwg"
+          accept=".dxf,.dwg,.pdf"
           multiple
           className="sr-only"
           disabled={subir.isPending}
@@ -272,12 +272,52 @@ export function PanelPlanos({ obra, seguir }: { obra: VistaObra; seguir?: () => 
             <p className="text-tenue">
               Sube la planta de arquitectura, la de estructura y el corte en DXF o DWG. Mido muros, losas, tabiques y recintos
               con código, sin IA, y calculo los materiales con un margen único de 5 %. Si el plano trae la superficie escrita en
-              cada recinto, completo con ella las partidas de piso, radier, cielo y guardapolvos.
+              cada recinto, completo con ella las partidas de piso, radier, cielo y guardapolvos. Si solo tienes el plano en PDF,
+              súbelo igual: en un cierre perimetral calculo postes, malla y hormigón con las medidas escritas.
             </p>
           </div>
         </div>
         {fallo ? <Aviso error={`No se pudieron medir los planos: ${fallo}`} /> : null}
         <SubirPlanos obra={obra.id} hay={false} />
+      </section>
+    );
+  }
+
+  if (planos.pdf) {
+    return (
+      <section className={`${TARJETA} space-y-4 p-5`}>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-marca text-acento">
+              <Ruler size={20} aria-hidden />
+            </span>
+            <div className="space-y-1">
+              <h3 className="font-bold text-marca">Cubicación con las medidas escritas</h3>
+              <p className="text-sm text-tenue">
+                {planos.laminas.map((l) => l.nombre).join(' · ')}. Revisa los datos: si alguno no calza con el proyecto,
+                corrígelo y las cantidades se recalculan.
+              </p>
+            </div>
+          </div>
+          <SubirPlanos obra={obra.id} hay />
+        </div>
+        {planos.avisos.map((a) => (
+          <p key={a} className="text-sm text-tenue">
+            {a}
+          </p>
+        ))}
+        <ul className="rounded-xl border border-borde px-3">
+          {planos.parametros.map((p) => (
+            <FilaParametro key={`${p.clave}-${p.valor}`} obra={obra.id} p={p} />
+          ))}
+        </ul>
+        {planos.cruces.length ? (
+          <Cruces obra={obra.id} cruces={planos.cruces} detalle />
+        ) : (
+          <p className="text-sm text-tenue">
+            Sube el itemizado o la especificación para saber a qué partidas van estas cantidades.
+          </p>
+        )}
       </section>
     );
   }

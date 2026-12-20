@@ -348,7 +348,7 @@ function ArchivosQueFaltan({ obra, completa }: { obra: VistaObra; completa: bool
   const archivos: Array<[boolean, string, string]> = [
     [obra.paginas > 0, 'Especificación técnica (PDF)', 'De aquí salen las partidas, los materiales y sus marcas.'],
     [Boolean(obra.itemizado), 'Itemizado (Excel)', 'Da la unidad de cada partida, aunque venga sin cantidades.'],
-    [Boolean(obra.planos), 'Planos (DWG o DXF)', 'De aquí salen las superficies.'],
+    [Boolean(obra.planos), 'Planos (DWG, DXF o PDF)', 'De aquí salen las superficies y medidas.'],
   ];
   return (
     <div className="space-y-3 rounded-xl bg-acento-fondo p-4 text-sm">
