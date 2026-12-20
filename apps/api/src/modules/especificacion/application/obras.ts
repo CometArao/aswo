@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  cantidadRara,
   comunaEn,
   empresaCompleta,
   faltaEnPedido,
@@ -928,11 +929,24 @@ function respuestaAEmpezar(
     return dichoPorCodigo(`Para empezar me falta ${lista}. Dímelo aquí o complétalo en la pantalla.`, 'pedido');
   }
   return viendo
-    ? { ...dichoPorCodigo('Empiezo ahora. En la pantalla ves cómo sale cada solicitud.', 'pedido'), accion: 'empezar' }
+    ? { ...dichoPorCodigo('Empiezo ahora con los proveedores marcados. En la pantalla ves cómo sale cada solicitud.', 'pedido'), accion: 'empezar' }
     : {
-        ...dichoPorCodigo('Esto es lo que voy a pedir y a quién. Revísalo en la pantalla: si está bien, ¿empiezo?', 'pedido'),
+        ...dichoPorCodigo(
+          `Esto es lo que voy a pedir y a quién.${cantidadesRaras(o.lista)} Revísalo en la pantalla: si está bien, ¿empiezo?`,
+          'pedido',
+        ),
         accion: 'recomendar',
       };
+}
+
+/** Las cantidades que conviene mirar antes de enviar. */
+function cantidadesRaras(lista: LineaLista[]): string {
+  const raras = lista.flatMap((l) => {
+    const motivo = cantidadRara(l);
+    return motivo ? [`${l.nombre}: ${motivo}`] : [];
+  });
+  const resto = raras.length > 2 ? ` Hay ${raras.length - 2} más por revisar.` : '';
+  return raras.length ? ` Ojo con las cantidades. ${raras.slice(0, 2).join(' ')}${resto}` : '';
 }
 
 const contar = (n: number, uno: string, varios: string) => `${n.toLocaleString('es-CL')} ${n === 1 ? uno : varios}`;

@@ -46,6 +46,8 @@ interface PedidoAswo {
   cancelado: boolean;
 }
 const pedidos = new Map<string, PedidoAswo>();
+/** La cuenta que informa el proveedor al facturar. */
+let cuenta = '1234567';
 /** Porcentaje que piden los proveedores antes de despachar. */
 let anticipoPct = 0;
 const RAPIDA = randomUUID();
@@ -168,7 +170,7 @@ const aswo = await simular(async (q, cuerpo, r) => {
         paid_amount: p.pagado,
         payments: p.informados.map(() => ({ status: 'pending' })),
       },
-      bank_details: p.factura ? { bank: 'Banco de prueba', account_number: '123' } : null,
+      bank_details: p.factura ? { bank: 'Banco de prueba', account_number: cuenta, holder_name: 'Inversiones Soto SpA' } : null,
     },
   });
 });
@@ -360,6 +362,11 @@ async function contratista() {
       proveedor.acepta(p);
       assert.equal((await orden()).estado, 'aceptada');
       proveedor.factura(p);
+      // El titular no es el proveedor: se avisa. Y si la cuenta cambia entre una vista y otra, también.
+      assert.match((await orden()).alertaCuenta!, /a nombre de Inversiones Soto SpA, no de Ferretería Centro/);
+      cuenta = '7654321';
+      assert.match((await orden()).alertaCuenta!, /terminaba en 4567 y ahora en 4321/);
+      cuenta = '1234567';
       return { id: c.id, p, orden, total: oferta.total };
     },
     pagar,

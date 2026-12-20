@@ -58,7 +58,8 @@ export function buscarAfuera(
     correo: f.correo,
     telefono: f.telefono,
     web: f.web,
-    elegido: f.correo !== null && !soloPractica,
+    // Es una empresa real que no nos conoce: escribirle lo decide la persona, una por una.
+    elegido: false,
   });
   // Las sucursales de una cadena comparten correo: basta la más cercana.
   const correos = new Set<string>();

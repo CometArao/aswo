@@ -5,7 +5,7 @@ import { Link } from 'react-router';
 import { TIPOS_PEDIDO, type Comparacion, type Oferta } from '@aswo/contracts';
 import { api } from '../../lib/api';
 import { dia, numero, pesos } from '../../ui/formato';
-import { Aviso, Boton, Cargando, Practica, TARJETA, Ventana } from '../../ui/piezas';
+import { Aviso, Boton, Cargando, CASILLA, Practica, TARJETA, Ventana } from '../../ui/piezas';
 import { useUsuario } from '../cuentas/sesion';
 import { claveCotizaciones, useComparacion, type SolicitudVista } from '../obras/flujo';
 import { TarjetaCompra } from './compra';
@@ -61,6 +61,13 @@ const plazo = (f: string) =>
     minute: '2-digit',
     hour12: false,
   });
+
+/** ASWO o internet no responden, pero hay algo que mostrar: se dice de cuándo es. */
+export const SinActualizar = ({ desde }: { desde: number }) => (
+  <p role="status" className="rounded-lg bg-acento-fondo p-3 text-sm">
+    No pude actualizar. Esto es lo último que supe, del {cuando(new Date(desde).toISOString())}. Sigo intentando.
+  </p>
+);
 
 const sinDemo = (nombre: string) => nombre.replace(/\s*\(Demo\)$/, '');
 
@@ -142,8 +149,9 @@ function Avance({ c, total }: { c: Comparacion; total: number }) {
 
 function Aprobacion({ obra, c, oferta, cerrar }: { obra: string | null; c: SolicitudVista; oferta: Oferta; cerrar: () => void }) {
   const cache = useQueryClient();
+  const [revisada, setRevisada] = useState(false);
   const comprar = useMutation({
-    mutationFn: () => api.comprar(c.id, { oferta: oferta.id, total: oferta.total }),
+    mutationFn: () => api.comprar(c.id, { oferta: oferta.id, total: oferta.total, revisada }),
     onSuccess: async () => {
       void cache.invalidateQueries({ queryKey: ['obra', obra] });
       await cache.invalidateQueries({ queryKey: claveCotizaciones(obra) });
@@ -167,8 +175,19 @@ function Aprobacion({ obra, c, oferta, cerrar }: { obra: string | null; c: Solic
             ? ' Los demás pedidos siguen abiertos para completar lo que falta.'
             : ' Como tiene todos los materiales, cancelo los demás pedidos de este envío y les aviso.'}
         </p>
+        {oferta.sospecha ? (
+          <div className="space-y-2 rounded-lg border border-red-200 bg-red-50 p-3 text-red-800">
+            <p>
+              <strong>El precio puede ser un error.</strong> {oferta.proveedor} {oferta.sospecha}.
+            </p>
+            <label className="flex min-h-11 cursor-pointer items-center gap-3 font-semibold">
+              <input type="checkbox" className={CASILLA} checked={revisada} onChange={(e) => setRevisada(e.target.checked)} />
+              Ya confirmé el precio con el proveedor
+            </label>
+          </div>
+        ) : null}
         <Aviso error={comprar.error} />
-        <Boton className="w-full" cargando={comprar.isPending} onClick={() => comprar.mutate()}>
+        <Boton className="w-full" disabled={Boolean(oferta.sospecha) && !revisada} cargando={comprar.isPending} onClick={() => comprar.mutate()}>
           Aprobar compra
         </Boton>
       </div>
@@ -216,6 +235,11 @@ function Cuadro({ c, elegir }: { c: Comparacion; elegir: ((o: Oferta) => void) |
                 ) : null}
               </p>
               <p className="text-lg font-bold">{pesos(o.total)}</p>
+              {o.sospecha ? (
+                <p className="rounded-lg bg-red-50 p-2 break-words text-red-800">
+                  <strong>Puede ser un error:</strong> {o.sospecha}. Confírmalo antes de aprobar.
+                </p>
+              ) : null}
               <p className="text-xs text-tenue">
                 Neto {pesos(o.neto)} + IVA {pesos(o.iva)}
               </p>
@@ -308,7 +332,7 @@ export function Solicitud({ obra, c, abierta }: { obra: string | null; c: Solici
   const [cancelando, setCancelando] = useState(false);
   const [vista, setVista] = useState(abierta);
   const cancelable = !c.compra?.pagos.length && !c.compra?.recibida;
-  const { data, error, isFetching, refetch } = useComparacion(c, vista);
+  const { data, error, isFetching, refetch, dataUpdatedAt } = useComparacion(c, vista);
   const Icono = c.tipo === 'rapido' ? Zap : Truck;
   const conocidos = new Set(data ? [...data.ofertas, ...data.pendientes].map((x) => x.proveedor) : []);
   const noCotizan = data && !c.compra ? c.proveedores.map((p) => p.nombre).filter((n) => !conocidos.has(n)) : [];
@@ -356,7 +380,7 @@ export function Solicitud({ obra, c, abierta }: { obra: string | null; c: Solici
                 <strong>Todavía no se puede comprar.</strong> {c.impedimento}
               </p>
             ) : null}
-            <Aviso error={error} />
+            {error && data ? <SinActualizar desde={dataUpdatedAt} /> : <Aviso error={error} />}
             {data ? (
               <>
                 {c.compra ? null : <Avance c={data} total={c.proveedores.length} />}

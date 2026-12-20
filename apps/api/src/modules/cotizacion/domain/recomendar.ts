@@ -1,21 +1,58 @@
-import type { Comparacion, Oferta, Recomendacion } from '@aswo/contracts';
+import { mejorOferta, type Comparacion, type Cotizacion, type Oferta, type Recomendacion, type Respaldo } from '@aswo/contracts';
+import { preciosRaros } from './sospecha.ts';
+
+type Cuadro = Omit<Comparacion, 'recomendacion'>;
 
 const pesos = (n: number) => `$${Math.round(n).toLocaleString('es-CL')}`;
 const dias = (n: number) => (n === 1 ? '1 día' : `${n} días`);
 const dia = (f: string) => f.slice(0, 10).split('-').reverse().join('-');
 const entre = (desde: string, hasta: string) => Math.round((Date.parse(hasta) - Date.parse(desde)) / 86_400_000);
 
+/** Lo que respondieron los proveedores, con los precios dudosos marcados y la recomendación. */
+export function evaluar(cuadro: Cuadro, c: Pick<Cotizacion, 'items' | 'fecha'>, hoy: string): Comparacion {
+  const raros = preciosRaros(cuadro, c.items);
+  const ofertas = cuadro.ofertas.map((o) => (raros.has(o.id) ? { ...o, sospecha: raros.get(o.id)! } : o));
+  const limpio = {
+    ...cuadro,
+    ofertas,
+    // Un error de tipeo no es la más barata ni un ahorro.
+    masBarata: cuadro.masBarata && raros.has(cuadro.masBarata) ? null : cuadro.masBarata,
+    ahorro: raros.size ? null : cuadro.ahorro,
+  };
+  return { ...limpio, recomendacion: recomendar(limpio, c.fecha, hoy) };
+}
+
+/** La mejor de las que no se eligieron. La primera comparación es la del pedido que se está comprando. */
+export function segundaOferta(
+  comparaciones: Comparacion[],
+  elegida: Pick<Oferta, 'id' | 'proveedor'>,
+  fecha: string | null,
+  hoy: string,
+): Respaldo | null {
+  const [propia, ...otras] = comparaciones.map((c) => {
+    const resto = { ...c, ofertas: c.ofertas.filter((o) => o.proveedor !== elegida.proveedor && !o.sospecha) };
+    return { ...resto, recomendacion: recomendar(resto, fecha, hoy) };
+  });
+  const suya = propia && mejorOferta([propia]);
+  const mejor = suya ?? mejorOferta(otras);
+  if (!mejor) return null;
+  const { proveedor, total, dias } = mejor.oferta;
+  return { proveedor, total, dias, disponible: Boolean(suya) };
+}
+
 /**
- * Primero que no falte nada, después que llegue a tiempo y después el precio.
+ * Primero que el precio sea creíble, después que no falte nada, que llegue a tiempo y el precio.
  * Las fechas vienen como AAAA-MM-DD.
  */
 export function recomendar(
-  c: Omit<Comparacion, 'recomendacion'>,
+  c: Cuadro,
   fecha: string | null,
   hoy: string,
 ): Recomendacion | null {
-  const vigentes = c.ofertas.filter((o) => o.vigente && o.total > 0);
-  if (!vigentes.length) return null;
+  const todas = c.ofertas.filter((o) => o.vigente && o.total > 0);
+  if (!todas.length) return null;
+  const creibles = todas.filter((o) => !o.sospecha);
+  const vigentes = creibles.length ? creibles : todas;
   const menosFaltan = Math.min(...vigentes.map((o) => o.faltan.length));
   const completas = vigentes.filter((o) => o.faltan.length === menosFaltan);
   const plazo = fecha ? entre(hoy, fecha) : null;
@@ -30,7 +67,7 @@ export function recomendar(
       ? `Es de las que menos materiales dejan fuera: le ${menosFaltan === 1 ? 'falta 1' : `faltan ${menosFaltan}`}.`
       : 'Tiene todos los materiales.',
     ...(aTiempo.length ? [`Llega en ${dias(mejor.dias!)}, a tiempo para el ${dia(fecha!)}.`] : []),
-    vigentes.length === 1
+    todas.length === 1
       ? 'Es la única oferta vigente por ahora.'
       : grupo.length > 1
         ? `Es la más barata de las ${grupo.length} que cumplen.`
@@ -38,6 +75,14 @@ export function recomendar(
   ];
 
   const avisos: string[] = [];
+  for (const o of todas) {
+    if (!o.sospecha) continue;
+    avisos.push(
+      o === mejor
+        ? `Su precio puede ser un error: ${o.sospecha}. Llámalo antes de aprobar.`
+        : `No recomiendo ${o.proveedor} por ahora: ${o.sospecha}. Puede ser un error.`,
+    );
+  }
   if (plazo !== null && !aTiempo.length) avisos.push(`Ninguna asegura llegar antes del ${dia(fecha!)}.`);
   const barata = vigentes.reduce((a, b) => (b.total < a.total ? b : a));
   if (barata.total < mejor.total) {

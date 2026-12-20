@@ -20,12 +20,14 @@ import {
   type EstadoOrden,
   type FerreteriaNueva,
   type ItemCotizado,
+  type Oferta,
   type Pago,
   type PedirCotizacion,
   type PropuestaEnvio,
   type PrecioLista,
   type Proveedor,
   type Recepcion,
+  type Respaldo,
   type RecomendacionEnvio,
   type RecomendarEnvio,
   type Usuario,
@@ -45,7 +47,8 @@ import { FERRETERIAS_DEMO_SANTIAGO } from '../domain/ubicaciones-santiago.ts';
 import { impedimentoCompra } from '../domain/comprable.ts';
 import { cotizables } from '../domain/cotizables.ts';
 import type { Punto } from '../domain/distancia.ts';
-import { recomendar } from '../domain/recomendar.ts';
+import { alertaCuenta, type Cuenta } from '../domain/cuenta.ts';
+import { evaluar, segundaOferta } from '../domain/recomendar.ts';
 
 export type Solicitud = Omit<Envio, 'id' | 'nuevos'> & Pick<Cotizacion, 'items'> & { obra: string };
 
@@ -160,6 +163,10 @@ export interface RepositorioCotizaciones {
   abrirCobro(compra: string, cobro: Cobro): Promise<boolean>;
   cerrarCobro(compra: string, id: string): Promise<void>;
   recibir(compra: string, r: Recepcion): Promise<void>;
+  /** Cuentas ya vistas: la primera de esta compra y la de la última compra a ese proveedor. */
+  cuentas(empresaId: string, proveedor: string, compra: string): Promise<Cuenta[]>;
+  /** Solo guarda la primera. */
+  guardarCuenta(compra: string, cuenta: Cuenta): Promise<void>;
   /** Cierra los envíos que quedaron a medias al apagar el servidor. */
   cortarEnvios(motivo: string): Promise<void>;
   /** Las que esperan respuesta o entrega, de todas las empresas, de la más nueva a la más antigua. */
@@ -290,8 +297,7 @@ export class Cotizaciones {
         comuna,
         proveedoresQueLlegan: 0,
         alternativasDeAfuera: afuera.candidatos
-          .filter((c) => c.elegido)
-          .map(({ nombre, comuna: de, km }) => ({ nombre: sinDemo(nombre), comuna: de, distanciaKm: km })),
+          .map(({ nombre, comuna: de, km, registrado }) => ({ nombre: sinDemo(nombre), comuna: de, distanciaKm: km, yaUsaAswo: registrado })),
         ferreteriasDeLaZonaSinCorreo: afuera.sinCorreo.map((c) => c.nombre),
       };
       this.#coberturas.set(clave, { hasta: Date.now() + MEMORIA_COBERTURA_MS, datos });
@@ -444,6 +450,7 @@ export class Cotizaciones {
         anticipoPorcentaje: o.anticipo,
         faltan: o.faltan,
         vigente: o.vigente,
+        ...(o.sospecha ? { precioDudoso: o.sospecha } : {}),
       })),
       sinResponder: comparacion?.pendientes.map((p) => p.proveedor),
       recomendada: comparacion?.recomendacion && {
@@ -456,6 +463,7 @@ export class Cotizaciones {
         aprobadaPor: c.compra.aprobadaPor,
         pagosInformados: c.compra.pagos.map(({ tipo, monto }) => ({ tipo, monto })),
         recibida: c.compra.recibida?.fecha ?? null,
+        segundaOpcion: c.compra.respaldo ?? null,
       },
       orden: orden && { ...orden, banco: undefined },
     };
@@ -470,7 +478,7 @@ export class Cotizaciones {
       if (l?.cantidad !== cantidad) {
         throw new ErrorNegocio('ocupado', 'La lista de materiales cambió. Revísala antes de enviar.');
       }
-      return { partida: null, nombre: l.nombre, unidad: l.unidad, cantidad, nota: l.nota };
+      return { partida: null, nombre: l.nombre, unidad: l.unidad, cantidad, nota: l.nota, referencia: l.referencia };
     });
     const aprobados = p.partidas.flatMap(({ partida, huella }) => {
       const actual = partidas.find((x) => x.partida === partida);
@@ -589,7 +597,7 @@ export class Cotizaciones {
   }
 
   /** Solo se llega aquí por una acción de la persona: el agente no conoce este método. */
-  async comprar(quien: Usuario, id: string, { oferta: elegida, total }: ElegirOferta): Promise<Compra> {
+  async comprar(quien: Usuario, id: string, { oferta: elegida, total, revisada }: ElegirOferta): Promise<Compra> {
     const c = await this.#obtener(quien, id);
     if (c.estado === 'cancelada') throw new ErrorNegocio('invalido', 'Esta solicitud está cancelada.');
     // Sin obra no hay especificación que revisar: la persona eligió los materiales.
@@ -599,11 +607,15 @@ export class Cotizaciones {
         impedimentoCompra(c, await this.#obras.ver(quien, c.obraId)));
     if (impedimento) throw new ErrorNegocio('invalido', impedimento);
     // Se vuelve a pedir a ASWO: el precio no puede venir de la pantalla.
-    const { ofertas, items } = await this.comparar(quien, id);
+    const comparacion = await this.comparar(quien, id);
+    const { ofertas, items } = comparacion;
     const oferta = ofertas.find((o) => o.id === elegida);
     if (!oferta) throw new ErrorNegocio('no_existe', 'Esa oferta ya no está.');
     if (!oferta.vigente) throw new ErrorNegocio('invalido', 'La oferta está vencida.');
     if (oferta.total !== total) throw new ErrorNegocio('ocupado', 'La oferta cambió. Revísala de nuevo.');
+    if (oferta.sospecha && !revisada) {
+      throw new ErrorNegocio('invalido', `Confirma el precio con ${oferta.proveedor} antes de aprobar: ${oferta.sospecha}.`);
+    }
     const compra: Compra = {
       id: randomUUID(),
       oferta,
@@ -616,6 +628,7 @@ export class Cotizaciones {
       enviada: null,
       pagos: [],
       recibida: null,
+      respaldo: await this.#respaldo(quien, c, comparacion, oferta),
     };
     if (!compra.items.length) throw new ErrorNegocio('invalido', 'Este proveedor no tiene ninguno de los materiales.');
     if (!(await this.#repo.comprar(id, compra))) {
@@ -632,6 +645,15 @@ export class Cotizaciones {
       await this.#repo.anularCompra(compra.id, quien.nombre);
       throw e;
     }
+  }
+
+  /** Con quién seguir si este proveedor falla. Al comprar todo, el otro pedido se cancela: se anota antes. */
+  async #respaldo(quien: Usuario, c: CotizacionGuardada, propia: Comparacion, elegida: Oferta): Promise<Respaldo | null> {
+    const gemelas = (await this.#repo.listar(quien.empresa.id, c.obraId)).filter(
+      (x) => x.aswoId && x.estado === 'enviada' && !x.compra && sonGemelas(x, c),
+    );
+    const otras = await Promise.all(gemelas.map((x) => this.comparar(quien, x.id).catch(() => null)));
+    return segundaOferta([propia, ...otras.filter((x) => x !== null)], elegida, c.fecha, hoyEnChile());
   }
 
   /** Cuando no se supo si la orden llegó. */
@@ -686,7 +708,12 @@ export class Cotizaciones {
       console.warn('No se pudo confirmar el pago en línea', id, e instanceof Error ? e.message : e),
     );
     const { c, compra } = await this.#conCompra(quien, id);
-    const orden = sinPagosInformados(await this.#aswo.estadoOrden(c.aswoId!), compra);
+    const orden = await conAlertaCuenta(
+      this.#repo,
+      c.empresaId,
+      compra,
+      sinPagosInformados(await this.#aswo.estadoOrden(c.aswoId!), compra),
+    );
     if (!this.#enLinea?.pasarela || !orden.porPagar || c.pago === 'credito') return { ...orden, pagos: compra.pagos };
     return { ...orden, pagos: compra.pagos, enLinea: c.cobro ? 'abierto' : 'disponible' };
   }
@@ -894,13 +921,27 @@ export class Cotizaciones {
     const c = await this.#obtener(quien, id);
     if (!c.aswoId) throw new ErrorNegocio('invalido', 'Esta solicitud no se envió.');
     const cuadro = await this.#aswo.comparar(c.aswoId);
-    return { ...cuadro, recomendacion: recomendar(cuadro, c.fecha, hoyEnChile()) };
+    return evaluar(cuadro, c, hoyEnChile());
   }
 }
 
 /** Un pago ya informado espera la confirmación del proveedor: no se pide de nuevo. */
 export const sinPagosInformados = (e: EstadoOrden, { pagos }: Compra): EstadoOrden =>
   pagos.some((p) => p.tipo === e.porPagar?.tipo || p.tipo === 'total') ? { ...e, porPagar: null } : e;
+
+/** Compara la cuenta con las ya vistas y deja guardada la primera. */
+export async function conAlertaCuenta(
+  repo: Pick<RepositorioCotizaciones, 'cuentas' | 'guardarCuenta'>,
+  empresaId: string,
+  compra: Compra,
+  orden: EstadoOrden,
+): Promise<EstadoOrden> {
+  if (!orden.banco.length) return orden;
+  const { proveedor } = compra.oferta;
+  const conocidas = await repo.cuentas(empresaId, proveedor, compra.id);
+  await repo.guardarCuenta(compra.id, orden.banco);
+  return { ...orden, alertaCuenta: alertaCuenta(orden.banco, proveedor, conocidas) };
+}
 
 const NOMBRE_TIPO = { rapido: 'el pedido rápido', calzada: 'la compra calzada' } as const;
 const sinDemo = (nombre: string) => nombre.replace(/\s*\(Demo\)$/, '');

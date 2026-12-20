@@ -225,6 +225,8 @@ export interface ItemCotizado {
   unidad: string;
   cantidad: number;
   nota: string;
+  /** Precio de tienda con IVA, para notar una oferta mal escrita. */
+  referencia?: number | null;
 }
 
 export interface PartidaCotizable {
@@ -302,12 +304,16 @@ export interface Oferta {
   condiciones: string | null;
   validaHasta: string | null;
   vigente: boolean;
+  /** Por qué el precio parece un error. Ausente = nada raro. */
+  sospecha?: string;
 }
 
 export const ElegirOferta = z.object({
   oferta: z.string().min(1).max(100),
   /** Lo que la persona tenía a la vista: si cambió, no se aprueba. */
   total: z.number(),
+  /** La persona confirmó con el proveedor un precio que parecía un error. */
+  revisada: z.boolean().optional(),
 });
 export type ElegirOferta = z.infer<typeof ElegirOferta>;
 
@@ -323,6 +329,16 @@ export interface Compra {
   enviada: string | null;
   pagos: Pago[];
   recibida: Recepcion | null;
+  /** La segunda mejor oferta al comprar, por si este proveedor no cumple. */
+  respaldo?: Respaldo | null;
+}
+
+export interface Respaldo {
+  proveedor: string;
+  total: number;
+  dias: number | null;
+  /** Era del mismo pedido: si se anula la compra, se puede elegir. Si no, hay que pedirle de nuevo. */
+  disponible: boolean;
 }
 
 /** Pago que la persona hizo por su cuenta: la aplicación no mueve dinero. */
@@ -364,6 +380,8 @@ export interface EstadoOrden {
   pagado: number;
   /** Cuenta del proveedor, desde que sube la factura. */
   banco: Array<{ nombre: string; valor: string }>;
+  /** Algo no calza en la cuenta: hay que llamar antes de transferir. */
+  alertaCuenta?: string | null;
   /** Avances que informa el proveedor. null = ASWO no los entrega. */
   entrega: Array<{ nombre: string; fecha: string; nota: string | null }> | null;
   /** Pago con Fintoc: se puede, o hay uno abierto sin terminar. Ausente = no está configurado. */
@@ -411,12 +429,17 @@ export interface Comparacion {
   ahorro: number | null;
 }
 
-/** Entre el pedido rápido y la compra calzada: primero la oferta más completa y después la más barata. */
+/** Entre el pedido rápido y la compra calzada: primero las de precio creíble, después la más completa y la más barata. */
 export function mejorOferta(comparaciones: Comparacion[]): { oferta: Oferta; motivos: string[] } | undefined {
   return comparaciones
     .flatMap(({ recomendacion: r, ofertas }) => {
       const oferta = ofertas.find((o) => o.id === r?.oferta);
       return r && oferta ? [{ oferta, motivos: r.motivos }] : [];
     })
-    .sort((a, b) => a.oferta.faltan.length - b.oferta.faltan.length || a.oferta.total - b.oferta.total)[0];
+    .sort(
+      (a, b) =>
+        Number(Boolean(a.oferta.sospecha)) - Number(Boolean(b.oferta.sospecha)) ||
+        a.oferta.faltan.length - b.oferta.faltan.length ||
+        a.oferta.total - b.oferta.total,
+    )[0];
 }

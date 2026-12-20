@@ -1,4 +1,4 @@
-import type { Compra, Destinatario, Pago, Recepcion } from '@aswo/contracts';
+import type { Compra, Destinatario, EstadoOrden, Pago, Recepcion } from '@aswo/contracts';
 import type { Db } from '../../../shared/db.ts';
 import type { Cobro, CotizacionGuardada, CotizacionVigilada, RepositorioCotizaciones } from '../application/cotizaciones.ts';
 
@@ -8,7 +8,7 @@ const COLUMNAS = `c.id, empresa_id as "empresaId", obra_id as "obraId", c.nombre
   creada_por as "creadaPor", c.items, proveedores, direccion, to_char(c.fecha, 'YYYY-MM-DD') as fecha, c.pago, c.tipo, c.cancelada,
   case when k.id is not null then
     jsonb_build_object('id', k.id, 'oferta', k.oferta, 'items', k.items, 'aprobadaPor', k.aprobada_por, 'fecha', k.fecha,
-      'enviada', k.enviada, 'pagos', k.pagos, 'recibida', k.recibida)
+      'enviada', k.enviada, 'pagos', k.pagos, 'recibida', k.recibida, 'respaldo', k.respaldo)
   end as compra, k.cobro`;
 const DESDE = 'from cotizaciones c left join compras k on k.cotizacion_id = c.id and k.anulada is null';
 const aCotizacion = (f: Fila): CotizacionGuardada => ({ ...f, creada: f.creada.toISOString() });
@@ -70,9 +70,9 @@ export class CotizacionesSql implements RepositorioCotizaciones {
 
   async comprar(cotizacion: string, c: Compra): Promise<boolean> {
     const filas = await this.#db.sql(
-      `insert into compras (id, cotizacion_id, oferta, items, aprobada_por, fecha) values ($1, $2, $3, $4, $5, $6)
+      `insert into compras (id, cotizacion_id, oferta, items, aprobada_por, fecha, respaldo) values ($1, $2, $3, $4, $5, $6, $7)
        on conflict (cotizacion_id) where anulada is null do nothing returning id`,
-      [c.id, cotizacion, JSON.stringify(c.oferta), JSON.stringify(c.items), c.aprobadaPor, c.fecha],
+      [c.id, cotizacion, JSON.stringify(c.oferta), JSON.stringify(c.items), c.aprobadaPor, c.fecha, c.respaldo ? JSON.stringify(c.respaldo) : null],
     );
     return filas.length > 0;
   }
@@ -134,6 +134,20 @@ export class CotizacionesSql implements RepositorioCotizaciones {
       JSON.stringify(r),
       compra,
     ]);
+  }
+
+  async cuentas(empresaId: string, proveedor: string, compra: string): Promise<EstadoOrden['banco'][]> {
+    const filas = await this.#db.sql<{ cuenta: EstadoOrden['banco'] }>(
+      `select k.cuenta from compras k join cotizaciones c on c.id = k.cotizacion_id
+       where c.empresa_id = $1 and k.cuenta is not null and (k.id = $3 or k.oferta->>'proveedor' = $2)
+       order by (k.id = $3) desc, k.fecha desc limit 2`,
+      [empresaId, proveedor, compra],
+    );
+    return filas.map((f) => f.cuenta);
+  }
+
+  async guardarCuenta(compra: string, cuenta: EstadoOrden['banco']): Promise<void> {
+    await this.#db.sql('update compras set cuenta = $1 where id = $2 and cuenta is null', [JSON.stringify(cuenta), compra]);
   }
 
   async cortarEnvios(motivo: string): Promise<void> {

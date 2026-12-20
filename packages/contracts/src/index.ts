@@ -5,6 +5,7 @@ export * from './cuentas.ts';
 export * from './descartes.ts';
 export * from './lista.ts';
 export * from './carga.ts';
+export * from './cantidades.ts';
 export * from './empresa.ts';
 export * from './pedido.ts';
 export * from './obras.ts';

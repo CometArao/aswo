@@ -98,7 +98,11 @@ function siguientePaso(
       const respondieron = comparaciones.reduce((s, c) => s + c.ofertas.length, 0);
       return {
         panel: 'ofertas',
-        texto: `${contar(respondieron, 'proveedor respondió', 'proveedores respondieron')}. Recomiendo ${oferta.proveedor} por ${pesos(oferta.total)} con IVA. ${motivos.join(' ')}`,
+        texto: `${contar(respondieron, 'proveedor respondió', 'proveedores respondieron')}. ${
+          oferta.sospecha
+            ? `El precio de ${oferta.proveedor} puede ser un error: ${oferta.sospecha}. Confírmalo antes de aprobar.`
+            : `Recomiendo ${oferta.proveedor} por ${pesos(oferta.total)} con IVA. ${motivos.join(' ')}`
+        }`,
         boton: 'Revisar y aprobar',
       };
     }

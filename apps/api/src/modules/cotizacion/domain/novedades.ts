@@ -21,6 +21,11 @@ const y = (lista: string[]) => new Intl.ListFormat('es').format(lista);
 const manana = (hoy: string) => new Date(Date.parse(hoy) + 86_400_000).toISOString().slice(0, 10);
 const NOMBRE = { rapido: 'el pedido rápido', calzada: 'la compra calzada' } as const;
 
+/** A quién recurrir si el proveedor no cumple. */
+const planB = ({ respaldo: r }: Compra) =>
+  r ? ` Tu segunda opción era ${r.proveedor} por ${pesos(r.total)}${r.disponible ? '' : ': habría que pedirle de nuevo'}.` : '';
+const ACEPTAR_MS = 24 * 60 * 60_000;
+
 const entrega = (dias: number | null) =>
   dias === null ? '' : dias === 0 ? ' Entrega el mismo día.' : ` Entrega en ${dias === 1 ? '1 día' : `${dias} días`}.`;
 
@@ -54,7 +59,9 @@ export function hechosDeOfertas(envio: Respuestas[], hoy: string, ahora: number)
       const hechos = [
         hecho(
           `oferta:${o.id}:${o.total}`,
-          `${o.proveedor} ${antes ? 'cambió su oferta' : 'respondió'}: ${pesos(o.total)} con IVA. ${tiene}${entrega(o.dias)}`,
+          `${o.proveedor} ${antes ? 'cambió su oferta' : 'respondió'}: ${pesos(o.total)} con IVA. ${tiene}${entrega(o.dias)}${
+            o.sospecha ? ` Ojo con el precio: ${o.sospecha}. Puede ser un error, confírmalo antes de aprobar.` : ''
+          }`,
         ),
       ];
       const vence = o.validaHasta?.slice(0, 10);
@@ -74,6 +81,7 @@ export function consejo(envio: Array<Pick<Respuestas, 'comparacion'>>): string |
   const total = comparaciones.reduce((s, c) => s + c.ofertas.filter((o) => o.vigente).length, 0);
   const faltan = comparaciones.reduce((s, c) => s + c.pendientes.length, 0);
   const pendiente = faltan ? ` ${faltan === 1 ? 'Falta 1 respuesta' : `Faltan ${faltan} respuestas`}.` : '';
+  if (mejor.oferta.sospecha) return `No apruebes todavía: confirma el precio con ${mejor.oferta.proveedor}.${pendiente}`;
   return total === 1
     ? `Es la única oferta por ahora.${pendiente}`
     : `Te recomiendo ${mejor.oferta.proveedor} por ${pesos(mejor.oferta.total)}.${pendiente}`;
@@ -84,6 +92,7 @@ export function hechosDeCompra(
   c: Pick<Cotizacion, 'id' | 'fecha' | 'pago'> & { compra: Compra },
   orden: EstadoOrden,
   hoy: string,
+  ahora: number,
 ): Hecho[] {
   const quien = c.compra.oferta.proveedor;
   const hecho = (clave: string, texto: string): Hecho => ({
@@ -94,9 +103,12 @@ export function hechosDeCompra(
   });
   if (orden.estado === 'rechazada') {
     const motivo = orden.motivo ? ` Motivo: ${orden.motivo.replace(/\.$/, '')}.` : '';
-    return [hecho('rechazada', `${quien} rechazó la orden.${motivo} Anúlala para elegir otra oferta.`)];
+    return [hecho('rechazada', `${quien} rechazó la orden.${motivo} Anúlala para elegir otra oferta.${planB(c.compra)}`)];
   }
   const hechos: Hecho[] = [];
+  if (orden.estado === 'enviada' && c.compra.enviada && ahora - Date.parse(c.compra.enviada) > ACEPTAR_MS) {
+    hechos.push(hecho('sin-aceptar', `${quien} lleva más de un día sin aceptar la orden. Llámalo.${planB(c.compra)}`));
+  }
   if (orden.factura) {
     const pago = orden.porPagar
       ? ` Toca pagar ${pesos(orden.porPagar.monto)}.`
@@ -107,13 +119,25 @@ export function hechosDeCompra(
   } else if (orden.estado === 'aceptada') {
     hechos.push(hecho('aceptada', `${quien} aceptó la orden de compra. Falta su factura.`));
   }
+  if (orden.porPagar && c.pago !== 'credito' && orden.alertaCuenta) {
+    hechos.push(hecho(`cuenta:${orden.alertaCuenta}`, `${orden.alertaCuenta} No transfieras sin llamar antes a ${quien}.`));
+  }
   if (orden.pagado) hechos.push(hecho(`pagado:${orden.pagado}`, `${quien} confirmó que recibió ${pesos(orden.pagado)}.`));
   for (const h of orden.entrega ?? []) {
     hechos.push(hecho(`entrega:${h.nombre}`, `${quien} informó: ${h.nombre.toLowerCase()}.${h.nota ? ` ${h.nota}` : ''}`));
   }
+  if (c.fecha && c.fecha >= hoy && c.fecha <= manana(hoy) && orden.estado === 'aceptada' && !orden.entrega?.length) {
+    const cuando = c.fecha === hoy ? 'hoy' : 'mañana';
+    hechos.push(
+      hecho(
+        `por-llegar:${cuando}`,
+        `El pedido es para ${cuando} y ${quien} todavía no informa la entrega. Llámalo para confirmar.${planB(c.compra)}`,
+      ),
+    );
+  }
   if (c.fecha && c.fecha < hoy && orden.estado === 'aceptada') {
     hechos.push(
-      hecho('atraso', `El pedido era para el ${dia(c.fecha)} y no está confirmado que llegó. Si no ha llegado, llama a ${quien}.`),
+      hecho('atraso', `El pedido era para el ${dia(c.fecha)} y no está confirmado que llegó. Si no ha llegado, llama a ${quien}.${planB(c.compra)}`),
     );
   }
   return hechos;

@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { ExternalLink, Eye, Minus, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
-import { leerNumero, lineaDeProducto, TIENDAS, type LineaLista, type Producto } from '@aswo/contracts';
+import { cantidadRara, leerNumero, lineaDeProducto, TIENDAS, type LineaLista, type Producto } from '@aswo/contracts';
 import { api } from '../../lib/api';
 import { numero, pesos } from '../../ui/formato';
 import { Aviso, Boton, CAJA, Campo, Ventana } from '../../ui/piezas';
@@ -335,6 +335,7 @@ export function Lineas({
                   </div>
                 </div>
 
+                {cantidadRara(l) ? <p className="text-xs font-medium text-acento-texto">{cantidadRara(l)}</p> : null}
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <Cantidad linea={l} cambiar={(cantidad) => cambiar({ ...l, cantidad })} />
                   {subtotal !== null ? (

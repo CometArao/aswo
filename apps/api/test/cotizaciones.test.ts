@@ -326,7 +326,7 @@ test('distingue un rechazo de un envío que no se sabe si llegó', async () => {
 
 /** Obra sin especificación, con un material en su lista. */
 let libre = '';
-const linea = { clave: 'p1', nombre: 'OSB', unidad: 'plancha', cantidad: 4, nota: 'Easy', referencia: 9990 };
+const linea = { clave: 'p1', nombre: 'OSB', unidad: 'plancha', cantidad: 4, nota: 'Easy', referencia: 1190 };
 const enLibre = async () => (await cotizaciones.listar(ana, libre)).cotizaciones[0]!;
 
 test('sin especificación: propone ferreterías nuevas, las registra al enviar y recomienda', async () => {
@@ -488,6 +488,16 @@ test('una obra sin partidas cotiza y compra su lista, sin pedir la ficha', async
   assert.ok((await cotizaciones.comprar(ana, c.id, { oferta: 'of1', total: 4760 })).enviada);
 });
 
+test('un precio que parece un error no se aprueba sin haberlo confirmado', async () => {
+  const { id } = await obras.crear(ana, 'Precio raro');
+  await obras.guardarEnLista(ana, id, [{ ...linea, referencia: 9990 }]);
+  const c = await cotizaciones.pedir(ana, id, await pedido({ partidas: [], materiales: [{ clave: 'p1', cantidad: 4 }] }));
+  assert.match((await cotizaciones.comparar(ana, c.id)).ofertas[0]!.sospecha!, /en tiendas cuesta/);
+  const eleccion = { oferta: 'of1', total: 4760 };
+  await assert.rejects(cotizaciones.comprar(ana, c.id, eleccion), /Confirma el precio con Práctica/);
+  assert.ok((await cotizaciones.comprar(ana, c.id, { ...eleccion, revisada: true })).enviada);
+});
+
 test('el pedido rápido y la compra calzada salen juntos y se compra por uno solo', async () => {
   const { id } = await obras.crear(ana, 'Bodega');
   await obras.guardarEnLista(ana, id, [linea]);
@@ -632,7 +642,8 @@ test('en una comuna sin proveedores busca afuera y les pide por correo', async (
     const nombres = r.afuera!.candidatos.map((c) => c.nombre);
     assert.equal(nombres[0], 'Del Norte');
     assert.ok(nombres.includes('Don Raúl') && nombres.includes('Capital') && !nombres.includes('Del Norte 2'));
-    assert.ok(r.afuera!.candidatos.every((c) => c.elegido));
+    // Solo vienen marcados los que ya usan ASWO: a una empresa que no nos conoce le escribe la persona.
+    assert.ok(r.afuera!.candidatos.every((c) => c.elegido === c.registrado));
     assert.deepEqual(r.afuera!.sinCorreo.map((c) => c.nombre), ['Del Puerto']);
     // Cerca de los nuestros no se sale a buscar, ni se le escribe a quien no nos conoce.
     const cerca = await cotizaciones.recomendar({ ...destino, comuna: 'Santiago' }, ana);

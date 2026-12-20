@@ -1,10 +1,12 @@
 import { ultimoEnvio, type Panel } from '@aswo/contracts';
 import { hoyEnChile } from '../../../shared/hoy.ts';
 import { consejo, hechosDeCompra, hechosDeOfertas, type Hecho } from '../domain/novedades.ts';
-import { recomendar } from '../domain/recomendar.ts';
-import { sinPagosInformados, type Aswo, type CotizacionVigilada, type RepositorioCotizaciones } from './cotizaciones.ts';
+import { evaluar } from '../domain/recomendar.ts';
+import { conAlertaCuenta, sinPagosInformados, type Aswo, type CotizacionVigilada, type RepositorioCotizaciones } from './cotizaciones.ts';
 
 type Avisar = (empresaId: string, obraId: string, aviso: { texto: string; panel: Panel }) => Promise<void>;
+
+type Repo = Pick<RepositorioCotizaciones, 'abiertas' | 'anotarAvisos' | 'olvidarAvisos' | 'cuentas' | 'guardarCuenta'>;
 
 const CADA_MS = 30_000;
 
@@ -13,7 +15,7 @@ const CADA_MS = 30_000;
  * en la conversación cuando hay algo que decidir. Solo mira y avisa: no aprueba, compra ni paga.
  */
 export class Vigia {
-  readonly #repo: Pick<RepositorioCotizaciones, 'abiertas' | 'anotarAvisos' | 'olvidarAvisos'>;
+  readonly #repo: Repo;
   readonly #aswo: Pick<Aswo, 'comparar' | 'estadoOrden'>;
   readonly #avisar: Avisar;
   /** Confirma un pago en línea aunque la persona haya cerrado la página. */
@@ -22,7 +24,7 @@ export class Vigia {
   #detenido = true;
 
   constructor(
-    repo: Pick<RepositorioCotizaciones, 'abiertas' | 'anotarAvisos' | 'olvidarAvisos'>,
+    repo: Repo,
     aswo: Pick<Aswo, 'comparar' | 'estadoOrden'>,
     avisar: Avisar,
     conciliar: (c: CotizacionVigilada) => Promise<void> = async () => {},
@@ -69,8 +71,13 @@ export class Vigia {
         console.warn('Vigía: no se pudo confirmar el pago', comprada.id, e instanceof Error ? e.message : e),
       );
       const { compra } = comprada;
-      const orden = sinPagosInformados(await this.#aswo.estadoOrden(comprada.aswoId!), compra);
-      hechos.push(...hechosDeCompra({ ...comprada, compra }, orden, hoy));
+      const orden = await conAlertaCuenta(
+        this.#repo,
+        comprada.empresaId,
+        compra,
+        sinPagosInformados(await this.#aswo.estadoOrden(comprada.aswoId!), compra),
+      );
+      hechos.push(...hechosDeCompra({ ...comprada, compra }, orden, hoy, Date.now()));
     }
     // Comprado todo, lo que respondan los demás ya no importa. Si faltó algo, sirve para completarlo.
     const buscando = comprada && !comprada.compra!.oferta.faltan.length ? [] : envio.filter((c) => !c.compra);
@@ -79,7 +86,7 @@ export class Vigia {
       const cuadro = await this.#aswo.comparar(c.aswoId!);
       respuestas.push({
         cotizacion: c,
-        comparacion: { ...cuadro, recomendacion: recomendar(cuadro, c.fecha, hoy) },
+        comparacion: evaluar(cuadro, c, hoy),
         avisados: c.avisos ?? [],
       });
     }

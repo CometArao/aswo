@@ -98,6 +98,9 @@ export function PanelAfuera({
         </h3>
         <p className="mt-1 text-sm text-tenue">
           Cada uno responde si llega a {comuna}, con el precio, el flete y el plazo. Tienen 48 horas hábiles.
+          {afuera.candidatos.some((c) => !c.registrado) && !afuera.soloPractica
+            ? ' Las nuevas son empresas reales que todavía no usan ASWO: marca solo a las que quieras escribirles.'
+            : ''}
           {despacho ? '' : ' Elegiste retirar en tienda: si alguno te sirve, tendrás que coordinar el envío.'}
         </p>
         {afuera.candidatos.length ? (

@@ -5,9 +5,9 @@ import { Link } from 'react-router';
 import { faltaParaRecibir, numeroOrden, type EstadoOrden } from '@aswo/contracts';
 import { api } from '../../lib/api';
 import { pesos } from '../../ui/formato';
-import { Aviso, Boton, CAJA, Cargando, TARJETA, Ventana } from '../../ui/piezas';
+import { Aviso, Boton, CAJA, Cargando, CASILLA, TARJETA, Ventana } from '../../ui/piezas';
 import { claveCotizaciones, useOrden, type SolicitudVista } from '../obras/flujo';
-import { cuando } from './solicitud';
+import { cuando, SinActualizar } from './solicitud';
 
 const NOMBRE_PAGO = { anticipo: 'Anticipo', saldo: 'Saldo', total: 'Total' } as const;
 
@@ -32,6 +32,7 @@ function Etapa({ titulo, hecha, children }: { titulo: string; hecha: boolean; ch
 /** La persona paga desde su banco. Aquí solo queda el registro y el comprobante. */
 function Pagar({ c, orden, listo }: { c: SolicitudVista; orden: EstadoOrden; listo: () => Promise<unknown> }) {
   const [archivo, setArchivo] = useState<File | null>(null);
+  const [llamo, setLlamo] = useState(false);
   const { tipo, monto } = orden.porPagar!;
   const pagar = useMutation({ mutationFn: () => api.pagar(c.id, monto, archivo), onSettled: listo });
   const enLinea = useMutation({
@@ -76,6 +77,18 @@ function Pagar({ c, orden, listo }: { c: SolicitudVista; orden: EstadoOrden; lis
             </div>
           ) : null}
           {orden.enLinea ? <p className="font-semibold">O paga por transferencia:</p> : null}
+          {orden.alertaCuenta ? (
+            <div className="space-y-2 rounded-lg border border-red-200 bg-red-50 p-3 text-red-800">
+              <p className="break-words">
+                <strong>Revisa la cuenta antes de transferir.</strong> {orden.alertaCuenta} Llama a{' '}
+                {c.compra!.oferta.proveedor} a un número que ya conozcas, no al que venga en un correo.
+              </p>
+              <label className="flex min-h-11 cursor-pointer items-center gap-3 font-semibold">
+                <input type="checkbox" className={CASILLA} checked={llamo} onChange={(e) => setLlamo(e.target.checked)} />
+                Ya lo confirmé por teléfono
+              </label>
+            </div>
+          ) : null}
           {orden.banco.length ? (
             <dl className="grid grid-cols-1 gap-x-4 gap-y-1.5 min-[400px]:grid-cols-[auto_1fr]">
               {orden.banco.map((b) => (
@@ -103,7 +116,12 @@ function Pagar({ c, orden, listo }: { c: SolicitudVista; orden: EstadoOrden; lis
         </>
       )}
       <Aviso error={pagar.error} />
-      <Boton type="submit" cargando={pagar.isPending} className="w-full sm:w-auto">
+      <Boton
+        type="submit"
+        cargando={pagar.isPending}
+        disabled={!credito && Boolean(orden.alertaCuenta) && !llamo}
+        className="w-full sm:w-auto"
+      >
         {credito ? 'Confirmar la compra a crédito' : 'Registrar el pago'}
       </Boton>
     </form>
@@ -139,7 +157,7 @@ function Recibir({ c, listo }: { c: SolicitudVista; listo: () => Promise<unknown
 export function TarjetaCompra({ obra, c }: { obra: string | null; c: SolicitudVista }) {
   const cache = useQueryClient();
   const { compra } = c;
-  const { data: orden, error } = useOrden(c);
+  const { data: orden, error, dataUpdatedAt } = useOrden(c);
   const [anulando, setAnulando] = useState(false);
   const actualizar = () =>
     Promise.all([
@@ -183,7 +201,17 @@ export function TarjetaCompra({ obra, c }: { obra: string | null; c: SolicitudVi
         </div>
       </div>
       {c.impedimento ? <p className="text-acento-texto">Después de aprobar hubo cambios. {c.impedimento}</p> : null}
-      <Aviso error={error} />
+      {error && orden ? <SinActualizar desde={dataUpdatedAt} /> : <Aviso error={error} />}
+      {compra.respaldo && !recibida ? (
+        <p className="rounded-lg bg-suave p-3 break-words">
+          <strong>Plan B:</strong> {compra.respaldo.proveedor} por {pesos(compra.respaldo.total)}.{' '}
+          {orden?.factura
+            ? 'Ya hay factura: si algo falla, habla primero con tu proveedor.'
+            : compra.respaldo.disponible
+              ? 'Si este proveedor falla, anula la compra y elige esa oferta.'
+              : 'Si este proveedor falla, anula la compra y pídele de nuevo.'}
+        </p>
+      ) : null}
 
       <ol className="space-y-5">
         <Etapa titulo={`Orden de compra N.º ${numeroOrden(compra.id)}`} hecha={Boolean(compra.enviada)}>

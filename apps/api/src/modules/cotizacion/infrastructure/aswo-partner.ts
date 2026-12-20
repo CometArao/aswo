@@ -168,6 +168,16 @@ class NoEsta extends ErrorNegocio {
     super('servicio_externo', MOTIVOS[404]!);
   }
 }
+/** Se cayó o no contestó. Una consulta se puede repetir; un envío no. */
+class SinRespuesta extends ErrorNegocio {
+  constructor() {
+    super('servicio_externo', 'ASWO no responde en este momento. Lo que ya enviaste sigue en pie. Intenta de nuevo en unos minutos.');
+  }
+}
+const REINTENTO_MS = 700;
+/** Si ya hizo esperar tanto, no se le hace esperar otra vez a la persona. */
+const LENTO_MS = 5_000;
+
 const siEsta = <T>(pedido: Promise<T>): Promise<T | null> =>
   pedido.catch((e: unknown) => {
     if (e instanceof NoEsta) return null;
@@ -360,6 +370,17 @@ export class AswoPartner implements Aswo {
   }
 
   async #pedir<T>(metodo: 'GET' | 'POST', ruta: string, formato: z.ZodType<T>, cuerpo?: object | FormData): Promise<T> {
+    const inicio = Date.now();
+    try {
+      return await this.#llamar(metodo, ruta, formato, cuerpo);
+    } catch (e) {
+      if (!(e instanceof SinRespuesta) || Date.now() - inicio > LENTO_MS) throw e;
+      await new Promise((ok) => setTimeout(ok, REINTENTO_MS));
+      return this.#llamar(metodo, ruta, formato, cuerpo);
+    }
+  }
+
+  async #llamar<T>(metodo: 'GET' | 'POST', ruta: string, formato: z.ZodType<T>, cuerpo?: object | FormData): Promise<T> {
     if (!this.#clave) throw fallo('Falta configurar ASWO_API_KEY en el servidor.');
     // Un POST sin respuesta clara pudo haberse enviado igual.
     const incierto = (mensaje: string) => (metodo === 'POST' ? new EnvioIncierto(mensaje) : fallo(mensaje));
@@ -376,9 +397,9 @@ export class AswoPartner implements Aswo {
       });
       datos = await r.json().catch(() => null);
     } catch {
-      throw incierto('No se pudo conectar con ASWO. Intenta de nuevo.');
+      throw metodo === 'GET' ? new SinRespuesta() : incierto('No se pudo conectar con ASWO. Intenta de nuevo.');
     }
-    if (r.status >= 500) throw incierto('ASWO no está respondiendo. Intenta de nuevo.');
+    if (r.status >= 500) throw metodo === 'GET' ? new SinRespuesta() : incierto('ASWO no está respondiendo. Intenta de nuevo.');
     if (r.status === 404) throw new NoEsta();
     if (!r.ok) {
       // Las reglas de negocio de ASWO vienen como texto; las de formato, como lista técnica.

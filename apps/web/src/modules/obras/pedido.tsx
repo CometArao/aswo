@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import {
+  cantidadRara,
   COMUNAS,
   comunaMasCercana,
   direccionDePunto,
@@ -477,6 +478,11 @@ function Recomendado({
   const [resultados, setResultados] = useState<Partial<Record<TipoPedido, Resultado>>>({});
   // Las dos listas se abren juntas para compararlas.
   const [abierto, setAbierto] = useState(false);
+  const [sinElegir, setSinElegir] = useState(false);
+  const raras = [...materiales, ...partidas.flatMap((x) => x.items)].flatMap((m) => {
+    const motivo = cantidadRara(m);
+    return motivo ? [`${m.nombre}: ${motivo}`] : [];
+  });
   const sinAprobar = vista.partidas.filter((x) => x.impedimento).length;
   const total = materiales.length + partidas.length;
   const punto = puntoDeDireccion(p.calle);
@@ -544,6 +550,7 @@ function Recomendado({
     if (!empezarYa || !(data || error)) return;
     alEmpezar();
     if (data && pendientes.length && total && !empezar.isPending) empezar.mutate(pendientes);
+    else if (data?.afuera && !planes.length) setSinElegir(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [empezarYa, data, error]);
 
@@ -595,6 +602,7 @@ function Recomendado({
 
   const ambos = data.planes.length === 2;
   const destinatarios = pendientes.reduce((s, x) => s + x.proveedores.length, 0);
+  const reales = pendientes.reduce((s, x) => s + x.proveedores.filter((y) => !y.practica).length, 0);
   const fallaron = Object.values(resultados).some((r) => r.estado === 'error');
   const salioAlguno = Object.values(resultados).some((r) => r.estado === 'enviada');
   return (
@@ -653,6 +661,29 @@ function Recomendado({
                   p.despacho ? `con despacho en ${p.comuna}` : data.afuera ? `para ${p.comuna}` : 'con retiro en tienda'
                 }, ${p.fecha ? `para el ${dia(p.fecha)}` : 'lo antes posible'}. No se compra nada sin tu aprobación.`}
           </p>
+          {sinElegir && !planes.length ? (
+            <p role="alert" className="mt-1 text-sm font-semibold text-red-700">
+              Todavía no envié nada: no hay ningún proveedor marcado.
+            </p>
+          ) : null}
+          {reales ? (
+            <p className="mt-1 text-sm text-acento-texto">
+              {contar(reales, 'es una empresa real que recibirá', 'son empresas reales que recibirán')} tu solicitud.
+            </p>
+          ) : null}
+          {raras.length ? (
+            <div className="mt-2 rounded-lg bg-acento-fondo p-3 text-sm">
+              <p className="font-semibold">Revisa estas cantidades antes de enviar</p>
+              <ul className="list-disc pl-5">
+                {raras.slice(0, 5).map((r) => (
+                  <li key={r} className="break-words">
+                    {r}
+                  </li>
+                ))}
+              </ul>
+              {raras.length > 5 ? <p>Y {raras.length - 5} más.</p> : null}
+            </div>
+          ) : null}
           {sinAprobar ? (
             <p className="mt-1 text-sm text-acento-texto">
               {contar(sinAprobar, 'partida de la especificación no va', 'partidas de la especificación no van')}: falta
