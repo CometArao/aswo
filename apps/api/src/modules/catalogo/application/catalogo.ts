@@ -11,7 +11,7 @@ import {
 } from '@aswo/contracts';
 import { consultas } from '../domain/busqueda.ts';
 import { soloMaterial } from '../domain/material.ts';
-import { consultaCompleta, consultaParecida, elegirExacto, elegirParecido, elegirSugerencia, sinEmpaque } from '../domain/cruce.ts';
+import { consultaCompleta, consultaParecida, elegirExacto, elegirParecido, elegirSugerencia, esParecido, sinEmpaque } from '../domain/cruce.ts';
 
 const POR_PAGINA = 20;
 const DESTACADOS = 4;
@@ -60,7 +60,8 @@ export class Catalogo {
    */
   async recomendar(busqueda: string, nombre = busqueda): Promise<Producto[]> {
     for (const texto of new Set([busqueda, nombre])) {
-      const hallados = soloMaterial(texto, await this.#candidatosDe(texto));
+      // Con la mitad de las palabras aparecen otras cosas: «fuente de sirena» no es una fuente cualquiera.
+      const hallados = soloMaterial(texto, await this.#candidatosDe(texto)).filter((p) => esParecido(texto, p));
       if (hallados.length) return hallados;
     }
     return [];

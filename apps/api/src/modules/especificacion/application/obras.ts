@@ -1056,14 +1056,15 @@ function exigirPartida(obra: Obra, codigo: string): Partida {
 const cubicacionDe = (o: Obra, codigo: string): CubicacionGuardada | undefined =>
   Object.hasOwn(o.cubicaciones, codigo) ? o.cubicaciones[codigo] : undefined;
 
-/** Primera opción del catálogo de cada material; lo que no está, con el nombre que dijo el agente. */
+/**
+ * Primera opción del catálogo de cada material. Lo que no está tal cual no se agrega solo:
+ * la persona ve el parecido (si hay) y decide, o sabe que por ahora no fue posible.
+ */
 function lineasPedidas(recomendados: Recomendado[], lista: LineaLista[]): LineaLista[] {
   const nuevas: LineaLista[] = [];
   for (const r of recomendados) {
-    const cantidad = r.cantidad ?? 1;
-    const linea: LineaLista = r.opciones[0]
-      ? lineaDeProducto(r.opciones[0], cantidad)
-      : { clave: randomUUID(), nombre: r.nombre, unidad: 'un', cantidad, nota: r.motivo.slice(0, 1000), referencia: null };
+    if (!r.opciones[0]) continue;
+    const linea: LineaLista = lineaDeProducto(r.opciones[0], r.cantidad ?? 1);
     const repetida = [...lista, ...nuevas].some((l) => l.clave === linea.clave || l.nombre === linea.nombre);
     if (!repetida) nuevas.push(linea);
   }

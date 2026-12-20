@@ -44,8 +44,11 @@ const EMPAQUE = /^(sacos?|bolsas?|cajas?|rollos?|tarros?|baldes?|galon(es)?|paqu
 /** El nombre sin el envase del comienzo. Si no queda nada, el nombre tal cual. */
 export const sinEmpaque = (nombre: string) => nombre.trim().replace(EMPAQUE, '').trim() || nombre.trim();
 
-/** Con menos de esto en común no se sugiere: sería sugerir otra cosa. */
-const MINIMO_SUGERENCIA = 0.34;
+/**
+ * Parte de lo que define al material pedido (sin medidas) que tiene que estar en el producto.
+ * «Fuente de sirena» pide fuente y sirena: una «Fuente 28 L» solo tiene la mitad, es otra cosa.
+ */
+const MINIMO_SUGERENCIA = 0.6;
 
 /** Unidades y relleno: no son características del producto. */
 const UNIDADES = new Set(['mts', 'mt', 'mtr', 'mtrs', 'metro', 'metros', 'uni', 'unid', 'unidad', 'unidades', 'und', 'kgs', 'kilo', 'kilos', 'cms', 'mms', 'pulg', 'aprox', 'tipo', 'con', 'sin', 'para']);
@@ -57,8 +60,23 @@ const caracteristicas = (texto: string) => new Set([...descripcion(texto)].filte
 const medidas = (texto: string) => new Set(palabras(texto).filter((p) => /^\d/.test(p)));
 
 /**
+ * El producto es lo pedido o algo de verdad parecido: comparte al menos el 60 % de lo que
+ * define al material, y si se pidieron dos o más características, al menos dos.
+ */
+export function esParecido(nombre: string, producto: Producto): boolean {
+  // Las mismas consultas del catálogo: entienden sinónimos («inodoro» es «WC») y plurales.
+  const pedidas = consultas(sinEmpaque(nombre))
+    .map((c) => [...c.matchAll(/'([^']+)'/g)].map((m) => m[1]!))
+    .filter((ps) => ps.length && !/^\d/.test(ps[0]!) && !ps.every((x) => x.length < 3 || UNIDADES.has(x)));
+  if (!pedidas.length) return true;
+  const suyas = palabras(`${producto.nombre} ${producto.marca ?? ''}`);
+  const n = pedidas.filter((ps) => ps.some((b) => suyas.some((w) => w.startsWith(b) || raiz(w) === raiz(b)))).length;
+  return n / pedidas.length >= MINIMO_SUGERENCIA && n >= Math.min(2, pedidas.length);
+}
+
+/**
  * El producto más parecido a lo pedido entre productos reales con foto: tiene que ser el mismo
- * material (la primera palabra) y compartir al menos un tercio de lo que se pidió, contando medidas.
+ * material (la primera palabra) y compartir lo que lo define (ver esParecido). Las medidas ordenan.
  */
 export function elegirSugerencia(
   nombre: string,
@@ -87,11 +105,12 @@ export function elegirSugerencia(
         coincide,
         falta: [...pedidas, ...numeros].filter((p) => !coincide.includes(p)),
         tieneMaterial: coincide.includes(material ?? ''),
+        parecido: esParecido(nombre, producto),
         parte: coincide.length / Math.max(1, total),
         sobran: suyas.size - coincide.length,
       };
     })
-    .filter((c) => c.tieneMaterial && c.parte >= MINIMO_SUGERENCIA)
+    .filter((c) => c.tieneMaterial && c.parecido)
     .sort((a, b) => b.parte - a.parte || a.sobran - b.sobran || preferido(a.producto, b.producto));
   if (exacto?.producto) {
     const e = evaluados.find((c) => c.producto.id === exacto.producto.id);

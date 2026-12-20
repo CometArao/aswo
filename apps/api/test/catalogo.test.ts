@@ -210,3 +210,16 @@ test('sugiere un producto real con foto parecido a lo pedido, y nada si no hay',
   assert.equal(nada, null, 'no inventa: sin el material en el catálogo no hay sugerencia');
   assert.equal(exacto?.exacto, true);
 });
+
+test('«fuente de sirena» no es una fuente cualquiera: sin algo de verdad parecido, no sugiere nada', async () => {
+  await catalogo.cargar([
+    producto('f28', 'Fuente 28 L', 4490, 'construmart'),
+    producto('f17', 'Fuente 17 L', 4490, 'construmart'),
+    producto('fc', 'Fuente De Agua Cascada Roca', 9990, 'construmart'),
+  ]);
+  assert.deepEqual(await catalogo.recomendar('fuente de sirena', 'Fuente de sirena'), []);
+  assert.deepEqual(await catalogo.sugerir(['Fuente de sirena']), [null]);
+  // Lo que sí calza se sigue encontrando.
+  assert.deepEqual((await catalogo.recomendar('fuente de agua')).map((p) => p.sku), ['fc']);
+  assert.equal((await catalogo.sugerir(['Fuente agua cascada']))[0]?.producto.sku, 'fc');
+});

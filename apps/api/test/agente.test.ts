@@ -464,10 +464,11 @@ test('cuando la persona pide agregar materiales, quedan en su lista sin elegirlo
   const obras = await obrasCon(iaFija(pide, pide).ia);
   const { id } = await obras.crearSinDocumento();
   const vista = await obras.conversar(id, 'Agrega 20 sacos de cemento y una huincha');
-  assert.deepEqual(vista.lista.map((l) => [l.nombre, l.cantidad, l.referencia]), [['Cemento 25 kg', 20, 5290], ['Huincha de medir', 1, null]]);
-  assert.deepEqual(vista.mensajes.at(-1)!.agregados, ['Cemento 25 kg', 'Huincha de medir']);
+  // Lo que no está en el catálogo no se agrega solo: la persona ve que no fue posible y decide.
+  assert.deepEqual(vista.lista.map((l) => [l.nombre, l.cantidad, l.referencia]), [['Cemento 25 kg', 20, 5290]]);
+  assert.deepEqual(vista.mensajes.at(-1)!.agregados, ['Cemento 25 kg']);
   // Pedirlo de nuevo no los repite.
-  assert.equal((await obras.conversar(id, 'agrega cemento y huincha')).lista.length, 2);
+  assert.equal((await obras.conversar(id, 'agrega cemento y huincha')).lista.length, 1);
 });
 
 test('el agente elige qué consultar, mira el resultado y responde con sus números', async () => {
@@ -815,6 +816,9 @@ test('agregar por voz con tilde pasa a la primera y sin razonar', async () => {
     agregar: true,
     materiales: [{ nombre: 'Cemento', busqueda: 'cemento', motivo: 'Lo pediste.', cantidad: 20 }],
   };
+  await catalogo.cargar([
+    { tienda: 'easy', marca: null, categoria: null, unidad: 'saco', precioAl: '2026-12-01', url: null, imagen: 'https://img.aswo.test/cemento.jpg', grupo: null, sku: 'cv1', nombre: 'Cemento 25 kg', precio: 5290 },
+  ]);
   const { ia, pedidos } = iaFija(pide);
   const obras = await obrasCon(ia);
   const { id } = await obras.crearSinDocumento();

@@ -56,7 +56,8 @@ export function useSugeridos(obra: VistaObra, recomendados: Recomendado[]) {
     faltan,
     sugerida,
     enLista: (id: number) => obra.lista.find((l) => l.clave === `p${id}`)?.cantidad ?? 0,
-    agregarTodos: () => guardar(...faltan.map(sugerida)),
+    /** Solo lo que está en el catálogo: un parecido o algo que no está lo decide la persona. */
+    agregarTodos: () => guardar(...faltan.filter((r) => r.opciones.length).map(sugerida)),
   };
 }
 
@@ -188,12 +189,18 @@ export function PanelSugeridos({ obra, recomendados: todos }: { obra: VistaObra;
                     </div>
                   </>
                 ) : (
-                  <div className="flex flex-wrap items-center justify-between gap-3 text-tenue">
-                    No está en el catálogo, pero se puede cotizar igual.
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <p className="text-tenue">
+                      Por ahora no fue posible con este material: no encontré «{r.nombre}» ni algo parecido en el catálogo.
+                    </p>
                     {tiene(r) ? null : (
-                      <Boton estilo="borde" onClick={() => agregar(sugerida(r))}>
-                        Agregar igual
-                      </Boton>
+                      <button
+                        type="button"
+                        onClick={() => agregar(sugerida(r))}
+                        className="min-h-11 text-sm font-semibold text-marca underline underline-offset-2"
+                      >
+                        Pedirlo igual a los proveedores
+                      </button>
                     )}
                   </div>
                 )}

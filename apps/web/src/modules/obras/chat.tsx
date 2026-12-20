@@ -55,6 +55,7 @@ import { listaPegada } from './carga';
 import { claveCotizaciones, conEspecificacion, type Lugar, type Paso } from './flujo';
 import { clavePedir } from './pedido';
 import { pasosEjecutados, pasosEnCurso, type IconoPaso } from './pensamiento';
+import { Parecido } from './parecidos';
 import { Descartados, useSugeridos } from './sugeridos';
 import { useCambiarObra, useLista, usePedido, useSubirPdf } from './usar-obra';
 
@@ -384,8 +385,10 @@ function Recomendados({ obra, recomendados: todos }: { obra: VistaObra; recomend
                             {minPrecio !== null ? `Desde ${pesos(minPrecio)} · ` : ''}
                             {r.opciones.length} {r.opciones.length === 1 ? 'opción' : 'opciones'}
                           </>
+                        ) : r.parecido ? (
+                          'No está tal cual · hay uno parecido'
                         ) : (
-                          'Sin catálogo · cotizable igual'
+                          'No disponible por ahora'
                         )}
                       </p>
                     </div>
@@ -399,7 +402,7 @@ function Recomendados({ obra, recomendados: todos }: { obra: VistaObra; recomend
                       <Check size={13} aria-hidden />
                       <span className="hidden @[22rem]:inline">Listo</span>
                     </span>
-                  ) : (
+                  ) : !r.opciones.length ? null : (
                     <button
                       type="button"
                       onClick={() => agregar(sugerida(r))}
@@ -510,21 +513,46 @@ function Recomendados({ obra, recomendados: todos }: { obra: VistaObra; recomend
                         })}
                       </ul>
                     ) : (
-                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-borde bg-white px-3 py-2 text-xs">
-                        <span className="text-acento-texto">
-                          No está en el catálogo. Se puede cotizar igual con los proveedores.
-                        </span>
-                        {!enMiLista ? (
-                          <button
-                            type="button"
-                            onClick={() => agregar(sugerida(r))}
-                            className="inline-flex h-8 items-center gap-1 rounded-lg bg-marca px-2.5 font-semibold text-white hover:bg-marca-claro"
-                          >
-                            <Plus size={13} aria-hidden />
-                            Agregar igual
-                          </button>
-                        ) : null}
-                      </div>
+                      r.parecido && !enMiLista && enLista(r.parecido.producto.id) === 0 ? (
+                        <div className="space-y-2 rounded-xl border border-borde bg-white p-2.5 text-xs">
+                          <p className="text-tenue">No está tal cual en el catálogo. Este es el más parecido:</p>
+                          <Parecido producto={r.parecido.producto} coincide={r.parecido.coincide} falta={r.parecido.falta} />
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                agregar({ ...deProducto(r.parecido!.producto, r.cantidad ?? 1), nota: `Pedido: ${r.nombre}`.slice(0, 1000) })
+                              }
+                              className="inline-flex h-8 items-center gap-1 rounded-lg bg-marca px-2.5 font-semibold text-white hover:bg-marca-claro"
+                            >
+                              <Check size={13} aria-hidden />
+                              Usar este
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => descartar(r.nombre)}
+                              className="inline-flex h-8 items-center rounded-lg border border-borde px-2.5 font-semibold text-tenue hover:bg-suave"
+                            >
+                              No me sirve
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-borde bg-white px-3 py-2 text-xs">
+                          <span className="text-tenue">
+                            Por ahora no fue posible con este material: no encontré «{r.nombre}» ni algo parecido en el catálogo.
+                          </span>
+                          {!enMiLista ? (
+                            <button
+                              type="button"
+                              onClick={() => agregar(sugerida(r))}
+                              className="min-h-8 font-semibold text-marca underline underline-offset-2"
+                            >
+                              Pedirlo igual a los proveedores
+                            </button>
+                          ) : null}
+                        </div>
+                      )
                     )}
                   </div>
                 ) : null}
