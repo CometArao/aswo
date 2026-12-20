@@ -9,6 +9,8 @@ type Avisar = (empresaId: string, obraId: string, aviso: { texto: string; panel:
 type Repo = Pick<RepositorioCotizaciones, 'abiertas' | 'anotarAvisos' | 'olvidarAvisos' | 'cuentas' | 'guardarCuenta'>;
 
 const CADA_MS = 30_000;
+/** Con una orden esperando que el proveedor la acepte o suba la factura, se mira seguido para avisar al tiro. */
+const ESPERANDO_MS = 4_000;
 
 /**
  * El agente trabajando sin que nadie tenga la app abierta: revisa los pedidos en curso y escribe
@@ -38,8 +40,11 @@ export class Vigia {
   partir(): void {
     this.#detenido = false;
     const ronda = async () => {
-      await this.revisar().catch((e: unknown) => console.error('Vigía:', e instanceof Error ? e.message : e));
-      if (!this.#detenido) this.#reloj = setTimeout(() => void ronda(), CADA_MS).unref();
+      const esperando = await this.revisar().catch((e: unknown) => {
+        console.error('Vigía:', e instanceof Error ? e.message : e);
+        return false;
+      });
+      if (!this.#detenido) this.#reloj = setTimeout(() => void ronda(), esperando ? ESPERANDO_MS : CADA_MS).unref();
     };
     this.#reloj = setTimeout(() => void ronda(), CADA_MS).unref();
   }
@@ -49,22 +54,29 @@ export class Vigia {
     clearTimeout(this.#reloj);
   }
 
-  /** Una ronda. Va de a una obra para no llenar de consultas a ASWO. */
-  async revisar(): Promise<void> {
+  /**
+   * Una ronda. Va de a una obra para no llenar de consultas a ASWO. true si alguna orden espera
+   * que el proveedor la acepte o suba la factura: entonces la próxima ronda va antes.
+   */
+  async revisar(): Promise<boolean> {
     const porObra = new Map<string, CotizacionVigilada[]>();
     for (const c of await this.#repo.abiertas()) porObra.set(c.obraId!, [...(porObra.get(c.obraId!) ?? []), c]);
+    let esperando = false;
     for (const [obra, cotizaciones] of porObra) {
       try {
-        await this.#revisarObra(obra, ultimoEnvio(cotizaciones));
+        if (await this.#revisarObra(obra, ultimoEnvio(cotizaciones))) esperando = true;
       } catch (e) {
         console.warn('Vigía: no se pudo revisar la obra', obra, e instanceof Error ? e.message : e);
       }
     }
+    return esperando;
   }
 
-  async #revisarObra(obra: string, envio: CotizacionVigilada[]): Promise<void> {
+  /** true si la orden de esa obra todavía espera la aceptación o la factura del proveedor. */
+  async #revisarObra(obra: string, envio: CotizacionVigilada[]): Promise<boolean> {
     const hoy = hoyEnChile();
     const hechos: Hecho[] = [];
+    let esperando = false;
     const comprada = envio.find((c) => c.compra);
     if (comprada?.compra?.enviada) {
       await this.#conciliar(comprada).catch((e: unknown) =>
@@ -78,6 +90,7 @@ export class Vigia {
         sinPagosInformados(await this.#aswo.estadoOrden(comprada.aswoId!), compra),
       );
       hechos.push(...hechosDeCompra({ ...comprada, compra }, orden, hoy, Date.now()));
+      esperando = orden.estado === 'enviada' || (orden.estado === 'aceptada' && !orden.factura);
     }
     // Comprado todo, lo que respondan los demás ya no importa. Si faltó algo, sirve para completarlo.
     const buscando = comprada && !comprada.compra!.oferta.faltan.length ? [] : envio.filter((c) => !c.compra);
@@ -100,7 +113,7 @@ export class Vigia {
       // De una cotización anterior a los avisos no se cuenta lo que ya pasó.
       if (anotado && c.avisos) nuevos.push(...suyos);
     }
-    if (!nuevos.length) return;
+    if (!nuevos.length) return esperando;
     const cierre = nuevos.some((h) => h.clave.startsWith('oferta:')) ? consejo(respuestas) : null;
     const texto = [...nuevos.map((h) => h.texto), ...(cierre ? [cierre] : [])].join('\n');
     try {
@@ -110,5 +123,6 @@ export class Vigia {
       for (const h of nuevos) await this.#repo.olvidarAvisos(h.cotizacion, [h.clave]);
       throw e;
     }
+    return esperando;
   }
 }

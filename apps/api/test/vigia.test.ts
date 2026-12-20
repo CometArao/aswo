@@ -160,8 +160,11 @@ test('sigue la compra: aceptación, factura, pago y entrega', async (t) => {
     await e.vigia().revisar();
     return (await e.avisos()).at(-1)?.texto ?? '';
   };
+  // Mientras espera la aceptación o la factura, la ronda pide volver a mirar pronto.
+  assert.equal(await e.vigia().revisar(), true);
   assert.equal(await ultimo({}), '');
   assert.match(await ultimo({ estado: 'aceptada' }), /aceptó la orden/);
+  assert.equal(await e.vigia().revisar(), true);
   assert.match(
     await ultimo({ factura: 'F-1', porPagar: { tipo: 'total', monto: 1190 } }),
     /factura F-1\. Toca pagar \$1\.190/,
@@ -169,6 +172,8 @@ test('sigue la compra: aceptación, factura, pago y entrega', async (t) => {
   assert.match(await ultimo({ porPagar: null, pagado: 1190 }), /^Don Raúl confirmó que recibió \$1\.190\.$/);
   assert.match(await ultimo({ entrega: [{ nombre: 'Listo para retiro', fecha: AYER, nota: null }] }), /listo para retiro/);
   assert.equal((await e.avisos()).length, 4);
+  // Con la factura ya no hay nada urgente que esperar.
+  assert.equal(await e.vigia().revisar(), false);
 });
 
 test('de lo anterior a los avisos no cuenta lo que ya pasó, y si no pudo escribir lo intenta de nuevo', async (t) => {

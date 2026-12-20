@@ -39,7 +39,12 @@ export const useOrden = (c: SolicitudVista | undefined, activa = true) =>
     queryKey: ['estado-orden', c?.compra?.id],
     queryFn: () => api.estadoOrden(c!.id),
     enabled: activa && Boolean(c?.compra?.enviada),
-    refetchInterval: (q) => (q.state.data?.enLinea === 'abierto' ? 5_000 : 60_000),
+    // Mientras el proveedor no acepta o no sube la factura, se pregunta seguido para verlo al tiro.
+    refetchInterval: (q) => {
+      const o = q.state.data;
+      const esperando = !o || o.estado === 'enviada' || (o.estado === 'aceptada' && !o.factura) || o.enLinea === 'abierto';
+      return esperando ? 4_000 : 60_000;
+    },
   });
 
 /** La compra partió (o siguió) con un documento: la especificación pasa a ser la primera etapa. */

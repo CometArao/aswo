@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { PEDIDO_VACIO, mismoMaterial, sumarLineas, type CambioPedido, type LineaLista, type VistaObra } from '@aswo/contracts';
 import { api, edicion, ErrorApi, type Edicion } from '../../lib/api';
 import { dejarPendiente, edicionesAlDia, hayEdiciones, usePendientesDe } from '../../lib/pendientes';
 import { hayInternet } from '../../lib/red';
+import { avisar } from '../../lib/avisos';
 
 /**
  * Mientras se lee el documento, pregunta seguido para mostrar el progreso real por etapa. Después,
@@ -17,14 +18,25 @@ export function useObra(id: string) {
       await edicionesAlDia(id);
       return api.obra(id);
     },
-    refetchInterval: (q) => (q.state.data?.estado === 'leyendo' ? 1800 : 15_000),
+    // Seguido, también en otra pestaña: lo que avisa el agente (aceptó la orden, subió la factura) tiene que llegar al tiro.
+    refetchInterval: (q) => (q.state.data?.estado === 'leyendo' ? 1800 : document.hidden ? 8_000 : 4_000),
+    refetchIntervalInBackground: true,
   });
-  const aviso = consulta.data?.mensajes.findLast((m) => m.avisado)?.avisado;
+  const ultimo = consulta.data?.mensajes.findLast((m) => m.avisado);
+  const aviso = ultimo?.avisado;
+  // El aviso que ya estaba al abrir no se vuelve a anunciar: solo los que llegan mientras se mira.
+  const visto = useRef<string | null | undefined>(undefined);
   useEffect(() => {
-    if (!aviso) return;
+    if (!aviso) {
+      if (consulta.data) visto.current ??= null;
+      return;
+    }
     // Lo que avisó se ve también al lado, sin esperar la próxima consulta.
     for (const clave of ['cotizaciones', 'comparacion', 'estado-orden']) void cache.invalidateQueries({ queryKey: [clave] });
-  }, [aviso, cache]);
+    const nuevo = visto.current !== undefined && visto.current !== aviso;
+    visto.current = aviso;
+    if (nuevo && ultimo) void avisar(`ASWO · ${consulta.data!.nombre}`, ultimo.texto, `/obras/${id}`, `aviso-${id}-${aviso}`);
+  }, [aviso, cache, consulta.data, id, ultimo]);
   return consulta;
 }
 

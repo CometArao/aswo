@@ -9,6 +9,7 @@ import { Aviso, Boton, Cargando, CASILLA, Practica, TARJETA, Ventana } from '../
 import { useUsuario } from '../cuentas/sesion';
 import { claveCotizaciones, useComparacion, type SolicitudVista } from '../obras/flujo';
 import { TarjetaCompra } from './compra';
+import { activarAvisos } from '../../lib/avisos';
 
 export const cuando = (f: string) => new Date(f).toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' });
 
@@ -187,7 +188,16 @@ function Aprobacion({ obra, c, oferta, cerrar }: { obra: string | null; c: Solic
           </div>
         ) : null}
         <Aviso error={comprar.error} />
-        <Boton className="w-full" disabled={Boolean(oferta.sospecha) && !revisada} cargando={comprar.isPending} onClick={() => comprar.mutate()}>
+        <Boton
+          className="w-full"
+          disabled={Boolean(oferta.sospecha) && !revisada}
+          cargando={comprar.isPending}
+          onClick={() => {
+            // Con el mismo toque se piden los avisos: así llega al tiro cuando acepte y suba la factura.
+            void activarAvisos();
+            comprar.mutate();
+          }}
+        >
           Aprobar compra
         </Boton>
       </div>

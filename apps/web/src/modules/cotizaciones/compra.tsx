@@ -1,9 +1,10 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Check, ExternalLink, FileText, Upload } from 'lucide-react';
+import { Bell, Check, ExternalLink, FileText, Upload } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { faltaParaRecibir, MAX_INTENTOS_RETIRO, numeroOrden, type EstadoOrden } from '@aswo/contracts';
 import { api } from '../../lib/api';
+import { activarAvisos, avisosPosibles } from '../../lib/avisos';
 import { dia, pesos } from '../../ui/formato';
 import { Aviso, Boton, CAJA, Campo, Cargando, CASILLA, TARJETA, Ventana } from '../../ui/piezas';
 import { claveCotizaciones, useOrden, type SolicitudVista } from '../obras/flujo';
@@ -232,6 +233,7 @@ export function TarjetaCompra({ obra, c }: { obra: string | null; c: SolicitudVi
   const { compra } = c;
   const { data: orden, error, dataUpdatedAt } = useOrden(c);
   const [anulando, setAnulando] = useState(false);
+  const [permiso, setPermiso] = useState(() => (avisosPosibles() ? Notification.permission : 'denied'));
   const actualizar = () =>
     Promise.all([
       cache.invalidateQueries({ queryKey: claveCotizaciones(obra) }),
@@ -273,6 +275,14 @@ export function TarjetaCompra({ obra, c }: { obra: string | null; c: SolicitudVi
           )}
         </div>
       </div>
+      {permiso === 'default' && !compra.recibida ? (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg bg-acento-fondo p-3">
+          <p className="min-w-0 flex-1">Te aviso en este equipo apenas el proveedor acepte la orden o suba la factura.</p>
+          <Boton estilo="borde" onClick={() => void activarAvisos().then(() => setPermiso(Notification.permission))}>
+            <Bell size={16} aria-hidden /> Activar avisos
+          </Boton>
+        </div>
+      ) : null}
       {c.impedimento ? <p className="text-acento-texto">Después de aprobar hubo cambios. {c.impedimento}</p> : null}
       {error && orden ? <SinActualizar desde={dataUpdatedAt} /> : <Aviso error={error} />}
       {compra.respaldo && !recibida ? (
