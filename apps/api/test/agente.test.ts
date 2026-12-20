@@ -132,7 +132,8 @@ test('avanza por niveles y una partida por diseñar detiene la cubicación', () 
   };
   // Lo opcional ayuda, pero no detiene la obra.
   assert.equal(sin(['documentos'], ['respaldo', 'accesorios', 'ubicacion']).listaPara, 'comprar');
-  assert.equal(sin(['fecha_requerida'], []).listaPara, 'cotizar');
+  // La fecha que ven los proveedores se elige en el pedido, y ahí también vale «lo antes posible».
+  assert.equal(sin(['fecha_requerida'], []).listaPara, 'comprar');
   const { listaPara, pendientes } = sin([], ['cantidad', 'accion']);
   assert.deepEqual([listaPara, pendientes.length], [null, 1]);
   completa.partidas[0]!.tipo = 'por_disenar';

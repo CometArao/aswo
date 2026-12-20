@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { codigoLicitacion, enlaceFicha, type VistaLicitacion } from '@aswo/contracts';
+import { codigoLicitacion, enlaceFicha, licitacionCerrada, type VistaLicitacion } from '@aswo/contracts';
 import { leerFichaPortal } from '../src/modules/licitaciones/domain/ficha-portal.ts';
 import { combinarLicitacion } from '../src/modules/licitaciones/domain/ocds.ts';
 import { lineasDeLicitacion, partidasDeLicitacion } from '../src/modules/especificacion/domain/licitacion.ts';
@@ -140,6 +140,8 @@ test('acepta el enlace «qs=» del portal y solo abre la ficha de Mercado Públi
 
 const vistaDe = (items: VistaLicitacion['items']): VistaLicitacion => ({
   ...combinarLicitacion('777-7-LE26', null, leerFichaPortal(FICHA), '2026-12-01T00:00:00Z')!,
+  estado: 'Publicada',
+  cierre: '2099-12-14T18:30:00.000Z',
   items,
 });
 
@@ -165,6 +167,23 @@ test('los ítems pasan a partidas con su origen y a la lista sin repetir', () =>
   const lineas = lineasDeLicitacion(l);
   assert.equal(lineas.length, 1, 'sin cantidad no se cotiza');
   assert.deepEqual({ ...lineas[0], nota: undefined }, { clave: 'lic-1', nombre: 'Malla cerco galvanizada', unidad: 'un', cantidad: 153, nota: undefined, referencia: null });
+});
+
+test('una licitación cerrada no crea partidas ni queda en la obra', async () => {
+  const cierre = '2026-12-14T18:30:00.000Z';
+  const en = (fecha: string, estado: string | null, c: string | null = cierre) => licitacionCerrada({ estado, cierre: c }, Date.parse(fecha));
+  assert.equal(en('2026-12-14T18:29:00Z', 'Publicada'), null);
+  // El portal demora en cambiar el estado: manda la hora.
+  assert.match(en('2026-12-14T18:30:00Z', 'Publicada')!, /cerró el 14 de diciembre de 2026.*ya no recibe ofertas/);
+  for (const estado of ['Cerrada', 'Desierta', 'Adjudicada', 'Revocada', 'Suspendida']) assert.ok(en('2026-12-01T00:00:00Z', estado, null), estado);
+  assert.equal(en('2026-12-01T00:00:00Z', null, null), null);
+
+  const ia = { responder: async () => { throw new Error('sin IA'); } } as unknown as Parameters<typeof armar>[0];
+  const o = await armar(ia, async () => []);
+  const obra = await o.crearSinDocumento();
+  const l = vistaDe([{ descripcion: 'Cemento', cantidad: 30, unidad: 'Saco', categoria: null, detalle: null }]);
+  await assert.rejects(async () => o.vincularLicitacion(obra.id, { ...l, estado: 'Cerrada' }, true), /cerrada en Mercado Público/);
+  await assert.rejects(async () => o.vincularLicitacion(obra.id, { ...l, cierre: '2020-01-01T00:00:00Z' }, true), /ya no recibe ofertas/);
 });
 
 test('la obra guarda la licitación, toma la comuna y crea partidas de una vez', async () => {

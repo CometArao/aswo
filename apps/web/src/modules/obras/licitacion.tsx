@@ -15,7 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { useState, type DragEvent, type FormEvent } from 'react';
-import { codigoLicitacion, enlaceFicha, type VistaLicitacion, type VistaObra } from '@aswo/contracts';
+import { codigoLicitacion, enlaceFicha, licitacionCerrada, type VistaLicitacion, type VistaObra } from '@aswo/contracts';
 import { api } from '../../lib/api';
 import { numero } from '../../ui/formato';
 import { Aviso, Boton, CAJA, TARJETA } from '../../ui/piezas';
@@ -412,6 +412,7 @@ export function DesdeLicitacion({
   const [archivos, setArchivos] = useState<ArchivoLicitacion[]>([]);
   const traer = useMutation({ mutationFn: (t: string) => api.licitacion(t) });
   const l = traer.data;
+  const cerrada = l ? licitacionCerrada(l) : null;
   const et = archivos.some((a) => a.destino === 'especificacion');
 
   const buscar = (e: FormEvent) => {
@@ -479,7 +480,14 @@ export function DesdeLicitacion({
 
         {l ? (
           <>
+            {cerrada ? (
+              <div role="alert" className="space-y-1 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+                <p className="font-semibold">{cerrada}</p>
+                <p>No se puede crear la obra. Busca otra licitación que siga abierta.</p>
+              </div>
+            ) : null}
             <Ficha l={l} />
+            {cerrada ? null : <>
             <section className="space-y-3 border-t border-borde pt-4" aria-label="Adjuntos de la licitación">
               <div className="space-y-1">
                 <h3 className="text-sm font-semibold">Bases y anexos</h3>
@@ -492,7 +500,12 @@ export function DesdeLicitacion({
               <Archivos archivos={archivos} cambiar={setArchivos} />
             </section>
             <div className="flex flex-wrap items-center gap-3 border-t border-borde pt-4">
-              <Boton cargando={ocupado} onClick={() => empezar({ licitacion: l, archivos })}>
+              <Boton cargando={ocupado} onClick={() => {
+                  // Pudo cerrar mientras la persona juntaba los archivos.
+                  const ya = licitacionCerrada(l);
+                  setProblema(ya);
+                  if (!ya) empezar({ licitacion: l, archivos });
+                }}>
                 Crear la obra con esta licitación <ArrowRight size={16} aria-hidden />
               </Boton>
               <p className="text-xs text-tenue">
@@ -503,6 +516,7 @@ export function DesdeLicitacion({
                     : 'Cada ítem queda como partida, con su cantidad. Los archivos también se pueden sumar después.'}
               </p>
             </div>
+            </>}
           </>
         ) : null}
       </div>

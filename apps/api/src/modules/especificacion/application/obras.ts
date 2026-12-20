@@ -37,6 +37,7 @@ import {
   type Usuario,
   type SugerenciaParecido,
   type UsarParecido,
+  licitacionCerrada,
   type VistaLicitacion,
   type VistaObra,
   type Hito,
@@ -599,6 +600,8 @@ export class Obras {
    * partidas salen de ella y aquí solo se guarda la licitación.
    */
   async vincularLicitacion(quien: Usuario, id: string, l: VistaLicitacion, conPartidas: boolean): Promise<VistaObra> {
+    const cerrada = licitacionCerrada(l);
+    if (cerrada) throw new ErrorNegocio('invalido', cerrada);
     return vista(
       existente(
         await this.#repo.actualizar(quien.empresa.id, id, (o) => {

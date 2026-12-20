@@ -18,7 +18,8 @@ export const CAMPOS_OBRA = {
   alcance: { nombre: 'Alcance y límites', nivel: 'cubicar', opcional: true },
   condiciones_sitio: { nombre: 'Condiciones del sitio', nivel: 'cotizar', opcional: true },
   documentos: { nombre: 'Documentos y cuál manda', nivel: 'cubicar', opcional: true },
-  fecha_requerida: { nombre: 'Fecha requerida', nivel: 'comprar' },
+  /** Solo lo que diga el documento: la fecha que ven los proveedores se elige en el pedido. */
+  fecha_requerida: { nombre: 'Para cuándo se necesitan los materiales', nivel: 'comprar', opcional: true },
 } as const satisfies Record<string, Campo>;
 
 export const CAMPOS_PARTIDA = {

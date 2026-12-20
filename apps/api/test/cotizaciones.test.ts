@@ -273,7 +273,6 @@ test('la compra exige los datos completos, la oferta vista y que nada haya cambi
   const ver = async () => (await cotizaciones.listar(ana, obra)).cotizaciones[0]!;
   const { id } = await ver();
   const eleccion = { oferta: 'of1', total: 4760 };
-  await assert.rejects(cotizaciones.comprar(ana, id, eleccion), /Fecha requerida/);
   await dato(null, 'fecha_requerida');
   for (const campo of ['variacion', 'respaldo']) await dato('C1', campo);
   // Cambiaron datos de la partida: se aprueba otra vez.

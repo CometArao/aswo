@@ -80,6 +80,20 @@ export interface VistaLicitacion {
   urlAdjuntos: string | null;
 }
 
+/**
+ * Por qué ya no se puede ofertar; null = sigue abierta. Manda la hora de cierre: el portal
+ * demora en cambiar el estado.
+ */
+export function licitacionCerrada(l: Pick<VistaLicitacion, 'estado' | 'cierre'>, ahora = Date.now()): string | null {
+  if (l.cierre && Date.parse(l.cierre) <= ahora) {
+    const cierre = new Date(l.cierre).toLocaleString('es-CL', { dateStyle: 'long', timeStyle: 'short', timeZone: 'America/Santiago' });
+    return `Esta licitación cerró el ${cierre} y ya no recibe ofertas.`;
+  }
+  return /cerrad|desiert|adjudicad|revocad|suspendid/i.test(l.estado ?? '')
+    ? `Esta licitación está ${l.estado!.toLowerCase()} en Mercado Público y no recibe ofertas.`
+    : null;
+}
+
 export const DOCUMENTOS_VACIOS: DocumentosLicitacion = { administrativos: [], tecnicos: [], economicos: [], contratar: [] };
 
 /** Lo que la persona eligió hacer con la licitación al crear la obra. */
