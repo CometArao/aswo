@@ -167,7 +167,9 @@ function Mesa({ obra }: { obra: VistaObra }) {
                     : 'Sin materiales aún',
                   obra.paginas
                     ? `Especificación (${obra.paginas} págs.)`
-                    : documento
+                    : obra.licitacion
+                      ? `Licitación ${obra.licitacion.codigo}`
+                      : documento
                       ? 'Desde una especificación'
                       : 'Compra directa sin especificación',
                 ].join(' · ')}

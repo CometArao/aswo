@@ -44,7 +44,7 @@ export const useOrden = (c: SolicitudVista | undefined, activa = true) =>
 
 /** La compra partió (o siguió) con un documento: la especificación pasa a ser la primera etapa. */
 export const conEspecificacion = (o: VistaObra) =>
-  o.paginas > 0 || o.estado === 'leyendo' || o.estado === 'error' || Boolean(o.planos) || Boolean(o.itemizado) || Boolean(o.licitacion && pideObraCompleta(o.licitacion));
+  o.paginas > 0 || o.estado === 'leyendo' || o.estado === 'error' || Boolean(o.planos) || Boolean(o.itemizado) || Boolean(o.licitacion);
 
 export interface Paso {
   /** Etapa en que va la compra. */
@@ -147,10 +147,10 @@ function siguientePaso(
       boton: 'Revisar los materiales',
     };
   }
-  if (!obra.ficha.partidas.length && !obra.lista.length && obra.licitacion && pideObraCompleta(obra.licitacion)) {
+  if (!obra.ficha.partidas.length && !obra.lista.length && obra.licitacion) {
     return {
       panel: 'especificacion',
-      texto: 'La licitación pide la obra completa en un solo ítem. Sube su especificación técnica, el itemizado y los planos para armar la lista.',
+      texto: `${pideObraCompleta(obra.licitacion) ? 'La licitación pide la obra completa en un solo ítem. ' : ''}Sube su especificación técnica, el itemizado y los planos para armar la lista.`,
       boton: 'Subir los archivos',
     };
   }

@@ -10,22 +10,16 @@ import {
   Landmark,
   ListPlus,
   MapPin,
-  Paperclip,
   Scale,
   Search,
-  Upload,
-  X,
 } from 'lucide-react';
-import { useState, type DragEvent, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { codigoLicitacion, enlaceFicha, licitacionCerrada, pideObraCompleta, type VistaLicitacion, type VistaObra } from '@aswo/contracts';
 import { api } from '../../lib/api';
 import { numero } from '../../ui/formato';
 import { Aviso, Boton, CAJA, TARJETA } from '../../ui/piezas';
 import { Marco } from './caminos';
 import { useCambiarObra } from './usar-obra';
-
-/** Ítems que pasan como partidas al crear la obra: más que eso se completa en la ficha. */
-export const MAX_ITEMS_OBRA = 60;
 
 const fecha = (iso: string | null) =>
   iso
@@ -38,164 +32,6 @@ function quedan(iso: string | null): string | null {
   if (ms <= 0) return 'Cerrada';
   const dias = Math.floor(ms / 86_400_000);
   return dias >= 1 ? `Cierra en ${dias} ${dias === 1 ? 'día' : 'días'}` : `Cierra en ${Math.max(1, Math.floor(ms / 3_600_000))} h`;
-}
-
-// ── Archivos de la licitación ────────────────────────────────────────────────
-
-export type Destino = 'especificacion' | 'itemizado' | 'planos' | 'antecedente' | 'no';
-
-export interface ArchivoLicitacion {
-  archivo: File;
-  destino: Destino;
-}
-
-const DESTINOS: Record<Destino, string> = {
-  especificacion: 'Especificación técnica (leo partidas y materiales)',
-  itemizado: 'Itemizado (unidad y cantidad por partida)',
-  planos: 'Plano (mido las superficies)',
-  antecedente: 'Bases o formulario (no se usa para comprar)',
-  no: 'No se puede usar',
-};
-
-const MAX_MB = 50;
-const BASES = /bases?\b|administrativ|anexo|formulario|formato|declaraci|resoluci|decreto|garant|oferta|carta|acta|aclaraci|pregunta/i;
-const TECNICAS = /especificaci|\beett\b|\be\.?t\.?t?\.?\b|t[eé]cnic|memoria|\bet[\s_-]/i;
-
-/** Primer destino posible por extensión y nombre. La persona lo puede cambiar. */
-function destinoDe(a: File, hayEspecificacion: boolean, unicoPdf: boolean): Destino {
-  const n = a.name.toLowerCase();
-  if (a.size > MAX_MB * 1024 * 1024) return 'no';
-  if (/\.(dxf|dwg)$/.test(n)) return 'planos';
-  if (/\.xlsx$/.test(n)) return 'itemizado';
-  if (/\.pdf$/.test(n)) {
-    if (hayEspecificacion) return 'antecedente';
-    if (TECNICAS.test(n) && !/formato|formulario/.test(n)) return 'especificacion';
-    return unicoPdf && !BASES.test(n) ? 'especificacion' : 'antecedente';
-  }
-  if (/\.(docx?|odt|txt|jpe?g|png)$/.test(n)) return 'antecedente';
-  return 'no';
-}
-
-/** Por qué un archivo no se puede usar, para decírselo a la persona. */
-function motivo(a: File): string {
-  const n = a.name.toLowerCase();
-  if (a.size > MAX_MB * 1024 * 1024) return `Pesa más de ${MAX_MB} MB.`;
-  if (/\.(zip|rar|7z)$/.test(n)) return 'Está comprimido: descomprímelo y suelta los archivos de adentro.';
-  if (/\.xls$/.test(n)) return 'Es un Excel antiguo: ábrelo y guárdalo como .xlsx.';
-  return 'No es PDF, Excel (.xlsx) ni plano (DXF/DWG).';
-}
-
-const puede = (a: File, d: Destino) => {
-  const n = a.name.toLowerCase();
-  if (a.size > MAX_MB * 1024 * 1024) return d === 'no';
-  if (d === 'especificacion') return /\.pdf$/.test(n);
-  if (d === 'itemizado') return /\.xlsx$/.test(n);
-  if (d === 'planos') return /\.(dxf|dwg)$/.test(n);
-  if (d === 'antecedente') return !/\.(zip|rar|7z|xls)$/.test(n);
-  return true;
-};
-
-/** Suma archivos nuevos sin repetir y deja una sola especificación. */
-export function clasificar(ya: ArchivoLicitacion[], nuevos: File[]): ArchivoLicitacion[] {
-  const nombres = new Set(ya.map((a) => `${a.archivo.name}:${a.archivo.size}`));
-  const pdfs = [...ya.map((a) => a.archivo), ...nuevos].filter((a) => /\.pdf$/i.test(a.name)).length;
-  let hayEt = ya.some((a) => a.destino === 'especificacion');
-  // Primero los que por nombre parecen técnicos: si hay varios PDF, ganan esos.
-  const orden = [...nuevos].sort((a, b) => Number(TECNICAS.test(b.name)) - Number(TECNICAS.test(a.name)));
-  const salida = [...ya];
-  for (const archivo of orden) {
-    const clave = `${archivo.name}:${archivo.size}`;
-    if (nombres.has(clave)) continue;
-    nombres.add(clave);
-    const destino = destinoDe(archivo, hayEt, pdfs === 1);
-    if (destino === 'especificacion') hayEt = true;
-    salida.push({ archivo, destino });
-  }
-  return salida;
-}
-
-function Archivos({ archivos, cambiar }: { archivos: ArchivoLicitacion[]; cambiar: (a: ArchivoLicitacion[]) => void }) {
-  const [encima, setEncima] = useState(false);
-  const sumar = (lista: FileList | null) => {
-    if (lista?.length) cambiar(clasificar(archivos, [...lista]));
-  };
-  const soltar = (e: DragEvent) => {
-    e.preventDefault();
-    setEncima(false);
-    sumar(e.dataTransfer.files);
-  };
-  const elegir = (i: number, destino: Destino) =>
-    cambiar(
-      archivos.map((a, n) =>
-        n === i ? { ...a, destino } : destino === 'especificacion' && a.destino === 'especificacion' ? { ...a, destino: 'antecedente' } : a,
-      ),
-    );
-
-  return (
-    <div className="space-y-3">
-      <label
-        onDragOver={(e) => {
-          e.preventDefault();
-          setEncima(true);
-        }}
-        onDragLeave={() => setEncima(false)}
-        onDrop={soltar}
-        className={`flex min-h-24 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed p-4 text-center text-sm has-focus-visible:outline-3 has-focus-visible:outline-acento ${
-          encima ? 'border-marca bg-acento-fondo' : 'border-borde bg-suave hover:border-marca'
-        }`}
-      >
-        <Upload size={20} className="text-marca" aria-hidden />
-        <span className="font-semibold">Suelta aquí los archivos que descargaste, o elígelos</span>
-        <span className="text-xs text-tenue">PDF, Excel (.xlsx), DXF o DWG. Yo veo dónde va cada uno.</span>
-        <input
-          type="file"
-          multiple
-          className="sr-only"
-          accept=".pdf,.xlsx,.xls,.dxf,.dwg,.doc,.docx,.zip"
-          onChange={(e) => {
-            sumar(e.target.files);
-            e.target.value = '';
-          }}
-        />
-      </label>
-      {archivos.length ? (
-        <ul className="divide-y divide-borde rounded-xl border border-borde text-sm">
-          {archivos.map((a, i) => (
-            <li key={`${a.archivo.name}:${a.archivo.size}`} className="flex flex-wrap items-center gap-2 p-3">
-              <Paperclip size={16} className="shrink-0 text-tenue" aria-hidden />
-              <span className="min-w-0 flex-1 break-all font-medium">{a.archivo.name}</span>
-              {a.destino === 'no' ? (
-                <span className="text-xs text-red-700">{motivo(a.archivo)}</span>
-              ) : (
-                <select
-                  aria-label={`Qué es ${a.archivo.name}`}
-                  value={a.destino}
-                  onChange={(e) => elegir(i, e.target.value as Destino)}
-                  className={`${CAJA} min-h-11 w-full py-1 text-xs sm:w-auto`}
-                >
-                  {(Object.keys(DESTINOS) as Destino[])
-                    .filter((d) => d !== 'no' && puede(a.archivo, d))
-                    .map((d) => (
-                      <option key={d} value={d}>
-                        {DESTINOS[d]}
-                      </option>
-                    ))}
-                </select>
-              )}
-              <button
-                type="button"
-                onClick={() => cambiar(archivos.filter((_, n) => n !== i))}
-                className="flex h-11 w-11 items-center justify-center rounded-lg text-tenue hover:bg-suave"
-                aria-label={`Quitar ${a.archivo.name}`}
-              >
-                <X size={16} aria-hidden />
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-    </div>
-  );
 }
 
 // ── Lo que se ve de la licitación ────────────────────────────────────────────
@@ -395,27 +231,20 @@ function Ficha({ l }: { l: VistaLicitacion }) {
 
 // ── Crear la obra desde una licitación ───────────────────────────────────────
 
-export interface DesdeLicitacionListo {
-  licitacion: VistaLicitacion;
-  archivos: ArchivoLicitacion[];
-}
-
 export function DesdeLicitacion({
   empezar,
   ocupado,
   volver,
 }: {
-  empezar: (d: DesdeLicitacionListo) => void;
+  empezar: (l: VistaLicitacion) => void;
   ocupado: boolean;
   volver: () => void;
 }) {
   const [texto, setTexto] = useState('');
   const [problema, setProblema] = useState<string | null>(null);
-  const [archivos, setArchivos] = useState<ArchivoLicitacion[]>([]);
   const traer = useMutation({ mutationFn: (t: string) => api.licitacion(t) });
   const l = traer.data;
   const cerrada = l ? licitacionCerrada(l) : null;
-  const et = archivos.some((a) => a.destino === 'especificacion');
 
   const buscar = (e: FormEvent) => {
     e.preventDefault();
@@ -433,9 +262,9 @@ export function DesdeLicitacion({
         <ol className="space-y-3 text-sm">
           {[
             ['Traigo la ficha', 'Ítems, comuna, plazos, criterios y documentos que pide.'],
-            ['Descargas los adjuntos', 'El portal pide una verificación: ábrelo con el botón y baja las bases.'],
-            ['Los sueltas aquí', 'La especificación, el itemizado y los planos van cada uno a su lugar.'],
-            ['Creo la obra', 'Con partidas, cantidades y la comuna listas para cotizar.'],
+            ['Creo la obra', 'Con la comuna, los plazos y sus ítems.'],
+            ['Pasas a Especificación', 'Ahí subes la especificación técnica, el itemizado y los planos que bajes del portal.'],
+            ['Armo la lista', 'Con los materiales y cantidades de esos archivos, para cotizar.'],
           ].map(([t, d], i) => (
             <li key={t} className="flex gap-3">
               <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-marca text-xs font-bold text-acento">
@@ -489,38 +318,22 @@ export function DesdeLicitacion({
               </div>
             ) : null}
             <Ficha l={l} />
-            {cerrada ? null : <>
-            <section className="space-y-3 border-t border-borde pt-4" aria-label="Adjuntos de la licitación">
-              <div className="space-y-1">
-                <h3 className="text-sm font-semibold">Bases y anexos</h3>
-                <p className="text-sm text-tenue">
-                  Mercado Público pide una verificación para descargarlos, así que los bajas tú desde el portal. Después
-                  suéltalos aquí: leo la especificación técnica, el itemizado y los planos.
-                </p>
+            {cerrada ? null : (
+              <div className="flex flex-wrap items-center gap-3 border-t border-borde pt-4">
+                <Boton
+                  cargando={ocupado}
+                  onClick={() => {
+                    // Pudo cerrar mientras la persona la revisaba.
+                    const ya = licitacionCerrada(l);
+                    setProblema(ya);
+                    if (!ya) empezar(l);
+                  }}
+                >
+                  Crear la obra con esta licitación <ArrowRight size={16} aria-hidden />
+                </Boton>
+                <p className="text-xs text-tenue">Después sigues en Especificación, donde subes sus archivos.</p>
               </div>
-              <EnlacesPortal l={l} />
-              <Archivos archivos={archivos} cambiar={setArchivos} />
-            </section>
-            <div className="flex flex-wrap items-center gap-3 border-t border-borde pt-4">
-              <Boton cargando={ocupado} onClick={() => {
-                  // Pudo cerrar mientras la persona juntaba los archivos.
-                  const ya = licitacionCerrada(l);
-                  setProblema(ya);
-                  if (!ya) empezar({ licitacion: l, archivos });
-                }}>
-                Crear la obra con esta licitación <ArrowRight size={16} aria-hidden />
-              </Boton>
-              <p className="text-xs text-tenue">
-                {et
-                  ? 'Las partidas salen de la especificación; los ítems quedan en la tarjeta de la licitación.'
-                  : pideObraCompleta(l)
-                    ? 'Pide la obra completa en un solo ítem: suma la especificación, el itemizado y los planos, ahora o después.'
-                    : l.items.length > MAX_ITEMS_OBRA
-                    ? `Pasan los primeros ${MAX_ITEMS_OBRA} ítems como partidas; el resto lo sumas en la ficha.`
-                    : 'Cada ítem queda como partida, con su cantidad. Los archivos también se pueden sumar después.'}
-              </p>
-            </div>
-            </>}
+            )}
           </>
         ) : null}
       </div>
@@ -531,7 +344,7 @@ export function DesdeLicitacion({
 // ── La licitación dentro de la obra ──────────────────────────────────────────
 
 /** La obra completa en un ítem no dice qué comprar: lo dicen tres de los adjuntos. */
-function ArchivosQueFaltan({ obra }: { obra: VistaObra }) {
+function ArchivosQueFaltan({ obra, completa }: { obra: VistaObra; completa: boolean }) {
   const archivos: Array<[boolean, string, string]> = [
     [obra.paginas > 0, 'Especificación técnica (PDF)', 'De aquí salen las partidas, los materiales y sus marcas.'],
     [Boolean(obra.itemizado), 'Itemizado (Excel)', 'Da la unidad de cada partida, aunque venga sin cantidades.'],
@@ -540,8 +353,8 @@ function ArchivosQueFaltan({ obra }: { obra: VistaObra }) {
   return (
     <div className="space-y-3 rounded-xl bg-acento-fondo p-4 text-sm">
       <p>
-        <strong>Esta licitación pide la obra completa en un solo ítem.</strong> Para saber qué comprar necesito estos archivos
-        de sus adjuntos:
+        {completa ? <strong>Esta licitación pide la obra completa en un solo ítem. </strong> : null}
+        Baja los adjuntos desde Mercado Público y sube estos archivos aquí abajo, cada uno en su lugar:
       </p>
       <ul className="space-y-2">
         {archivos.map(([listo, nombre, para]) => (
@@ -604,7 +417,7 @@ export function PanelLicitacion({ obra }: { obra: VistaObra }) {
         </div>
       </details>
       <EnlacesPortal l={l} />
-      {completa ? <ArchivosQueFaltan obra={obra} /> : null}
+      {completa || !l.items.length ? <ArchivosQueFaltan obra={obra} completa={completa} /> : null}
       {faltan.length && !leyendo ? (
         <div className="flex flex-wrap items-center gap-3 rounded-xl bg-acento-fondo p-3 text-sm">
           <p className="min-w-0 flex-1">

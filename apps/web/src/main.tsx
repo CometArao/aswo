@@ -8,6 +8,7 @@ import { ErrorApi } from './lib/api';
 import { mantenerCopia } from './lib/copia';
 import { iniciarPendientes } from './lib/pendientes';
 import { hayInternet } from './lib/red';
+import { mantenerVersion } from './lib/version';
 import { PaginaCatalogo } from './modules/catalogo/pagina';
 import { PaginaCotizaciones } from './modules/cotizaciones/directa';
 import { PaginaOrden } from './modules/cotizaciones/orden';
@@ -62,6 +63,8 @@ const rutas = createBrowserRouter([
   },
   { path: '*', element: <Navigate to="/obras" replace /> },
 ]);
+
+mantenerVersion(cache, rutas);
 
 // La copia de este equipo se lee antes de dibujar. Si el navegador no responde, se abre igual.
 await Promise.race([

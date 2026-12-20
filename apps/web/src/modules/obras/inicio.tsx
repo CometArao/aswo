@@ -18,8 +18,7 @@ import { planosFallidos } from './planos';
 import { DesdeEspecificacion, DesdeMateriales, ElegirCamino, esCamino, type Camino } from './caminos';
 import { porEnviar } from './chat';
 import { porRevisar } from './obra';
-import { DesdeLicitacion, type ArchivoLicitacion } from './licitacion';
-import { itemizadoPorSubir } from './itemizado';
+import { DesdeLicitacion } from './licitacion';
 
 function Estado({ obra }: { obra: ResumenObra }) {
   const [texto, color] =
@@ -47,20 +46,7 @@ interface Entrada {
   nombre?: string;
   comuna?: string | null;
   licitacion?: VistaLicitacion;
-  /** Itemizado Excel de la licitación. */
-  itemizado?: File | null;
 }
-
-const primero = (a: ArchivoLicitacion[], d: ArchivoLicitacion['destino']) => a.find((x) => x.destino === d)?.archivo ?? null;
-
-/** La obra de una licitación lleva sus archivos ya ubicados. */
-const desdeLicitacion = (licitacion: VistaLicitacion, archivos: ArchivoLicitacion[]): Entrada => ({
-  licitacion,
-  nombre: licitacion.nombre,
-  pdf: primero(archivos, 'especificacion'),
-  itemizado: primero(archivos, 'itemizado'),
-  planos: archivos.filter((a) => a.destino === 'planos').map((a) => a.archivo),
-});
 
 /** Un nombre de archivo sirve para partir; si no hay, el agente le pone uno al conversar. */
 const nombreDe = ({ nombre }: Entrada) => {
@@ -163,32 +149,22 @@ export function PaginaInicio() {
           return creada;
         });
       }
-      // La licitación se guarda de una vez: comuna del organismo y, sin especificación, cada ítem como partida.
+      // La licitación se guarda de una vez: comuna del organismo y cada ítem como partida.
       if (e.licitacion) {
         const creada = obra;
         obra = await api.vincularLicitacion(obra.id, e.licitacion.codigo, !e.pdf).catch(() => creada);
       }
-      // El itemizado completa cantidades: si se está leyendo la especificación, se sube al terminar.
-      if (e.itemizado) {
-        if (obra.estado === 'leyendo') itemizadoPorSubir.set(obra.id, e.itemizado);
-        else {
-          const creada = obra;
-          obra = await api.subirItemizado(obra.id, e.itemizado).catch(() => {
-            itemizadoPorSubir.set(creada.id, e.itemizado!);
-            return creada;
-          });
-        }
-      }
       // Si la comuna no se guarda, se pide más adelante en el pedido.
       return e.comuna ? api.editar(edicion.pedido(obra.id, { comuna: e.comuna })).catch(() => obra) : obra;
     },
-    onSuccess: (obra, { mensaje, lista }) => {
+    onSuccess: (obra, { mensaje, lista, licitacion }) => {
       if (!obra) return setConsulta({});
       if (mensaje) porEnviar.set(obra.id, mensaje);
       if (lista) porRevisar.set(obra.id, lista);
       cache.setQueryData(['obra', obra.id], obra);
       void cache.invalidateQueries({ queryKey: ['obras'] });
-      void ir(`/obras/${obra.id}`);
+      // Una licitación sigue siempre en Especificación: de sus archivos sale qué comprar.
+      void ir(`/obras/${obra.id}${licitacion ? '?ver=especificacion' : ''}`);
     },
   });
   const partir = (c: Camino | null) => {
@@ -220,7 +196,7 @@ export function PaginaInicio() {
         <section aria-label="Nueva compra" className="space-y-4">
           {camino === 'licitacion' ? (
             <DesdeLicitacion
-              empezar={({ licitacion, archivos }) => empezar.mutate(desdeLicitacion(licitacion, archivos))}
+              empezar={(licitacion) => empezar.mutate({ licitacion, nombre: licitacion.nombre })}
               ocupado={empezar.isPending}
               volver={() => partir(null)}
             />
