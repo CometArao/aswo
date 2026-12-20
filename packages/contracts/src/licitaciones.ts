@@ -129,3 +129,13 @@ export const VincularLicitacion = z.object({
   partidas: z.boolean(),
 });
 export type VincularLicitacion = z.infer<typeof VincularLicitacion>;
+
+/** Dónde va cada adjunto de una Compra Ágil al traerlo a la obra. */
+export type DestinoAdjunto = 'especificacion' | 'itemizado' | 'planos' | 'otro';
+
+/** Un archivo publicado en una Compra Ágil, que el portal deja bajar sin verificación. */
+export interface AdjuntoLicitacion {
+  id: string;
+  nombre: string;
+  destino: DestinoAdjunto;
+}

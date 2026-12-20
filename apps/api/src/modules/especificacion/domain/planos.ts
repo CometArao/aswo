@@ -108,7 +108,14 @@ export function vistaPlanos(
   if (!p) return null;
   if (p.pdf !== undefined) {
     const unidades = new Map(itemizado?.asignadas.map((a) => [a.partida, a.item.unidad]));
-    const { parametros, cruces, avisos } = calcularCierre(ficha, unidades, documento(), p.pdf, p.cambios);
+    const texto = documento();
+    // Con las medidas escritas solo se sabe calcular un cierre: en otra obra el plano queda de referencia.
+    const esCierre = [p.pdf, texto, ...ficha.partidas.map((x) => x.nombre)].some((t) => /\bcierr[eo]|\bcerco|\bmalla|reja perimetral/i.test(t));
+    if (!esCierre) {
+      const avisos = ['El plano está en PDF y no trae líneas que se puedan medir. Queda de referencia: las cantidades salen de la especificación y el itemizado.'];
+      return { laminas: p.laminas, parametros: [], avisos, partidas: [], materiales: [], margen: MARGEN_PLANOS, cruces: [], enLista: 0, pdf: true };
+    }
+    const { parametros, cruces, avisos } = calcularCierre(ficha, unidades, texto, p.pdf, p.cambios);
     return { laminas: p.laminas, parametros, avisos, partidas: [], materiales: [], margen: MARGEN_PLANOS, cruces, enLista: 0, pdf: true };
   }
   if (p.recintos) {

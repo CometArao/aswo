@@ -20,6 +20,7 @@ import { numero, pesos } from '../../ui/formato';
 import { Aviso, Boton, CAJA, TARJETA } from '../../ui/piezas';
 import { Marco } from './caminos';
 import { useCambiarObra } from './usar-obra';
+import { AdjuntosAntesDeCrear, AdjuntosCompraAgil } from './adjuntos-licitacion';
 
 const fecha = (iso: string | null) =>
   iso
@@ -116,7 +117,7 @@ function Datos({ l }: { l: VistaLicitacion }) {
   );
 }
 
-/** Lo propio de una Compra Ágil: cuánto hay, en cuánto se entrega y qué archivos publicó. */
+/** Lo propio de una Compra Ágil: cuánto hay y en cuánto se entrega. Sus archivos se ven aparte, para traerlos. */
 function CompraAgil({ l }: { l: VistaLicitacion }) {
   const c = l.compraAgil;
   if (!c) return null;
@@ -131,18 +132,6 @@ function CompraAgil({ l }: { l: VistaLicitacion }) {
         <p>
           Plazo de entrega: {c.entregaDias} {c.entregaDias === 1 ? 'día' : 'días'}
         </p>
-      ) : null}
-      {c.archivos.length ? (
-        <div>
-          <h3 className="mt-2 font-semibold">Archivos publicados</h3>
-          <ul className="list-disc pl-5">
-            {c.archivos.map((a, i) => (
-              <li key={i} className="break-words">
-                {a}
-              </li>
-            ))}
-          </ul>
-        </div>
       ) : null}
     </div>
   );
@@ -363,14 +352,21 @@ export function DesdeLicitacion({
               </div>
             ) : null}
             <Ficha l={l} />
-            <section className="space-y-2 rounded-xl border border-borde bg-suave p-4">
-              <h3 className="text-sm font-semibold">Bases y anexos</h3>
-              <p className="text-sm text-tenue">
-                Mercado Público pide una verificación para descargarlos, así que los bajas tú desde el portal. Después
-                los subes en Especificación: la especificación técnica, el itemizado y los planos.
-              </p>
-              <EnlacesPortal l={l} />
-            </section>
+            {l.compraAgil ? (
+              <>
+                <AdjuntosAntesDeCrear codigo={l.codigo} />
+                <EnlacesPortal l={l} />
+              </>
+            ) : (
+              <section className="space-y-2 rounded-xl border border-borde bg-suave p-4">
+                <h3 className="text-sm font-semibold">Bases y anexos</h3>
+                <p className="text-sm text-tenue">
+                  Mercado Público pide una verificación para descargarlos, así que los bajas tú desde el portal. Después
+                  los subes en Especificación: la especificación técnica, el itemizado y los planos.
+                </p>
+                <EnlacesPortal l={l} />
+              </section>
+            )}
             {cerrada ? null : (
               <div className="flex flex-wrap items-center gap-3 border-t border-borde pt-4">
                 <Boton
@@ -407,7 +403,9 @@ function ArchivosQueFaltan({ obra, completa }: { obra: VistaObra; completa: bool
     <div className="space-y-3 rounded-xl bg-acento-fondo p-4 text-sm">
       <p>
         {completa ? <strong>Esta licitación pide la obra completa en un solo ítem. </strong> : null}
-        Baja los adjuntos desde Mercado Público y sube estos archivos aquí abajo, cada uno en su lugar:
+        {obra.licitacion?.compraAgil
+          ? 'Estos archivos son los que arman la lista. Si alguno no vino en la Compra Ágil, súbelo aquí abajo:'
+          : 'Baja los adjuntos desde Mercado Público y sube estos archivos aquí abajo, cada uno en su lugar:'}
       </p>
       <ul className="space-y-2">
         {archivos.map(([listo, nombre, para]) => (
@@ -471,6 +469,7 @@ export function PanelLicitacion({ obra }: { obra: VistaObra }) {
         </div>
       </details>
       <EnlacesPortal l={l} />
+      {l.compraAgil ? <AdjuntosCompraAgil obra={obra} /> : null}
       {completa || !l.items.length ? <ArchivosQueFaltan obra={obra} completa={completa} /> : null}
       {faltan.length && !leyendo ? (
         <div className="flex flex-wrap items-center gap-3 rounded-xl bg-acento-fondo p-3 text-sm">

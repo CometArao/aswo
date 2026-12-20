@@ -292,10 +292,10 @@ export function PanelPlanos({ obra, seguir }: { obra: VistaObra; seguir?: () => 
               <Ruler size={20} aria-hidden />
             </span>
             <div className="space-y-1">
-              <h3 className="font-bold text-marca">Cubicación con las medidas escritas</h3>
+              <h3 className="font-bold text-marca">{planos.parametros.length ? 'Cubicación con las medidas escritas' : 'Planos en PDF'}</h3>
               <p className="text-sm text-tenue">
-                {planos.laminas.map((l) => l.nombre).join(' · ')}. Revisa los datos: si alguno no calza con el proyecto,
-                corrígelo y las cantidades se recalculan.
+                {planos.laminas.map((l) => l.nombre).join(' · ')}
+                {planos.parametros.length ? '. Revisa los datos: si alguno no calza con el proyecto, corrígelo y las cantidades se recalculan.' : ''}
               </p>
             </div>
           </div>
@@ -306,18 +306,22 @@ export function PanelPlanos({ obra, seguir }: { obra: VistaObra; seguir?: () => 
             {a}
           </p>
         ))}
-        <ul className="rounded-xl border border-borde px-3">
-          {planos.parametros.map((p) => (
-            <FilaParametro key={`${p.clave}-${p.valor}`} obra={obra.id} p={p} />
-          ))}
-        </ul>
-        {planos.cruces.length ? (
-          <Cruces obra={obra.id} cruces={planos.cruces} detalle />
-        ) : (
-          <p className="text-sm text-tenue">
-            Sube el itemizado o la especificación para saber a qué partidas van estas cantidades.
-          </p>
-        )}
+        {planos.parametros.length ? (
+          <>
+            <ul className="rounded-xl border border-borde px-3">
+              {planos.parametros.map((p) => (
+                <FilaParametro key={`${p.clave}-${p.valor}`} obra={obra.id} p={p} />
+              ))}
+            </ul>
+            {planos.cruces.length ? (
+              <Cruces obra={obra.id} cruces={planos.cruces} detalle />
+            ) : (
+              <p className="text-sm text-tenue">
+                Sube el itemizado o la especificación para saber a qué partidas van estas cantidades.
+              </p>
+            )}
+          </>
+        ) : null}
       </section>
     );
   }

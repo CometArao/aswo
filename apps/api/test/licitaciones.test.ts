@@ -6,6 +6,8 @@ import { combinarLicitacion } from '../src/modules/licitaciones/domain/ocds.ts';
 import { lineasDeLicitacion, partidasDeLicitacion } from '../src/modules/especificacion/domain/licitacion.ts';
 import { armar, catalogo } from './apoyo.ts';
 import { MercadoPublico } from '../src/modules/licitaciones/infrastructure/mercado-publico.ts';
+import { clasificarAdjuntos } from '../src/modules/licitaciones/domain/compra-agil.ts';
+import { pdfDeTexto, textoDocx } from '../src/modules/documentos/infrastructure/docx.ts';
 
 /** Forma de la respuesta OCDS de Mercado Público, con datos inventados. */
 const OCDS = {
@@ -279,4 +281,62 @@ test('si la Compra Ágil va en el segundo llamado, manda ese cierre', async () =
   const segundo = { ...AGIL, payload: { ...AGIL.payload, convocatoria: { ...AGIL.payload.convocatoria, estado_convocatoria: 2 } } };
   const v = await new MercadoPublico(async () => respuesta(segundo), 'x').licitacion('777-12-COT26');
   assert.equal(v.cierre, '2026-12-24T09:30:00.000Z');
+});
+
+test('los adjuntos de una Compra Ágil se ubican por nombre: especificación, itemizado, planos y el resto para leer', () => {
+  const d = (nombres: string[]) => clasificarAdjuntos(nombres.map((n, i) => ({ id: String(i), nombre: n }))).map((a) => a.destino);
+  assert.deepEqual(
+    d(['TERMINOS DE REFERENCIA.pdf', 'ITEMIZADO.xlsx', 'Presupuesto.pdf', 'PLANO PLANTA.dwg', 'Lamina 2 elevaciones.pdf', 'FOTOS.pdf', 'Decreto.pdf']),
+    ['especificacion', 'itemizado', 'otro', 'planos', 'planos', 'otro', 'otro'],
+  );
+  // Sin nada que se llame especificación, el único PDF que puede serlo pasa a serlo.
+  assert.deepEqual(d(['Reparación techumbre sede.pdf', 'Fotografías.pdf']), ['especificacion', 'otro']);
+  assert.deepEqual(d(['Requerimiento A.pdf', 'Requerimiento B.pdf', 'foto.jpg']), ['especificacion', 'otro', 'otro']);
+  assert.deepEqual(d(['uno.pdf', 'dos.pdf']), ['otro', 'otro']);
+});
+
+test('de una Compra Ágil se listan y bajan sin ticket solo la especificación, el itemizado y los planos publicados', async () => {
+  const pedidas: string[] = [];
+  const id = '140A2675-E6EA-414C-B6D8-C89A3DBC4622';
+  const otro = '6A786711-24BE-4DB0-9CF3-0013D49B4203';
+  const mp = new MercadoPublico(async (url) => {
+    pedidas.push(String(url));
+    if (String(url).includes('/listar/')) {
+      return respuesta({
+        success: 'OK',
+        payload: { files: [{ id, nombreArchivo: 'TERMINOS DE REFERENCIA.pdf' }, { id: otro, nombreArchivo: 'FOTOGRAFIAS.pdf' }] },
+      });
+    }
+    return new Response(new Uint8Array([37, 80, 68, 70, 45]), { headers: { 'content-type': 'application/pdf' } });
+  });
+  assert.deepEqual(await mp.adjuntosCompraAgil('4887-63-COT26'), [{ id, nombre: 'TERMINOS DE REFERENCIA.pdf', destino: 'especificacion' }]);
+  const a = await mp.descargarAdjunto('4887-63-COT26', id.toLowerCase());
+  assert.equal(a.tipo, 'application/pdf');
+  assert.equal(a.datos.length, 5);
+  assert.ok(pedidas.at(-1)!.endsWith(`/descargar/${id}`));
+  await assert.rejects(mp.descargarAdjunto('4887-63-COT26', '00000000-0000-0000-0000-000000000000'), /no está publicado/);
+  // Las fotos no son especificación, itemizado ni planos: no se listan ni se bajan.
+  await assert.rejects(mp.descargarAdjunto('4887-63-COT26', otro), /no está publicado/);
+  await assert.rejects(mp.adjuntosCompraAgil('1393093-128-LE26'), /Solo las Compras Ágiles/);
+});
+
+test('una especificación en Word también se trae: si hay PDF, gana el PDF', () => {
+  const d = (nombres: string[]) => clasificarAdjuntos(nombres.map((n, i) => ({ id: String(i), nombre: n }))).map((a) => a.destino);
+  assert.deepEqual(d(['30EETT_Canaletas.docx', 'TRANSFERENCIAS PROVEEDOR.docx']), ['especificacion', 'otro']);
+  assert.deepEqual(d(['COMPRA MATERIALES DE REPARACION.docx', 'ANEXO 1 IDENTIFICACIÓN DEL OFERENTE.docx']), ['especificacion', 'otro']);
+  assert.deepEqual(d(['EETT.docx', 'EETT reparacion.pdf']), ['otro', 'especificacion']);
+});
+
+test('el texto de un Word sale con sus párrafos y las celdas de sus tablas', async () => {
+  const { zipSync, strToU8 } = await import('fflate');
+  const xml =
+    '<w:document><w:body><w:p><w:r><w:t>ESPECIFICACIONES &amp; MATERIALES</w:t></w:r></w:p>' +
+    '<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Canaleta PVC</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t xml:space="preserve">30 ml</w:t></w:r></w:p></w:tc></w:tr></w:tbl>' +
+    '</w:body></w:document>';
+  const texto = textoDocx(zipSync({ 'word/document.xml': strToU8(xml) }));
+  assert.match(texto, /^ESPECIFICACIONES & MATERIALES\nCanaleta PVC/);
+  assert.match(texto, /Canaleta PVC \| 30 ml/);
+  const pdf = await pdfDeTexto('EETT', `${texto} ≥ 2 m²`);
+  assert.equal(Buffer.from(pdf.subarray(0, 5)).toString('latin1'), '%PDF-');
+  assert.throws(() => textoDocx(new Uint8Array([1, 2, 3])), /no es un Word/);
 });

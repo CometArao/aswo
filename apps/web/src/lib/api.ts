@@ -1,5 +1,6 @@
 import type {
   AceptarInvitacion,
+  AdjuntoLicitacion,
   AprobarCubicacion,
   CambioParametroPlano,
   BuscarProductos,
@@ -87,6 +88,9 @@ async function pedir<T>(metodo: string, ruta: string, cuerpo?: object): Promise<
 
 const obra = (id: string, resto = '') => `/obras/${id}${resto}`;
 
+/** Dónde abrir un adjunto de Compra Ágil sin pasar por el portal. */
+export const urlAdjunto = (codigo: string, id: string) => `/licitaciones/${encodeURIComponent(codigo)}/adjuntos/${encodeURIComponent(id)}`;
+
 /** Cambio a una compra que se puede repetir sin duplicar nada: por eso puede esperar a que vuelva internet. */
 export interface Edicion {
   metodo: 'PUT' | 'DELETE';
@@ -152,6 +156,27 @@ export const api = {
   },
   /** Código, enlace con el código o enlace «?qs=…» de la ficha del portal. */
   licitacion: (texto: string) => pedir<VistaLicitacion>('GET', `/licitaciones?texto=${encodeURIComponent(texto)}`),
+  /** Adjuntos de una Compra Ágil: el portal los deja bajar sin verificación. */
+  adjuntosLicitacion: (codigo: string) => pedir<AdjuntoLicitacion[]>('GET', `/licitaciones/${encodeURIComponent(codigo)}/adjuntos`),
+  /** Baja un adjunto a través del servidor y lo deja como un archivo elegido por la persona. */
+  async bajarAdjunto(codigo: string, a: AdjuntoLicitacion): Promise<File> {
+    if (!hayInternet()) throw new ErrorApi(0, 'Estás sin internet: no se pudo bajar el archivo.');
+    let r: Response;
+    try {
+      // La especificación en Word llega como PDF, que es lo que lee la obra.
+      r = await fetch(`/api${urlAdjunto(codigo, a.id)}${a.destino === 'especificacion' ? '?pdf=1' : ''}`);
+    } catch {
+      void revisarRed();
+      throw new ErrorApi(0, 'Se cortó la conexión. Revisa tu internet e intenta de nuevo.');
+    }
+    anotarConexion();
+    if (!r.ok) {
+      const datos = await r.json().catch(() => null);
+      throw new ErrorApi(r.status, typeof datos?.message === 'string' && r.status !== 500 ? datos.message : `No pude bajar ${a.nombre}.`);
+    }
+    const nombre = a.destino === 'especificacion' ? a.nombre.replace(/\.docx$/i, '.pdf') : a.nombre;
+    return new File([await r.blob()], nombre, { type: r.headers.get('content-type') ?? '' });
+  },
   vincularLicitacion: (id: string, codigo: string, partidas: boolean) =>
     pedir<VistaObra>('POST', obra(id, '/licitacion'), { texto: codigo, partidas }),
   licitacionAPartidas: (id: string) => pedir<VistaObra>('POST', obra(id, '/licitacion/partidas')),

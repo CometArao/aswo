@@ -1,11 +1,14 @@
-import { codigoLicitacion, enlaceFicha, type VistaLicitacion } from '@aswo/contracts';
+import { codigoLicitacion, enlaceFicha, type AdjuntoLicitacion, type VistaLicitacion } from '@aswo/contracts';
 import { ErrorNegocio } from '../../../shared/error-negocio.ts';
-import { esCompraAgil, leerCompraAgil } from '../domain/compra-agil.ts';
+import { esCompraAgil, leerAdjuntos, leerCompraAgil } from '../domain/compra-agil.ts';
 import { leerFichaPortal, type FichaPortal } from '../domain/ficha-portal.ts';
 import { combinarLicitacion, leerOcds, urlFicha } from '../domain/ocds.ts';
 
 const OCDS = 'https://api.mercadopublico.cl/APISOCDS/OCDS/tender';
 const COMPRA_AGIL = 'https://api2.mercadopublico.cl/v2/compra-agil';
+/** Los adjuntos de una Compra Ágil: el buscador público los lista y entrega sin verificación ni clave. */
+const ADJUNTOS_CA = 'https://servicios-compra-agil.mercadopublico.cl/v1/adjuntos-compra-agil';
+const MAX_ADJUNTO = 35 * 1024 * 1024;
 const FICHA_QS = 'https://www.mercadopublico.cl/Procurement/Modules/RFB/DetailsAcquisition.aspx?qs=';
 const ESPERA_MS = 25_000;
 const VIGENCIA_MS = 30 * 60_000;
@@ -85,6 +88,51 @@ export class MercadoPublico {
     const vista = r.ok ? leerCompraAgil(codigo, datos, new Date().toISOString()) : null;
     if (!vista) throw new ErrorNegocio('servicio_externo', 'Mercado Público no pudo entregar esa Compra Ágil. Intenta de nuevo en un rato.');
     return vista;
+  }
+
+  /** La especificación técnica, el itemizado y los planos de una Compra Ágil, con el lugar de la obra donde va cada uno. */
+  async adjuntosCompraAgil(entrada: string): Promise<AdjuntoLicitacion[]> {
+    const codigo = codigoLicitacion(entrada);
+    if (!codigo || !esCompraAgil(codigo)) throw new ErrorNegocio('invalido', 'Solo las Compras Ágiles dejan bajar sus adjuntos directo.');
+    let datos: unknown;
+    try {
+      const r = await this.#buscar(`${ADJUNTOS_CA}/listar/${encodeURIComponent(codigo)}`, {
+        headers: { accept: 'application/json', 'user-agent': NAVEGADOR },
+        redirect: 'error',
+        signal: AbortSignal.timeout(ESPERA_MS),
+      });
+      if (r.status === 404) return [];
+      datos = r.ok ? await r.json().catch(() => null) : null;
+    } catch {
+      throw new ErrorNegocio('servicio_externo', 'Mercado Público no respondió. Intenta de nuevo en un rato.');
+    }
+    const adjuntos = leerAdjuntos(datos);
+    if (!adjuntos) throw new ErrorNegocio('servicio_externo', 'Mercado Público no entregó los adjuntos. Intenta de nuevo en un rato.');
+    // Solo la especificación técnica, el itemizado y los planos: lo demás no arma la lista.
+    return adjuntos.filter((a) => a.destino !== 'otro');
+  }
+
+  /** Baja un adjunto de la Compra Ágil: solo especificación, itemizado o planos publicados para ese código. */
+  async descargarAdjunto(entrada: string, id: string): Promise<{ nombre: string; tipo: string; datos: Uint8Array }> {
+    const adjunto = (await this.adjuntosCompraAgil(entrada)).find((a) => a.id.toLowerCase() === id.toLowerCase());
+    if (!adjunto) throw new ErrorNegocio('no_existe', 'Ese archivo no está publicado en la Compra Ágil.');
+    let r: Response;
+    let datos: Uint8Array;
+    try {
+      r = await this.#buscar(`${ADJUNTOS_CA}/descargar/${encodeURIComponent(adjunto.id)}`, {
+        headers: { 'user-agent': NAVEGADOR },
+        redirect: 'error',
+        signal: AbortSignal.timeout(60_000),
+      });
+      if (Number(r.headers.get('content-length') ?? 0) > MAX_ADJUNTO) throw new RangeError('grande');
+      datos = new Uint8Array(await r.arrayBuffer());
+    } catch (e) {
+      if (e instanceof RangeError) throw new ErrorNegocio('invalido', `${adjunto.nombre} pesa más de 35 MB: bájalo desde el portal.`);
+      throw new ErrorNegocio('servicio_externo', 'Mercado Público no respondió. Intenta de nuevo en un rato.');
+    }
+    if (!r.ok || !datos.length) throw new ErrorNegocio('servicio_externo', `Mercado Público no entregó ${adjunto.nombre}.`);
+    if (datos.length > MAX_ADJUNTO) throw new ErrorNegocio('invalido', `${adjunto.nombre} pesa más de 35 MB: bájalo desde el portal.`);
+    return { nombre: adjunto.nombre, tipo: r.headers.get('content-type') || 'application/octet-stream', datos };
   }
 
   async #api(codigo: string): Promise<{ vista: VistaLicitacion | null; caido: boolean }> {
