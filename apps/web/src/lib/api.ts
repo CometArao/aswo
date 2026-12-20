@@ -131,6 +131,7 @@ export const api = {
   aceptar: (d: AceptarInvitacion) => pedir<Usuario>('POST', '/invitacion/aceptar', d),
 
   obras: () => pedir<ResumenObra[]>('GET', '/obras'),
+  eliminarObra: (id: string) => pedir<void>('DELETE', `/obras/${id}`),
   obra: (id: string) => pedir<VistaObra>('GET', obra(id)),
   crearObra(nombre: string, archivo: File | null) {
     const f = new FormData();

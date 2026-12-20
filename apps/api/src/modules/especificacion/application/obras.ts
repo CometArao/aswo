@@ -147,6 +147,10 @@ export interface RepositorioObras {
   actualizar(empresaId: string, id: string, cambio: (obra: Obra) => Obra): Promise<Obra | null>;
   /** Marca con error las lecturas que quedaron a medias al apagar el servidor. */
   cortarLecturas(motivo: string): Promise<void>;
+  /** Estado de la compra de la obra: null si nunca se pidió cotizar. */
+  estadoCompra(empresaId: string, id: string): Promise<'cotizada' | 'comprada' | 'recibida' | null>;
+  /** Deja de mostrar la obra; sus datos se conservan. false si no estaba. */
+  eliminar(empresaId: string, id: string): Promise<boolean>;
   buscarCacheEett?(sha256: string): Promise<CacheEett | null>;
   guardarCacheEett?(sha256: string, datos: CacheEett): Promise<void>;
 }
@@ -197,6 +201,21 @@ export class Obras {
         aviso: ultimoTurno?.avisado && o.compra !== 'recibida' ? aMensaje(ultimoTurno).texto : null,
       };
     });
+  }
+
+  /**
+   * La persona elimina la compra: deja de verse, pero sus datos se conservan. No se puede
+   * mientras se lee el documento ni con cotizaciones enviadas o una compra en curso.
+   */
+  async eliminar(quien: Usuario, id: string): Promise<void> {
+    const obra = await this.#obtener(quien, id);
+    if (obra.estado === 'leyendo') throw new ErrorNegocio('ocupado', 'Espera a que termine de leer el documento para eliminarla.');
+    const compra = await this.#repo.estadoCompra(quien.empresa.id, id);
+    if (compra === 'cotizada') {
+      throw new ErrorNegocio('invalido', 'Esta compra tiene cotizaciones enviadas a proveedores. Cancela el pedido antes de eliminarla.');
+    }
+    if (compra === 'comprada') throw new ErrorNegocio('invalido', 'Esta compra está en curso. Espera a recibirla o anúlala antes de eliminarla.');
+    if (!(await this.#repo.eliminar(quien.empresa.id, id))) throw new ErrorNegocio('no_existe', 'Esa compra ya no existe.');
   }
 
   /** Guarda la obra de inmediato. Si trae documento, usa caché SHA-256 o procesa en segundo plano. */

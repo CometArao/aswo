@@ -156,3 +156,14 @@ test('al salir, la sesión deja de servir', async () => {
   assert.equal((await pedir('DELETE', '/sesion', undefined, B)).status, 204);
   assert.equal((await pedir('GET', '/sesion', undefined, B)).status, 401);
 });
+
+test('eliminar una compra la saca de la lista y solo la ve su empresa', async () => {
+  const C = await cuenta('c@prueba.cl');
+  const otra = await (await pedir('POST', '/obras', { nombre: 'Para borrar' }, A)).json();
+  assert.equal((await pedir('DELETE', `/obras/${otra.id}`, undefined, C)).status, 404);
+  assert.equal((await pedir('DELETE', `/obras/${otra.id}`, undefined, A)).status, 204);
+  const lista = await (await pedir('GET', '/obras', undefined, A)).json();
+  assert.ok(!lista.some((o: { id: string }) => o.id === otra.id));
+  assert.equal((await pedir('GET', `/obras/${otra.id}`, undefined, A)).status, 404);
+  assert.equal((await pedir('DELETE', `/obras/${otra.id}`, undefined, A)).status, 404);
+});

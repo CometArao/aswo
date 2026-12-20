@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
   Inject,
   Param,
   ParseUUIDPipe,
@@ -102,6 +103,12 @@ export class ObrasController {
   @Get()
   listar(@Quien() quien: Usuario) {
     return this.obras.listar(quien);
+  }
+
+  @Delete(':id')
+  @HttpCode(204)
+  async eliminar(@Quien() quien: Usuario, @Param('id', ParseUUIDPipe) id: string) {
+    await this.obras.eliminar(quien, id);
   }
 
   /** El PDF es opcional: también se puede partir de cero. */

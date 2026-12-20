@@ -19,6 +19,7 @@ type Fila = Omit<
   planos: PlanosGuardados | null;
   itemizado: ItemizadoGuardado | null;
   licitacion: VistaLicitacion | null;
+  eliminada?: Date | null;
 };
 
 const aObra = ({
@@ -31,6 +32,7 @@ const aObra = ({
   planos,
   itemizado,
   licitacion,
+  eliminada: _eliminada,
   ...f
 }: Fila): Obra => ({
   ...f,
@@ -85,20 +87,43 @@ export class ObrasSql implements RepositorioObras {
          from cotizaciones c left join compras k on k.cotizacion_id = c.id and k.anulada is null
          where c.obra_id = o.id and c.estado = 'enviada' order by c.creada desc limit 1
        ) as compra
-       from obras o where o.empresa_id = $1 order by o.creada desc`,
+       from obras o where o.empresa_id = $1 and o.eliminada is null order by o.creada desc`,
       [empresaId],
     );
     return filas.map((f) => ({ ...f, creada: f.creada.toISOString() }));
   }
 
   async buscar(empresaId: string, id: string): Promise<Obra | null> {
-    const [f] = await this.#db.sql<Fila>('select * from obras where id = $1 and empresa_id = $2', [id, empresaId]);
+    const [f] = await this.#db.sql<Fila>('select * from obras where id = $1 and empresa_id = $2 and eliminada is null', [id, empresaId]);
     return f ? aObra(f) : null;
+  }
+
+  /** Lo que pasa con la compra de la obra: null si nunca se pidió cotizar. */
+  async estadoCompra(empresaId: string, id: string): Promise<'cotizada' | 'comprada' | 'recibida' | null> {
+    const [f] = await this.#db.sql<{ compra: 'cotizada' | 'comprada' | 'recibida' | null }>(
+      `select (
+         select case when k.recibida is not null then 'recibida' when k.id is not null then 'comprada' else 'cotizada' end
+         from cotizaciones c left join compras k on k.cotizacion_id = c.id and k.anulada is null
+         where c.obra_id = o.id and c.estado = 'enviada' order by c.creada desc limit 1
+       ) as compra
+       from obras o where o.id = $1 and o.empresa_id = $2 and o.eliminada is null`,
+      [id, empresaId],
+    );
+    return f?.compra ?? null;
+  }
+
+  /** Deja de mostrarla. No se borra la fila: sus datos quedan. */
+  async eliminar(empresaId: string, id: string): Promise<boolean> {
+    const filas = await this.#db.sql<{ id: string }>(
+      'update obras set eliminada = now() where id = $1 and empresa_id = $2 and eliminada is null returning id',
+      [id, empresaId],
+    );
+    return filas.length > 0;
   }
 
   actualizar(empresaId: string, id: string, cambio: (obra: Obra) => Obra): Promise<Obra | null> {
     return this.#db.transaccion(async (sql) => {
-      const [f] = await sql<Fila>('select * from obras where id = $1 and empresa_id = $2 for update', [id, empresaId]);
+      const [f] = await sql<Fila>('select * from obras where id = $1 and empresa_id = $2 and eliminada is null for update', [id, empresaId]);
       if (!f) return null;
       const nueva = cambio(aObra(f));
       await sql(

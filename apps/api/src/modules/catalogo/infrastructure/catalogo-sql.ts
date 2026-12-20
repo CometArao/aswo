@@ -14,7 +14,7 @@ const PRODUCTO = `id::int, tienda, sku, nombre, marca, categoria, unidad, precio
 /** En cuántas listas está cada producto. Las líneas del catálogo tienen la clave p<id>. */
 const USOS = `select substr(l ->> 'clave', 2)::bigint as producto, count(*) as veces
               from obras cross join lateral jsonb_array_elements(lista) l
-              where l ->> 'clave' ~ '^p[0-9]{1,15}$' group by 1`;
+              where eliminada is null and l ->> 'clave' ~ '^p[0-9]{1,15}$' group by 1`;
 const ORDEN: Record<OrdenCatalogo, string> = {
   // Lo que nadie ha elegido va después, partiendo por los materiales de construcción.
   usados: 'coalesce(veces, 0) desc, coalesce(categoria = any($5::text[]), false) desc, precio is null, id',

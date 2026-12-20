@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BellRing, ChevronRight, CloudUpload } from 'lucide-react';
+import { BellRing, ChevronLeft, ChevronRight, CloudUpload, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import type { Carga, ResumenObra, VistaLicitacion, VistaObra } from '@aswo/contracts';
@@ -19,6 +19,131 @@ import { DesdeEspecificacion, DesdeMateriales, ElegirCamino, esCamino, type Cami
 import { porEnviar } from './chat';
 import { porRevisar } from './obra';
 import { DesdeLicitacion } from './licitacion';
+
+/** Compras por página en el inicio. */
+const POR_PAGINA = 5;
+
+/** Se puede eliminar si no hay nada en curso con proveedores ni se está leyendo. */
+const sePuedeEliminar = (o: ResumenObra) => o.estado !== 'leyendo' && o.compra !== 'cotizada' && o.compra !== 'comprada';
+
+function ListaCompras({ obras }: { obras: ResumenObra[] }) {
+  const cache = useQueryClient();
+  const [pagina, setPagina] = useState(0);
+  const [confirmando, setConfirmando] = useState<string | null>(null);
+  const paginas = Math.max(1, Math.ceil(obras.length / POR_PAGINA));
+  const actual = Math.min(pagina, paginas - 1);
+  const visibles = obras.slice(actual * POR_PAGINA, actual * POR_PAGINA + POR_PAGINA);
+  const eliminar = useMutation({
+    mutationFn: (id: string) => api.eliminarObra(id),
+    onSuccess: (_, id) => {
+      setConfirmando(null);
+      cache.setQueryData<ResumenObra[]>(['obras'], (antes) => antes?.filter((o) => o.id !== id));
+      void cache.invalidateQueries({ queryKey: ['obras'] });
+    },
+  });
+
+  return (
+    <div className="space-y-3">
+      <ul className="divide-y divide-borde overflow-hidden rounded-xl border border-borde bg-white">
+        {visibles.map((o) =>
+          confirmando === o.id ? (
+            <li key={o.id} className="flex flex-wrap items-center gap-3 bg-red-50 p-3.5 sm:p-4">
+              <span className="min-w-0 flex-1 text-sm">
+                ¿Eliminar <strong className="break-words">{o.nombre}</strong>? Deja de aparecer en tus compras.
+              </span>
+              <span className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmando(null)}
+                  disabled={eliminar.isPending}
+                  className="min-h-11 rounded-lg border border-borde bg-white px-3 text-sm font-semibold"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => eliminar.mutate(o.id)}
+                  disabled={eliminar.isPending}
+                  className="min-h-11 rounded-lg bg-red-700 px-3 text-sm font-semibold text-white disabled:opacity-60"
+                >
+                  {eliminar.isPending ? 'Eliminando…' : 'Eliminar'}
+                </button>
+              </span>
+            </li>
+          ) : (
+            <li key={o.id} className="flex items-center">
+              <Link
+                to={`/obras/${o.id}`}
+                className="flex min-w-0 flex-1 items-center gap-3 p-3.5 -outline-offset-2 hover:bg-suave sm:p-4"
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-semibold">{o.nombre}</span>
+                  <span className="block truncate text-xs text-tenue sm:text-sm">
+                    {[
+                      o.materiales ? `${o.materiales} ${o.materiales === 1 ? 'material' : 'materiales'}` : null,
+                      o.partidas ? `${o.partidas} ${o.partidas === 1 ? 'partida' : 'partidas'}` : null,
+                      dia(o.creada),
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </span>
+                  {o.aviso ? (
+                    <span className="mt-1 flex items-start gap-1.5 text-xs text-acento-texto sm:text-sm">
+                      <BellRing size={14} className="mt-0.5 shrink-0" aria-hidden />
+                      <span className="line-clamp-2 min-w-0 break-words">{o.aviso}</span>
+                    </span>
+                  ) : null}
+                </span>
+                <Estado obra={o} />
+                <ChevronRight size={18} className="shrink-0 text-tenue" aria-hidden />
+              </Link>
+              {sePuedeEliminar(o) ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    eliminar.reset();
+                    setConfirmando(o.id);
+                  }}
+                  aria-label={`Eliminar ${o.nombre}`}
+                  title="Eliminar compra"
+                  className="mr-1 grid size-11 shrink-0 place-items-center rounded-lg text-tenue hover:bg-red-50 hover:text-red-700"
+                >
+                  <Trash2 size={18} aria-hidden />
+                </button>
+              ) : (
+                <span className="mr-1 size-11 shrink-0" aria-hidden />
+              )}
+            </li>
+          ),
+        )}
+      </ul>
+      <Aviso error={eliminar.error} />
+      {paginas > 1 ? (
+        <nav aria-label="Páginas de compras" className="flex items-center justify-between gap-2 text-sm">
+          <button
+            type="button"
+            onClick={() => setPagina(actual - 1)}
+            disabled={actual === 0}
+            className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-borde bg-white px-3 font-semibold disabled:opacity-40"
+          >
+            <ChevronLeft size={16} aria-hidden /> Anterior
+          </button>
+          <span className="text-tenue">
+            Página {actual + 1} de {paginas} · {obras.length} compras
+          </span>
+          <button
+            type="button"
+            onClick={() => setPagina(actual + 1)}
+            disabled={actual >= paginas - 1}
+            className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-borde bg-white px-3 font-semibold disabled:opacity-40"
+          >
+            Siguiente <ChevronRight size={16} aria-hidden />
+          </button>
+        </nav>
+      ) : null}
+    </div>
+  );
+}
 
 function Estado({ obra }: { obra: ResumenObra }) {
   const [texto, color] =
@@ -239,39 +364,7 @@ export function PaginaInicio() {
               Aquí vas a ver cada compra y en qué va.
             </p>
           ) : null}
-          {obras.data?.length ? (
-            <ul className="divide-y divide-borde overflow-hidden rounded-xl border border-borde bg-white">
-              {obras.data.map((o) => (
-                <li key={o.id}>
-                  <Link
-                    to={`/obras/${o.id}`}
-                    className="flex items-center gap-3 p-3.5 -outline-offset-2 hover:bg-suave sm:p-4"
-                  >
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-semibold">{o.nombre}</span>
-                      <span className="block truncate text-xs text-tenue sm:text-sm">
-                        {[
-                          o.materiales ? `${o.materiales} ${o.materiales === 1 ? 'material' : 'materiales'}` : null,
-                          o.partidas ? `${o.partidas} ${o.partidas === 1 ? 'partida' : 'partidas'}` : null,
-                          dia(o.creada),
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </span>
-                      {o.aviso ? (
-                        <span className="mt-1 flex items-start gap-1.5 text-xs text-acento-texto sm:text-sm">
-                          <BellRing size={14} className="mt-0.5 shrink-0" aria-hidden />
-                          <span className="line-clamp-2 min-w-0 break-words">{o.aviso}</span>
-                        </span>
-                      ) : null}
-                    </span>
-                    <Estado obra={o} />
-                    <ChevronRight size={18} className="shrink-0 text-tenue" aria-hidden />
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          ) : null}
+          {obras.data?.length ? <ListaCompras obras={obras.data} /> : null}
           {directas?.length ? (
             <Link to="/cotizaciones" className="inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-2">
               Ver cotizaciones anteriores
