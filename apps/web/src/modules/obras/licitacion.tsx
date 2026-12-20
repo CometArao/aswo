@@ -16,7 +16,7 @@ import {
 import { useState, type FormEvent } from 'react';
 import { codigoLicitacion, enlaceFicha, licitacionCerrada, pideObraCompleta, type VistaLicitacion, type VistaObra } from '@aswo/contracts';
 import { api } from '../../lib/api';
-import { numero } from '../../ui/formato';
+import { numero, pesos } from '../../ui/formato';
 import { Aviso, Boton, CAJA, TARJETA } from '../../ui/piezas';
 import { Marco } from './caminos';
 import { useCambiarObra } from './usar-obra';
@@ -101,6 +101,38 @@ function Datos({ l }: { l: VistaLicitacion }) {
         </div>
       ) : null}
     </dl>
+  );
+}
+
+/** Lo propio de una Compra Ágil: cuánto hay, en cuánto se entrega y qué archivos publicó. */
+function CompraAgil({ l }: { l: VistaLicitacion }) {
+  const c = l.compraAgil;
+  if (!c) return null;
+  return (
+    <div className="space-y-1 text-sm">
+      {c.presupuesto !== null ? (
+        <p>
+          Presupuesto estimado: <strong>{pesos(c.presupuesto)}</strong>
+        </p>
+      ) : null}
+      {c.entregaDias !== null ? (
+        <p>
+          Plazo de entrega: {c.entregaDias} {c.entregaDias === 1 ? 'día' : 'días'}
+        </p>
+      ) : null}
+      {c.archivos.length ? (
+        <div>
+          <h3 className="mt-2 font-semibold">Archivos publicados</h3>
+          <ul className="list-disc pl-5">
+            {c.archivos.map((a, i) => (
+              <li key={i} className="break-words">
+                {a}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -223,6 +255,7 @@ function Ficha({ l }: { l: VistaLicitacion }) {
         {l.descripcion ? <p className="line-clamp-4 text-sm text-tenue">{l.descripcion}</p> : null}
       </div>
       <Datos l={l} />
+      <CompraAgil l={l} />
       <Items l={l} />
       <ParaOfertar l={l} />
     </div>
@@ -256,7 +289,7 @@ export function DesdeLicitacion({
   return (
     <Marco
       titulo="¿Qué licitación vas a ofertar?"
-      texto="Pega el código o el enlace de la licitación en Mercado Público."
+      texto="Pega el código o el enlace de la licitación o Compra Ágil en Mercado Público."
       volver={volver}
       lado={
         <ol className="space-y-3 text-sm">
@@ -402,7 +435,7 @@ export function PanelLicitacion({ obra }: { obra: VistaObra }) {
               <Landmark size={20} aria-hidden />
             </span>
             <span className="space-y-0.5 text-sm">
-              <span className="block text-xs font-semibold text-tenue">Licitación {l.codigo}</span>
+              <span className="block text-xs font-semibold text-tenue">{l.compraAgil ? 'Compra Ágil' : 'Licitación'} {l.codigo}</span>
               <span className="block font-bold text-marca">{l.nombre}</span>
               <span className="block text-tenue">
                 {[l.organismo, l.comuna, quedan(l.cierre)].filter(Boolean).join(' · ')} · Ver detalle
@@ -412,6 +445,7 @@ export function PanelLicitacion({ obra }: { obra: VistaObra }) {
         </summary>
         <div className="mt-4 space-y-4">
           <Datos l={l} />
+          <CompraAgil l={l} />
           <Items l={l} />
           <ParaOfertar l={l} />
         </div>

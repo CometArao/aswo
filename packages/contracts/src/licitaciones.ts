@@ -78,19 +78,28 @@ export interface VistaLicitacion {
   subcontratacion: string | null;
   /** Página de anexos del portal. Pide una verificación en el navegador: se abre allá, no la descarga el servidor. */
   urlAdjuntos: string | null;
+  /** Solo en las Compras Ágiles, que traen otros datos que una licitación. */
+  compraAgil?: {
+    /** En pesos. */
+    presupuesto: number | null;
+    entregaDias: number | null;
+    /** Nombres de los archivos publicados. */
+    archivos: string[];
+  };
 }
 
 /**
  * Por qué ya no se puede ofertar; null = sigue abierta. Manda la hora de cierre: el portal
  * demora en cambiar el estado.
  */
-export function licitacionCerrada(l: Pick<VistaLicitacion, 'estado' | 'cierre'>, ahora = Date.now()): string | null {
+export function licitacionCerrada(l: Pick<VistaLicitacion, 'estado' | 'cierre' | 'compraAgil'>, ahora = Date.now()): string | null {
+  const que = l.compraAgil ? 'Compra Ágil' : 'licitación';
   if (l.cierre && Date.parse(l.cierre) <= ahora) {
     const cierre = new Date(l.cierre).toLocaleString('es-CL', { dateStyle: 'long', timeStyle: 'short', timeZone: 'America/Santiago' });
-    return `Esta licitación cerró el ${cierre} y ya no recibe ofertas.`;
+    return `Esta ${que} cerró el ${cierre} y ya no recibe ofertas.`;
   }
-  return /cerrad|desiert|adjudicad|revocad|suspendid/i.test(l.estado ?? '')
-    ? `Esta licitación está ${l.estado!.toLowerCase()} en Mercado Público y no recibe ofertas.`
+  return /cerrad|desiert|adjudicad|revocad|suspendid|cancelad|seleccionad|emitida/i.test(l.estado ?? '')
+    ? `Esta ${que} está ${l.estado!.toLowerCase()} en Mercado Público y no recibe ofertas.`
     : null;
 }
 

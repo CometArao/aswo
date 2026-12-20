@@ -60,7 +60,7 @@ export class SaludController {
           carpeta: process.env.DATOS_DIR || join(import.meta.dirname, '../.datos'),
         }),
     },
-    { provide: MercadoPublico, useFactory: () => new MercadoPublico() },
+    { provide: MercadoPublico, useFactory: () => new MercadoPublico(fetch, process.env.MP_TICKET) },
     { provide: Catalogo, inject: [DB], useFactory: (db: Db) => new Catalogo(new CatalogoSql(db)) },
     { provide: Cuentas, inject: [DB], useFactory: (db: Db) => new Cuentas(new CuentasSql(db)) },
     {

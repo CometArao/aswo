@@ -331,7 +331,7 @@ test('recomienda productos del catálogo en una obra sin especificación', async
     materiales: [{ ...material, ...m }, { ...material, nombre: 'Malla', busqueda: 'malla acma' }],
   });
   // La cantidad que nadie dijo no pasa la revisión y se pide de nuevo.
-  const { ia, pedidos } = iaFija(sugerencia({ cantidad: 20 }), sugerencia({}));
+  const { ia, pedidos } = iaFija(sugerencia({ cantidad: 437 }), sugerencia({}));
   const obras = await obrasCon(ia);
   const { id } = await obras.crearSinDocumento();
   await obras.guardarEnLista(id, { clave: 'a', nombre: 'Arena', unidad: 'm³', cantidad: 2, nota: '', referencia: null });

@@ -233,3 +233,50 @@ test('propone productos parecidos para la lista y la persona decide si los usa',
   assert.deepEqual(await o.parecidosDeLista(obra.id), []);
   await assert.rejects(o.usarParecido(obra.id, { clave: 'lic-1', producto: 999999 }), /ya no está en el catálogo/);
 });
+
+/** Forma de la respuesta de la API de Compra Ágil, con datos inventados. */
+const AGIL = {
+  success: 'OK',
+  payload: {
+    codigo: '777-12-COT26',
+    nombre: 'Provisión e instalación de juegos para plaza',
+    descripcion: 'Adjuntar cotización detallada',
+    estado: { codigo: 'publicada', glosa: 'Publicada' },
+    convocatoria: { estado_convocatoria: 1, fecha_cierre_primer_llamado: '2026-12-21 10:00', fecha_cierre_segundo_llamado: '2026-12-24 06:30' },
+    fechas: { fecha_publicacion: '2026-12-18 13:29', fecha_cierre: '2026-12-21 10:00' },
+    entrega: { direccion_entrega: 'Calle Uno 123', plazo_entrega_dias: 1 },
+    documentos: [{ id: 1, nombre: 'ITEMIZADO.xlsx' }],
+    presupuesto: { moneda: 'CLP', presupuesto_estimado: 6100000 },
+    institucion: { organismo_comprador: 'I MUNICIPALIDAD PEDRO AGUIRRE CERDA', nombre_region: 'Región Metropolitana de Santiago' },
+    productos_solicitados: [
+      { codigo_producto: 30221010, nombre: 'Zona de juegos infantiles', descripcion: 'Provisión e instalación de juegos para plaza, según anexo', cantidad: 1, unidad_medida: 'GL' },
+    ],
+  },
+};
+
+test('una Compra Ágil se trae por su API, con el ticket solo en la cabecera', async () => {
+  const pedidas: Array<{ url: string; ticket: string | null }> = [];
+  const mp = new MercadoPublico(async (url, init) => {
+    pedidas.push({ url: String(url), ticket: new Headers(init?.headers).get('ticket') });
+    return String(url).endsWith('9-9-COT26') ? respuesta({ payload: null }, 404) : respuesta(AGIL);
+  }, 'secreto');
+  const v = await mp.licitacion('https://buscador.mercadopublico.cl/ficha?code=777-12-COT26');
+  assert.deepEqual(pedidas, [{ url: 'https://api2.mercadopublico.cl/v2/compra-agil/777-12-COT26', ticket: 'secreto' }]);
+  assert.equal(v.tipo, 'Compra Ágil');
+  assert.equal(v.comuna, 'Pedro Aguirre Cerda');
+  assert.equal(v.cierre, '2026-12-21T13:00:00.000Z');
+  assert.deepEqual(v.compraAgil, { presupuesto: 6100000, entregaDias: 1, archivos: ['ITEMIZADO.xlsx'] });
+  assert.equal(v.items[0]?.cantidad, 1);
+  assert.match(licitacionCerrada(v, Date.parse('2026-12-22T00:00:00Z')) ?? '', /^Esta Compra Ágil cerró/);
+  assert.equal(licitacionCerrada(v, Date.parse('2026-12-20T00:00:00Z')), null);
+
+  await assert.rejects(mp.licitacion('9-9-COT26'), /No encontré la Compra Ágil 9-9-COT26/);
+  await assert.rejects(new MercadoPublico(async () => respuesta({}, 401), 'x').licitacion('1-1-COT26'), /rechazó el ticket/);
+  await assert.rejects(new MercadoPublico(async () => respuesta(AGIL)).licitacion('1-1-COT26'), /falta configurar MP_TICKET/);
+});
+
+test('si la Compra Ágil va en el segundo llamado, manda ese cierre', async () => {
+  const segundo = { ...AGIL, payload: { ...AGIL.payload, convocatoria: { ...AGIL.payload.convocatoria, estado_convocatoria: 2 } } };
+  const v = await new MercadoPublico(async () => respuesta(segundo), 'x').licitacion('777-12-COT26');
+  assert.equal(v.cierre, '2026-12-24T09:30:00.000Z');
+});

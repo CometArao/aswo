@@ -168,7 +168,7 @@ function Mesa({ obra }: { obra: VistaObra }) {
                   obra.paginas
                     ? `Especificación (${obra.paginas} págs.)`
                     : obra.licitacion
-                      ? `Licitación ${obra.licitacion.codigo}`
+                      ? `${obra.licitacion.compraAgil ? 'Compra Ágil' : 'Licitación'} ${obra.licitacion.codigo}`
                       : documento
                       ? 'Desde una especificación'
                       : 'Compra directa sin especificación',

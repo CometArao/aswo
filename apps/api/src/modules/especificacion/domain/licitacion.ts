@@ -58,20 +58,26 @@ export function datosDeLicitacion(ficha: Ficha, l: VistaLicitacion): { ficha: Fi
   const origen = (cita: string) => ({ tipo: 'licitacion' as const, codigo: l.codigo, item: 0, cita: recortar(cita, 300) });
   const comuna = l.comuna ? comunaEn(l.comuna) || l.comuna : null;
   const lugar = [l.direccion, l.comuna, l.region].filter(Boolean).join(', ');
+  const agil = Boolean(l.compraAgil);
   const docs = [...l.documentos.administrativos, ...l.documentos.tecnicos, ...l.documentos.economicos];
   const propuestos: Partial<Record<CampoObra, { valor: string; cita: string }>> = {
     comuna: comuna ? { valor: comuna, cita: `Comuna del organismo: ${l.comuna}` } : undefined,
     alcance: l.descripcion ? { valor: recortar(l.descripcion, 600), cita: `Descripción de la licitación: ${l.descripcion}` } : undefined,
     condiciones_sitio: lugar
-      ? { valor: recortar(`Dirección del organismo comprador: ${lugar}. Revisa en las bases el lugar de entrega.`, 400), cita: `Organismo demandante: ${lugar}` }
+      ? { valor: recortar(agil ? `Dirección de entrega: ${lugar}.` : `Dirección del organismo comprador: ${lugar}. Revisa en las bases el lugar de entrega.`, 400), cita: `${agil ? 'Dirección de entrega' : 'Organismo demandante'}: ${lugar}` }
       : undefined,
-    documentos: {
-      valor: recortar(
-        `Bases de la licitación ${l.codigo} en Mercado Público${docs.length ? `. Para ofertar pide: ${docs.join('; ')}` : ''}. Ante diferencias, mandan las bases y sus aclaraciones.`,
-        600,
-      ),
-      cita: `Antecedentes para incluir en la oferta: ${docs.join('; ') || 'ver bases'}`,
-    },
+    documentos: agil
+      ? {
+          valor: recortar(`Compra Ágil ${l.codigo} en Mercado Público. Archivos publicados: ${l.compraAgil!.archivos.join('; ') || 'ninguno'}.`, 600),
+          cita: `Archivos publicados: ${l.compraAgil!.archivos.join('; ') || 'ninguno'}`,
+        }
+      : {
+          valor: recortar(
+            `Bases de la licitación ${l.codigo} en Mercado Público${docs.length ? `. Para ofertar pide: ${docs.join('; ')}` : ''}. Ante diferencias, mandan las bases y sus aclaraciones.`,
+            600,
+          ),
+          cita: `Antecedentes para incluir en la oferta: ${docs.join('; ') || 'ver bases'}`,
+        },
   };
   const obra = { ...ficha.obra };
   const llenados: CampoObra[] = [];
