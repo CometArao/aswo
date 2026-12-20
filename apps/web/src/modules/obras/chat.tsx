@@ -947,7 +947,7 @@ export function Chat({
   const escuchar = useRespuestasConVoz(setProblema);
   const conversar = useMutation({
     mutationKey,
-    mutationFn: (mensaje: string) => api.conversar(obra.id, mensaje, lugar.recomendar),
+    mutationFn: (mensaje: string) => api.conversar(obra.id, mensaje, lugar.recomendar, { viendo: lugar.panel, sigue: paso?.panel ?? 'materiales' }),
     onSuccess: (nueva) => {
       cache.setQueryData(['obra', obra.id], nueva);
       void cache.invalidateQueries({ queryKey: ['obras'] });
@@ -1055,7 +1055,7 @@ export function Chat({
           <p className="text-sm font-bold leading-tight text-marca">Agente de abastecimiento</p>
           <p className="truncate text-xs text-tenue">
             {enviando
-              ? 'Razonando sobre tu pedido…'
+              ? 'Pensando la respuesta…'
               : internet
                 ? 'Propone materiales, cotiza y tú apruebas'
                 : 'Sin internet: te respondo cuando vuelva'}

@@ -13,6 +13,7 @@ import type {
   Decision,
   ElegirOferta,
   EstadoOrden,
+  Panel,
   Retiro,
   Equipo,
   Ingreso,
@@ -174,8 +175,8 @@ export const api = {
   aprobarCubicacion: (id: string, d: AprobarCubicacion) =>
     pedir<VistaObra>('POST', obra(id, '/cubicaciones/aprobacion'), d),
   pasos: (id: string) => pedir<{ enCurso: AgenteEnCurso | null }>('GET', obra(id, '/pasos')),
-  conversar: (id: string, mensaje: string, viendoRecomendacion = false) =>
-    pedir<VistaObra>('POST', obra(id, '/mensajes'), { mensaje, viendoRecomendacion }),
+  conversar: (id: string, mensaje: string, viendoRecomendacion = false, pantalla: { viendo?: Panel; sigue?: Panel } = {}) =>
+    pedir<VistaObra>('POST', obra(id, '/mensajes'), { mensaje, viendoRecomendacion, ...pantalla }),
   responder: (id: string, propuesta: string, d: Decision) =>
     pedir<VistaObra>('POST', obra(id, `/propuestas/${propuesta}/respuesta`), d),
 

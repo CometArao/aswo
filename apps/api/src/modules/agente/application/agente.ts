@@ -486,6 +486,8 @@ export class Agente {
       compra: object | null;
       /** Nadie de los nuestros llega a la comuna, y lo que hay en otras zonas. */
       cobertura?: object | null;
+      /** La etapa que la persona tiene abierta y la que le toca. */
+      pantalla?: object;
       turnos: Turno[];
     },
     herramientas: Herramientas = {},
@@ -511,6 +513,7 @@ export class Agente {
       ...(obra.planos ? [`<planos>\n${JSON.stringify(obra.planos)}\n</planos>`] : []),
       `<compra>\n${obra.compra ? JSON.stringify(obra.compra) : 'Todavía no se ha cotizado.'}\n</compra>`,
       ...(obra.cobertura ? [`<cobertura>\n${JSON.stringify(obra.cobertura)}\n</cobertura>`] : []),
+      ...(obra.pantalla && Object.values(obra.pantalla).some(Boolean) ? [`<pantalla>${JSON.stringify(obra.pantalla)}</pantalla>`] : []),
       `<nombre>${obra.nombre ?? 'Sin nombre'}</nombre>`,
       `<hoy>${hoy}</hoy>`,
     ].join('\n\n');

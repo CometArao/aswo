@@ -1,5 +1,7 @@
 import {
+  esPregunta,
   FORMAS_PAGO,
+  temaDe,
   type AgenteEnCurso,
   type CambioPedido,
   type Mensaje,
@@ -60,7 +62,11 @@ export interface PasoEnCurso {
 }
 
 /** Qué está resolviendo, según lo que pidió la persona. */
-function resolviendo(mensaje: string): Pick<PasoEnCurso, 'titulo' | 'detalle'> {
+export function resolviendo(mensaje: string): Pick<PasoEnCurso, 'titulo' | 'detalle'> {
+  if (esPregunta(mensaje)) {
+    const tema = temaDe(mensaje);
+    return { titulo: tema ? `Revisando tu duda sobre ${tema}` : 'Revisando tu pregunta', detalle: 'Solo te respondo, no cambio nada' };
+  }
   const t = mensaje.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
   if (/\b(quita|saca|elimina|cambia|reemplaza|agrega|anade|suma|resta|deja)\w*/.test(t)) {
     return { titulo: 'Viendo qué cambiar en tu lista', detalle: 'Solo toco lo que pediste' };

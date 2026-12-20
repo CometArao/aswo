@@ -18,3 +18,4 @@ export * from './planos.ts';
 export * from './itemizado.ts';
 export * from './licitaciones.ts';
 export * from './voz.ts';
+export * from './preguntas.ts';

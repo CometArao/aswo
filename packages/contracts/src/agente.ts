@@ -150,6 +150,9 @@ export const MensajePersona = z.object({
   mensaje: z.string().trim().min(1).max(2000),
   /** Tiene a la vista a quién se le va a pedir: «empieza» es la aprobación. */
   viendoRecomendacion: z.boolean().default(false),
+  /** La etapa que tiene abierta y la que le toca, para que el agente conteste desde ahí. */
+  viendo: z.enum(PANELES).optional(),
+  sigue: z.enum(PANELES).optional(),
 });
 
 /**

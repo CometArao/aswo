@@ -258,7 +258,7 @@ export class ObrasController {
 
   @Post(':id/mensajes')
   async conversar(@Quien() quien: Usuario, @Param('id', ParseUUIDPipe) id: string, @Body() cuerpo: unknown) {
-    const { mensaje, viendoRecomendacion } = validar(MensajePersona, cuerpo);
+    const { mensaje, viendoRecomendacion, viendo, sigue } = validar(MensajePersona, cuerpo);
     const cancelacion = await this.cotizaciones.cancelarConversando(quien, id, mensaje);
     if (cancelacion) return cancelacion;
     const [situacion, consultas] = await Promise.all([
@@ -266,7 +266,7 @@ export class ObrasController {
       this.cotizaciones.consultas(quien, id),
     ]);
     const cobertura = await this.cotizaciones.cobertura(quien, id, mensaje, situacion !== null);
-    return this.obras.conversar(quien, id, mensaje, situacion, consultas, viendoRecomendacion, cobertura);
+    return this.obras.conversar(quien, id, mensaje, situacion, consultas, viendoRecomendacion, cobertura, { viendo, sigue });
   }
 
   /** Se pregunta seguido mientras el agente responde, para mostrar lo que va haciendo. */

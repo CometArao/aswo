@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CLAVES_OBRA, CLAVES_PARTIDA, type LecturaIA, type RespuestaIA } from '@aswo/contracts';
+import { CLAVES_OBRA, CLAVES_PARTIDA, esPregunta, pideVer, temaDe, type LecturaIA, type RespuestaIA } from '@aswo/contracts';
 import { Agente } from '../src/modules/agente/application/agente.ts';
 import type { ModeloIA, Solicitud } from '../src/modules/agente/application/modelo-ia.ts';
 import { OpenCode } from '../src/modules/agente/infrastructure/opencode.ts';
@@ -506,6 +506,44 @@ test('el agente elige qué consultar, mira el resultado y responde con sus núme
   assert.match(pedidos[2]!.turnos.at(-1)!.texto, /Ya usaste/);
   assert.match(pedidos[4]!.turnos.at(-1)!.texto, /9999/);
   assert.equal(obras.enCurso(id), null);
+});
+
+test('distingue una pregunta de un pedido', () => {
+  for (const t of [
+    'por qué es necesaria la fecha requerida?',
+    'Oye, ¿a qué se refiere con fecha requerida en esta licitación? Por favor, explícame.',
+    '¿Qué es una partida?',
+    'qué hago ahora',
+    '¿por qué cambia el precio?',
+    '¿cómo va la compra?',
+    'no entiendo la especificación',
+  ]) assert.ok(esPregunta(t), t);
+  for (const t of [
+    '¿Me puedes agregar 10 sacos de cemento?',
+    '¿Qué materiales necesito para un baño?',
+    '¿qué me falta?',
+    'Es para Ñuñoa, en Irarrázaval 1234, y pago a crédito',
+    'Son 48 metros',
+    'para el 23-12-2099',
+    'empieza',
+  ]) assert.ok(!esPregunta(t), t);
+  assert.ok(pideVer('¿me muestras las ofertas?'));
+  assert.ok(!pideVer('¿por qué es necesaria la fecha?'));
+  assert.equal(temaDe('¿por qué es necesaria la fecha requerida?'), 'la fecha de entrega');
+});
+
+test('una pregunta no mueve a la persona de pantalla, salvo que pida verla o entregue un dato', async () => {
+  const r = { ...RESPUESTA, tipo: 'respuesta' as const, mensaje: 'Sirve para que los proveedores digan si alcanzan.', panel: 'pedido' as const };
+  const comuna = { comuna: 'Ñuñoa', calle: null, despacho: null, fecha: null, pago: null };
+  // Repetir lo que ya estaba anotado no es un cambio.
+  const { ia } = iaFija(r, r, { ...r, pedido: comuna }, { ...r, pedido: comuna });
+  const obras = await obrasCon(ia);
+  const { id } = await obras.crearSinDocumento();
+  const panel = async (t: string) => (await obras.conversar(id, t)).mensajes.at(-1)!.panel;
+  assert.equal(await panel('¿por qué es necesaria la fecha requerida?'), null);
+  assert.equal(await panel('¿me muestras el pedido?'), 'pedido');
+  assert.equal(await panel('¿se puede para Ñuñoa?'), 'pedido');
+  assert.equal(await panel('¿por qué preguntas la comuna?'), null);
 });
 
 test('cambia la lista cuando la persona lo pide: quita, ajusta, reemplaza y vacía', async () => {

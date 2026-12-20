@@ -38,6 +38,8 @@ import {
   type SugerenciaParecido,
   type UsarParecido,
   licitacionCerrada,
+  esPregunta,
+  pideVer,
   type VistaLicitacion,
   type VistaObra,
   type Hito,
@@ -355,6 +357,7 @@ export class Obras {
     viendoRecomendacion = false,
     /** Solo si nadie de los nuestros llega a la comuna. */
     cobertura: object | null = null,
+    pantalla: { viendo?: Panel | undefined; sigue?: Panel | undefined } = {},
   ): Promise<VistaObra> {
     const obra = await this.#obtener(quien, id);
     exigirLibre(obra);
@@ -378,6 +381,7 @@ export class Obras {
       pedido: pedidoDe(obra),
       compra,
       cobertura,
+      pantalla,
       paginas: obra.paginas,
       ficha: obra.ficha,
       avance: evaluar(obra.ficha),
@@ -415,6 +419,11 @@ export class Obras {
     const repetida =
       (r.propuesta?.campo === 'fecha_requerida' && Boolean(r.pedido?.fecha)) ||
       (r.propuesta?.campo === 'comuna' && Boolean(r.pedido?.comuna));
+    // Una pregunta se contesta donde está la persona: solo se cambia de pantalla si pidió verla o algo cambió.
+    const pedidoDicho = Object.entries(anotadoEn(r) ?? {}).some(([k, v]) => contexto.pedido[k as keyof Pedido] !== v);
+    const hizo =
+      pedidoDicho || r.propuesta || r.borrar || recomendados.length || pedidos.length || r.elegidas.length || pasos.some((p) => p.herramienta === 'comparar_ofertas');
+    if (!hizo && esPregunta(mensaje) && !pideVer(mensaje)) r.panel = null;
     // Borrar partidas también queda como propuesta: solo se quitan cuando la persona lo confirma.
     const propuesta: Propuesta | null =
       propuestaDeBorrar(r, obra.ficha) ??
