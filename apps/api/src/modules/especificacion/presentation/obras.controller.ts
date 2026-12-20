@@ -38,6 +38,7 @@ import { Quien } from '../../cuentas/presentation/sesion.guard.ts';
 import { Cotizaciones } from '../../cotizacion/application/cotizaciones.ts';
 import { Obras } from '../application/obras.ts';
 import { MercadoPublico } from '../../licitaciones/infrastructure/mercado-publico.ts';
+import { soloDibujo } from '../infrastructure/dibujo.ts';
 import { dwgADxf, esDwg } from '../infrastructure/dwg.ts';
 import { leerXlsx } from '../infrastructure/xlsx.ts';
 
@@ -68,7 +69,7 @@ async function leerPlano(archivo: { buffer: Uint8Array; originalname: string }):
     if (archivo.buffer.byteLength > MAX_DWG) {
       throw new ErrorNegocio('invalido', `${nombre} pesa más de 10 MB. Sube solo las láminas que se miden, o expórtalas a DXF.`);
     }
-    return { nombre, texto: decodificar(await dwgADxf(nombre, archivo.buffer)) };
+    return { nombre, texto: decodificar(soloDibujo(await dwgADxf(nombre, archivo.buffer))) };
   }
   const inicio = Buffer.from(archivo.buffer.subarray(0, 400)).toString('latin1');
   if (inicio.startsWith('AutoCAD Binary DXF')) {
@@ -78,7 +79,7 @@ async function leerPlano(archivo: { buffer: Uint8Array; originalname: string }):
   if (!/\.dxf$/i.test(nombre) || !/^\s*0\s*\r?\n\s*SECTION\s*$/m.test(inicio)) {
     throw new ErrorNegocio('invalido', `${nombre} no es un plano DXF ni DWG. Expórtalo desde AutoCAD o Revit.`);
   }
-  return { nombre, texto: decodificar(archivo.buffer) };
+  return { nombre, texto: decodificar(soloDibujo(archivo.buffer)) };
 }
 
 @Controller('obras')

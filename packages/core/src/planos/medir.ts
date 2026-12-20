@@ -1,5 +1,5 @@
 import { area, caja, dentro, distancia, largo, leerDxf, type Caja, type Entidad, type Punto } from './dxf.ts';
-import { recintosRotulados, type Recinto } from './recintos.ts';
+import { leerRecintos, type Recinto } from './recintos.ts';
 
 /** Lo que se mide en los planos. Todo por piso tipo, en metros. */
 export type ClaveMedida =
@@ -33,6 +33,8 @@ export interface LecturaPlanos {
   avisos: string[];
   /** Solo si ningún plano sigue las capas conocidas: las superficies que trae escritas. */
   recintos?: Recinto[];
+  /** Superficie edificada que declara el plano, si los recintos la explican. */
+  edificada?: number;
 }
 
 interface Lamina {
@@ -52,7 +54,8 @@ function clasificar(l: Lamina): TipoLamina {
   if (tiene(l, 'E-MURO') || tiene(l, 'E-LOSA')) return 'estructura';
   if (l.entidades.some((e) => /^S-/.test(e.capa))) return 'sanitaria';
   if (l.entidades.some((e) => /^EL-/.test(e.capa))) return 'electrica';
-  if (textos(l).some((e) => /\bNPT\b/i.test(e.texto))) return 'corte';
+  // Una planta también anota niveles NPT: el corte además nombra los pisos.
+  if (textos(l).some((e) => /\bNPT\b/i.test(e.texto)) && textos(l).some((e) => /\bpiso\s+(\d|a\s+piso)/i.test(e.texto))) return 'corte';
   if (deCapa(l, 'A-TABIQUE').some((e) => e.tipo === 'LWPOLYLINE' && e.cerrada)) return 'planta';
   return 'otra';
 }
@@ -149,9 +152,10 @@ const numeroCl = (t: string) => Number(t.replace(',', '.'));
 export function medirPlanos(archivos: Array<{ nombre: string; texto: string }>): LecturaPlanos {
   const laminas = archivos.map((a): Lamina => ({ nombre: a.nombre, entidades: leerDxf(a.texto) }));
   const tipos = laminas.map((l) => ({ nombre: l.nombre, tipo: clasificar(l) }));
-  if (tipos.every((t) => t.tipo === 'otra')) {
-    const recintos = recintosRotulados(laminas);
-    if (recintos.length) return { laminas: tipos, medidas: [], avisos: [], recintos };
+  // Un corte o una planta de fundaciones al lado no cambia que las medidas estén en los rótulos.
+  if (!tipos.some((t) => t.tipo === 'planta' || t.tipo === 'estructura')) {
+    const { recintos, edificada } = leerRecintos(laminas);
+    if (recintos.length) return { laminas: tipos, medidas: [], avisos: [], recintos, ...(edificada ? { edificada } : {}) };
   }
   const de = (t: TipoLamina) => laminas.filter((_, i) => tipos[i]!.tipo === t);
   const medidas: Medida[] = [];

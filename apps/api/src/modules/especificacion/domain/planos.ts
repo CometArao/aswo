@@ -10,7 +10,7 @@ import {
 } from '@aswo/core';
 import type { AnalisisEett, Ficha, LineaLista, MaterialPlano, ParametroPlano, VistaItemizado, VistaPlanos } from '@aswo/contracts';
 import { ErrorNegocio } from '../../../shared/error-negocio.ts';
-import { cruzar, cruzarRecintos } from './cruce.ts';
+import { calzaPorRecinto, cruzar, cruzarEdificio, cruzarRecintos } from './cruce.ts';
 
 /** Lo que se guarda de los planos de una obra. Los archivos no se guardan: solo lo medido. */
 export interface PlanosGuardados extends LecturaPlanos {
@@ -19,7 +19,9 @@ export interface PlanosGuardados extends LecturaPlanos {
   subidos: string;
 }
 
-const CLAVES = new Set<string>(PARAMETROS.map((p) => p.clave));
+/** Altura de piso a cielo: las plantas no la traen. */
+const ALTURA = 'h_cielo';
+const CLAVES = new Set<string>([...PARAMETROS.map((p) => p.clave), ALTURA]);
 
 export function leerPlanos(archivos: Array<{ nombre: string; texto: string }>, ahora: string): PlanosGuardados {
   const lectura = medirPlanos(archivos);
@@ -83,10 +85,36 @@ export function vistaPlanos(
   ficha: Ficha,
   analisis?: AnalisisEett | null,
   itemizado?: VistaItemizado | null,
+  /** Texto de cada partida en el documento. Se pide solo si hace falta. */
+  textos: () => Map<string, string> = () => new Map(),
 ): VistaPlanos | null {
   if (!p) return null;
   if (p.recintos) {
     const unidades = new Map(itemizado?.asignadas.map((a) => [a.partida, a.item.unidad]));
+    const capitulos = capitulosDeObra(analisis, itemizado);
+    if (p.edificada && ficha.partidas.length && !calzaPorRecinto(p.recintos, capitulos)) {
+      const alto = p.cambios[ALTURA] ?? null;
+      const { cruces, esperanAltura } = cruzarEdificio(ficha, p.recintos, unidades, textos(), alto);
+      const suma = p.recintos.reduce((s, r) => s + r.area, 0);
+      return {
+        laminas: p.laminas,
+        parametros:
+          alto || esperanAltura.length
+            ? [{ clave: ALTURA, nombre: 'Altura de piso a cielo', unidad: 'm', valor: alto, medido: null, fuente: null, origen: alto ? 'persona' : 'falta' }]
+            : [],
+        avisos: [
+          ...p.avisos,
+          `Los ${p.recintos.length} recintos suman ${num(suma)} m² y el plano declara ${num(p.edificada)} m² edificados: la diferencia son los muros.`,
+          ...(esperanAltura.length ? [`Escribe la altura de piso a cielo para medir ${esperanAltura.join(', ')}.`] : []),
+        ],
+        partidas: [],
+        materiales: [],
+        margen: MARGEN_PLANOS,
+        cruces,
+        enLista: 0,
+        recintos: p.recintos,
+      };
+    }
     return {
       laminas: p.laminas,
       parametros: [],
@@ -94,7 +122,7 @@ export function vistaPlanos(
       partidas: [],
       materiales: [],
       margen: MARGEN_PLANOS,
-      cruces: cruzarRecintos(ficha, p.recintos, capitulosDeObra(analisis, itemizado), unidades),
+      cruces: cruzarRecintos(ficha, p.recintos, capitulos, unidades),
       enLista: 0,
       recintos: p.recintos,
     };

@@ -68,7 +68,7 @@ export interface VistaPlanos {
   /** Cuántos de esos materiales ya están en la lista con la cantidad de hoy. */
   enLista: number;
   /** Superficies escritas en el plano. Con ellas no se miden muros ni losas. */
-  recintos?: Array<{ nombre: string; area: number; plano: string }>;
+  recintos?: Array<{ nombre: string; area: number; plano: string; perimetro?: number }>;
 }
 
 export const CambioParametroPlano = z.object({

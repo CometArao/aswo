@@ -272,7 +272,7 @@ export function PanelPlanos({ obra, seguir }: { obra: VistaObra; seguir?: () => 
             <p className="text-tenue">
               Sube la planta de arquitectura, la de estructura y el corte en DXF o DWG. Mido muros, losas, tabiques y recintos
               con código, sin IA, y calculo los materiales con un margen único de 5 %. Si el plano trae la superficie escrita en
-              cada recinto, completo con ella las partidas de piso y cielo.
+              cada recinto, completo con ella las partidas de piso, radier, cielo y guardapolvos.
             </p>
           </div>
         </div>
@@ -294,19 +294,31 @@ export function PanelPlanos({ obra, seguir }: { obra: VistaObra; seguir?: () => 
               <h3 className="font-bold text-marca">Superficies del plano</h3>
               <p className="text-sm text-tenue">
                 Leí {planos.recintos.length} recintos con su superficie escrita. Sirven para piso y cielo, medidos en planta;
-                muros, paneles y artefactos los completas tú.
+                lo que no aparece abajo lo completas tú.
               </p>
             </div>
           </div>
           <SubirPlanos obra={obra.id} hay />
         </div>
         <ul className="flex flex-wrap gap-1.5" aria-label="Recintos">
-          {planos.recintos.map((r) => (
-            <li key={`${r.nombre}-${r.area}`} className="rounded-full border border-borde bg-suave px-2.5 py-1 text-xs">
+          {planos.recintos.map((r, i) => (
+            <li key={`${r.nombre}-${r.area}-${i}`} className="rounded-full border border-borde bg-suave px-2.5 py-1 text-xs">
               {r.nombre} <strong className="tabular-nums">{n(r.area)} m²</strong>
             </li>
           ))}
         </ul>
+        {planos.avisos.map((a) => (
+          <p key={a} className="text-sm text-tenue">
+            {a}
+          </p>
+        ))}
+        {planos.parametros.length ? (
+          <ul className="rounded-xl border border-borde px-3">
+            {planos.parametros.map((p) => (
+              <FilaParametro key={`${p.clave}-${p.valor}`} obra={obra.id} p={p} />
+            ))}
+          </ul>
+        ) : null}
         {planos.cruces.length ? (
           <Cruces obra={obra.id} cruces={planos.cruces} detalle />
         ) : (

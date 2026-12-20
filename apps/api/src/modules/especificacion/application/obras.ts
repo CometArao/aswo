@@ -1,3 +1,4 @@
+import { segmentarDocumento } from '@aswo/core';
 import { randomUUID } from 'node:crypto';
 import {
   cantidadRara,
@@ -588,7 +589,7 @@ export class Obras {
   /** La persona acepta las superficies del plano: completan solo las partidas sin cantidad. */
   usarCantidadesDePlano(quien: Usuario, id: string): Promise<VistaObra> {
     return this.#cambiar(quien, id, (o) => {
-      const cruces = vistaPlanos(o.planos, o.lista, o.ficha, o.analisis, o.itemizado)?.cruces.filter((c) => c.estado === 'falta') ?? [];
+      const cruces = planosDe(o)?.cruces.filter((c) => c.estado === 'falta') ?? [];
       if (!cruces.length) throw new ErrorNegocio('invalido', 'No hay cantidades del plano por completar.');
       const ahora = new Date().toISOString();
       return {
@@ -1161,9 +1162,14 @@ function pedidoDe(o: Obra): Pedido {
   return { ...p, comuna: p.comuna ?? (('valor' in leida && comunaEn(String(leida.valor))) || null) };
 }
 
+const planosDe = (o: Obra) =>
+  vistaPlanos(o.planos, o.lista, o.ficha, o.analisis, o.itemizado, () =>
+    new Map(segmentarDocumento(o.paginas).partidas.map((p) => [p.codigo, p.texto])),
+  );
+
 /** Para el agente: cuánto se midió y con qué partida de la especificación coincide. */
 function planosBreve(o: Obra): object | null {
-  const v = vistaPlanos(o.planos, o.lista, o.ficha, o.analisis, o.itemizado);
+  const v = planosDe(o);
   return (
     v && {
       ...(v.recintos ? { recintos: v.recintos } : {}),
@@ -1239,7 +1245,7 @@ const vista = (o: Obra): VistaObra => {
     pedido: pedidoDe(o),
     lecturaProgreso: o.lecturaProgreso ?? null,
     analisis: o.analisis ?? null,
-    planos: vistaPlanos(o.planos, o.lista, o.ficha, o.analisis, o.itemizado),
+    planos: planosDe(o),
     itemizado: o.itemizado ?? null,
     especificados: vistaMateriales(o.ficha, cubicadas(o), o.lista),
     licitacion: o.licitacion ?? null,

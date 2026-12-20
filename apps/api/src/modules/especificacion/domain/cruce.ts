@@ -1,5 +1,6 @@
 import { baseDe, type Recinto } from '@aswo/core';
 import type { CrucePlano, Dato, Ficha, PartidaPlano } from '@aswo/contracts';
+import { medirEdificio } from './edificio.ts';
 
 /** Cómo se llama en una especificación lo que se mide en cada partida del plano. */
 const NOMBRES: Record<string, { es: RegExp; no?: RegExp }> = {
@@ -71,6 +72,37 @@ function capituloDe(recinto: string, capitulos: Array<[string, Set<string>]>): s
   return !uno || (dos && dos.comunes === uno.comunes && dos.sobran === uno.sobran) ? null : uno.codigo;
 }
 
+const titulosDe = (capitulos: Record<string, string>) =>
+  Object.entries(capitulos).map(([c, t]): [string, Set<string>] => [c, raices(t)]);
+
+/** El itemizado va por recinto (baños, camarines) si la mayoría tiene su capítulo. Si no, va por trabajo. */
+export function calzaPorRecinto(recintos: Recinto[], capitulos: Record<string, string>): boolean {
+  const titulos = titulosDe(capitulos);
+  return recintos.filter((r) => capituloDe(r.nombre, titulos)).length * 2 >= recintos.length;
+}
+
+/** Une las superficies de toda la planta con las partidas de un itemizado por trabajos. */
+export function cruzarEdificio(
+  ficha: Ficha,
+  recintos: Recinto[],
+  unidades: Map<string, string | null>,
+  textos: Map<string, string>,
+  alto: number | null,
+): { cruces: CrucePlano[]; esperanAltura: string[] } {
+  const { medidas, esperanAltura } = medirEdificio(ficha, recintos, unidades, textos, alto);
+  const cruces = medidas.map(
+    ({ partida: p, cantidad, unidad, cuenta }): CrucePlano => ({
+      partida: p.codigo,
+      nombre: p.nombre,
+      plano: cuenta,
+      cantidad,
+      unidad,
+      ...comparar(p.datos.cantidad, cantidad, unidad),
+    }),
+  );
+  return { cruces, esperanAltura };
+}
+
 /** Trabajos que cubren toda la planta del recinto. Una reparación puede ser de un sector. */
 const DE_PLANTA = /\b(pisos?|pavimentos?|radier|baldosas?|cielos?)\b/i;
 const NO_PLANTA = /\bmuros?\b|guardapolvo|\breparaci|lavamano|artefacto/i;
@@ -82,7 +114,7 @@ export function cruzarRecintos(
   capitulos: Record<string, string>,
   unidades: Map<string, string | null>,
 ): CrucePlano[] {
-  const titulos = Object.entries(capitulos).map(([c, t]): [string, Set<string>] => [c, raices(t)]);
+  const titulos = titulosDe(capitulos);
   const porCapitulo = new Map<string, Recinto[]>();
   for (const r of recintos) {
     const c = capituloDe(r.nombre, titulos);
