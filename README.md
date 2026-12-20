@@ -8,17 +8,22 @@ Repositorio del equipo **ASWO** en el Hack 2026 CChC (18 al 20 de diciembre de 2
 
 Un agente de abastecimiento para contratistas. Lee la especificación técnica de una obra, detecta qué falta y ayuda a completarla hasta tener una compra lista para aprobar. **La IA propone, el código calcula y la persona aprueba.**
 
-Una obra puede partir de dos formas, y se pueden combinar:
+**Para quién:** contratistas y constructoras chicas que hoy cotizan por teléfono, WhatsApp y planillas, y que comparan las respuestas a mano.
+
+**Demo:** https://obras.aswo.cl. En `ejemplos/` hay una lista inventada y un recorrido de 5 minutos.
+
+Una obra puede partir de tres formas, y se pueden combinar:
 
 - **Eligiendo los materiales:** del catálogo, a mano o con recomendaciones del agente según lo que se quiere construir. No pide ficha ni partidas.
 - **Con una especificación técnica:** es opcional. El agente la lee, prepara la ficha y sigue hasta la cubicación.
+- **Con una licitación de Mercado Público:** se pega el enlace del portal y se lee su ficha.
 
-La pantalla principal es una conversación, con los resultados al lado. El flujo completo:
+La pantalla principal es una conversación, escrita o por voz, con los resultados al lado. El flujo completo:
 
 1. La persona pide materiales por chat, pega una lista, sube un Excel o CSV, los elige del catálogo o adjunta la especificación.
 2. Se completan los datos de la empresa (RUT, giro y dirección), el despacho opcional y la forma de pago. El agente anota lo que la persona diga.
-3. Reglas fijas deciden el tipo de pedido. Se prioriza el **pedido rápido**; si falta alguna variable queda, por descarte, como **compra calzada**. La persona lo puede cambiar.
-4. El agente busca proveedores y, con la aprobación de la persona, les envía la cotización por correo o WhatsApp.
+3. El agente recomienda un **pedido rápido** y una **compra calzada** a la vez, y reparte a los proveedores con reglas fijas, sin repetir a nadie.
+4. Con la aprobación de la persona, ASWO les envía la cotización por correo o WhatsApp.
 5. Compara las respuestas y recomienda una. La persona aprueba o no.
 6. Se crea la orden de compra y se envía al proveedor.
 7. Llega la factura. La persona paga desde su banco y registra el comprobante: la aplicación no mueve dinero.
@@ -87,10 +92,10 @@ Pon la clave de la API de integraciones en `apps/api/.env` como `ASWO_API_KEY`. 
 
 El agente arma el envío con reglas fijas, sin gastar IA:
 
-- **Registrados en ASWO:** los que despachan a la comuna o no informan su zona.
-- **Nuevos:** ferreterías a menos de 50 km, tomadas de OpenStreetMap y del correo que publican en su sitio. Al aprobar el envío se registran en ASWO y reciben la solicitud por correo. La clave necesita los permisos `suppliers:write` y `requests:send_real`.
+- **Registrados en ASWO:** los que llegan a la comuna.
+- **De otras zonas:** solo si nadie llega. Son los de ASWO más cercanos y ferreterías tomadas de OpenStreetMap, con el correo que publican en su sitio. Las que no usan ASWO son empresas reales y no vienen marcadas: la persona elige a cuáles escribirles. Al enviar se registran en ASWO y reciben la solicitud por correo. La clave necesita los permisos `suppliers:write` y `requests:send_real`.
 
-Con las respuestas recomienda una oferta: primero que no falte nada, después que llegue a tiempo y después el precio.
+Con las respuestas recomienda una oferta: primero que el precio sea creíble, después que no falte nada, que llegue a tiempo y el precio.
 
 De la especificación solo se envían cantidades aprobadas; de la lista, las que eligió la persona. Nada sale sin que una persona lo apruebe, y un reintento no manda la solicitud dos veces. La compra también la aprueba una persona y guarda una copia de la oferta. ASWO le envía la orden de compra en PDF al proveedor, que la acepta o rechaza en su enlace; mientras no suba la factura se puede anular. La clave necesita el permiso `orders:write`.
 
@@ -114,10 +119,28 @@ Las reglas están escritas en `agente/domain/reglas.ts`, y además el código re
 - No puede cambiar un material especificado: eso corresponde a arquitectura o ingeniería.
 - Si una respuesta falla, se le pide corregir una vez. Si insiste, se avisa y no se muestra.
 
+## Qué pasa si algo sale mal
+
+Son reglas de código, no de la IA. Avisan y piden confirmar: ninguna decide por la persona.
+
+| Caso | Qué hace |
+|---|---|
+| Un precio parece un error | Lo compara con las otras ofertas o, si es la única, con el precio de tienda. No la recomienda si hay otra y exige confirmar que se llamó al proveedor |
+| La cuenta no es del proveedor, o cambió | Lo avisa con la factura y pide confirmarla por teléfono antes de registrar el pago |
+| Sobra un cero en una cantidad | Lo marca en la lista y otra vez antes de enviar |
+| El proveedor no acepta o no informa la entrega | Avisa tras un día sin aceptar, el día antes de la fecha y al pasarse. Deja anotada la segunda mejor oferta |
+| Nadie llega a la comuna, o nadie responde | Busca en otras zonas, o avisa al vencer el plazo |
+| Se corta un envío | No se repite solo: avisa que no se sabe si llegó. Reenviar la orden no la duplica |
+| Se cae ASWO | Reintenta la consulta y muestra lo último que supo, con su hora. Aprobar espera a que vuelva, porque el precio se confirma de nuevo |
+| Se cae la IA o internet | Se sigue a mano. Sin señal se puede ver lo guardado y anotar cambios, que se envían al volver |
+| Un PDF trae instrucciones escondidas | La IA no puede enviar, aprobar ni pagar, y cada cita se busca en el documento |
+
+Las reglas están en `cotizacion/domain` (`sospecha.ts`, `cuenta.ts`, `novedades.ts`) y `packages/contracts/src/cantidades.ts`, con sus pruebas en `apps/api/test/resguardos.test.ts`. Los límites son criterios nuestros, todavía sin ajustar con compras reales.
+
 ## Estado
 
-Funciona desde la cuenta hasta la recepción del pedido. El pago y la entrega se probaron contra un ASWO simulado; falta probarlos con la API real. Falta recuperar la contraseña.
+Funciona desde la cuenta hasta la recepción del pedido, por chat o por voz. El pago y la entrega se probaron contra un ASWO simulado; falta probarlos con la API real. El pago en línea con Fintoc funciona solo en modo de prueba. Falta recuperar la contraseña.
 
 ## Servicios y librerías externas
 
-OpenCode Go (modelos de IA), datos © colaboradores de OpenStreetMap (ODbL), NestJS, React, Vite, Tailwind, Postgres (PGlite en local), Zod y unpdf. El logo y los colores son de la marca ASWO. El código se desarrolla con asistencia de IA.
+OpenCode Go (modelos de IA), ElevenLabs (voz), Fintoc (pago de prueba), ASWO (proveedores y cotizaciones), Mercado Público, datos © colaboradores de OpenStreetMap (ODbL), NestJS, React, Vite, Tailwind, Postgres (PGlite en local), Zod y unpdf. El logo y los colores son de la marca ASWO. El código se desarrolla con asistencia de IA.

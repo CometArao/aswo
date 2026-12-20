@@ -54,7 +54,9 @@ Estado al 19 de diciembre de 2026. Rama de trabajo `feat/agente-abastecimiento`;
 - Si la persona pide agregar materiales, quedan en su lista sin elegirlos uno por uno.
 - Backend de ASWO: avance de la entrega, aviso de pago y recepción en `partner/v1`, ya en `develop` (`c697f71`).
 
-**Pruebas:** `pnpm test` en verde, con core 20 y API 96.
+- **Resguardos** (tabla en el README): precio dudoso (`cotizacion/domain/sospecha.ts`, se marca en `Oferta.sospecha` y `comprar` exige `revisada`), cuenta que no calza o cambió (`domain/cuenta.ts`), segunda mejor oferta (`Compra.respaldo`), cantidades raras (`contracts/cantidades.ts`) y reintento de las consultas a ASWO. Migración `016_respaldos.sql`, se aplica sola.
+
+**Pruebas:** `pnpm test` en verde.
 
 ## Lo pendiente
 
@@ -64,8 +66,9 @@ Estado al 19 de diciembre de 2026. Rama de trabajo `feat/agente-abastecimiento`;
 - **Herramientas con la IA real:** el ciclo se probó con una IA simulada, no con OpenCode. Probarlo en obras.aswo.cl.
 - **IA real:** las respuestas nuevas del agente (`panel`, `pedido`, `nombre`) no se probaron con OpenCode, porque el `.env` local no tiene clave. Probarlo en obras.aswo.cl.
 - **Revisión visual:** la interfaz nueva no se revisó en un navegador. Hacer un recorrido en obras.aswo.cl después del despliegue.
-- Voz con ElevenLabs, recuperar la contraseña, fuentes de Mercado Público.
-- `requests:send_real` solo cuando el equipo lo decida.
+- Recuperar la contraseña.
+- Ajustar los límites de los resguardos con compras reales.
+- `requests:send_real` está activo: los pedidos pueden llegar a empresas reales. Para ensayar, elegir solo ferreterías de práctica.
 - Día de la demo: escribir "Hola" al número de prueba de Kapso desde cada celular de prueba. Después de la demo, devolver `phone = null` en las ferreterías "Demo" y rotar las claves que se compartieron.
 
 ## Decisiones
