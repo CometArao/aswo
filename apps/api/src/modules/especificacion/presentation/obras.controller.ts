@@ -331,6 +331,13 @@ export class ObrasController {
     return this.obras.conversar(quien, id, mensaje, situacion, consultas, viendoRecomendacion, cobertura, { viendo, sigue });
   }
 
+  /** La persona se equivocó: lo que el agente esté preparando no se guarda. */
+  @Post(':id/mensajes/cancelar')
+  @HttpCode(200)
+  cancelarRespuesta(@Quien() quien: Usuario, @Param('id', ParseUUIDPipe) id: string) {
+    return this.obras.cancelarRespuesta(quien, id);
+  }
+
   /** Se pregunta seguido mientras el agente responde, para mostrar lo que va haciendo. */
   @Get(':id/pasos')
   pasos(@Quien() quien: Usuario, @Param('id', ParseUUIDPipe) id: string) {

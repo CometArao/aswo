@@ -919,3 +919,30 @@ test('«lo antes posible» no queda con la fecha de hoy', async () => {
   assert.deepEqual([v.pedido.fecha, v.pedido.pago, v.mensajes.at(-1)!.anotado], [null, 'contado', { pago: 'contado' }]);
   assert.equal((await obras.conversar(id, 'Lo necesito hoy')).pedido.fecha, hoy);
 });
+
+test('cancelar mientras el agente responde no guarda el mensaje ni la respuesta', async () => {
+  let soltar!: () => void;
+  const espera = new Promise<void>((r) => (soltar = r));
+  const respuestas: unknown[] = [LECTURA, RESPUESTA, RESPUESTA];
+  const ia: ModeloIA = {
+    async completar() {
+      const r = respuestas.shift();
+      if (respuestas.length < 2) await espera;
+      return JSON.stringify(r);
+    },
+  };
+  const obras = await obrasCon(ia);
+  const { id } = await obras.crear();
+  const antes = (await obras.ver(id)).mensajes.length;
+  const enCamino = obras.conversar(id, 'Me equivoqué de obra');
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(obras.cancelar(id), { cancelada: true });
+  assert.equal(obras.enCurso(id), null);
+  soltar();
+  assert.equal((await enCamino).mensajes.length, antes);
+  assert.equal((await obras.ver(id)).mensajes.length, antes);
+  assert.deepEqual(obras.cancelar(id), { cancelada: false });
+  // El siguiente mensaje se responde y se guarda como siempre.
+  respuestas.push(RESPUESTA);
+  assert.equal((await obras.conversar(id, 'Ayúdame')).mensajes.at(-1)!.texto, RESPUESTA.mensaje);
+});

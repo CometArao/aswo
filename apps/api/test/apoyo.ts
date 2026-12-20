@@ -38,6 +38,7 @@ export async function armar(ia: ModeloIA, leerPdf: (a: Uint8Array) => Promise<st
     conversar: (obra: string, mensaje: string, compra?: object | null, viendo = false) =>
       obras.conversar(quien, obra, mensaje, compra, {}, viendo),
     enCurso: (obra: string) => obras.pasosEnCurso(quien, obra),
+    cancelar: (obra: string) => obras.cancelarRespuesta(quien, obra),
     guardarPedido: (obra: string, p: CambioPedido) => obras.guardarPedido(quien, obra, p),
     responder: (obra: string, propuesta: string, d: Decision) => obras.responder(quien, obra, propuesta, d),
     guardarDato: (obra: string, d: DatoPersona) => obras.guardarDato(quien, obra, d),

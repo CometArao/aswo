@@ -174,6 +174,8 @@ export class Obras {
   readonly #catalogo: Pick<Catalogo, 'buscar' | 'recomendar'> & Partial<Pick<Catalogo, 'sugerir' | 'porIds'>>;
   /** Lo que va consultando el agente mientras responde, por obra. Se borra al terminar. */
   readonly #enCurso = new Map<string, AgenteEnCurso>();
+  /** La respuesta vigente de cada obra. Si cambia (se canceló o llegó otro mensaje), la anterior no se guarda. */
+  readonly #turnos = new Map<string, symbol>();
 
   constructor(
     repo: RepositorioObras,
@@ -413,7 +415,10 @@ export class Obras {
       planos: planosBreve(obra),
       turnos: [...obra.turnos.filter((t) => !t.hito), pregunta],
     };
-    const avanza = (a: AgenteEnCurso) => void this.#enCurso.set(clave, a);
+    const turno = Symbol(mensaje.slice(0, 40));
+    this.#turnos.set(clave, turno);
+    const vigente = () => this.#turnos.get(clave) === turno;
+    const avanza = (a: AgenteEnCurso) => void (vigente() && this.#enCurso.set(clave, a));
     const responder = async () => {
       avanza({ pasos: [], ahora: 'piensa', consulta: null });
       const { respuesta, pasos } = await this.#agente.conversar(
@@ -429,7 +434,15 @@ export class Obras {
       ]);
       return { r: respuesta, pasos, recomendados, pedidos };
     };
-    const { r, pasos, recomendados, pedidos } = await responder().finally(() => this.#enCurso.delete(clave));
+    let sigue = false;
+    const { r, pasos, recomendados, pedidos } = await responder().finally(() => {
+      sigue = vigente();
+      if (!sigue) return;
+      this.#enCurso.delete(clave);
+      this.#turnos.delete(clave);
+    });
+    // La persona lo canceló mientras se preparaba: no queda nada, ni su mensaje ni la respuesta.
+    if (!sigue) return vista(await this.#obtener(quien, id));
     // Con un pedido en marcha, la persona no puede quedarse creyendo que se canceló.
     if (compra && dijoQueCancelo(r.mensaje)) {
       r.mensaje = 'Ojo, todavía tienes un pedido enviado a tus proveedores. Si lo quieres cancelar, escribe “cancela el pedido” y te pido confirmarlo.';
@@ -484,6 +497,18 @@ export class Obras {
         };
       }),
     );
+  }
+
+  /**
+   * Corta la respuesta que se está preparando: lo que el agente termine después se descarta y la
+   * obra queda como estaba antes del mensaje. false si no había ninguna en curso.
+   */
+  cancelarRespuesta(quien: Usuario, id: string): { cancelada: boolean } {
+    const clave = `${quien.empresa.id}:${id}`;
+    if (!this.#turnos.has(clave)) return { cancelada: false };
+    this.#turnos.delete(clave);
+    this.#enCurso.delete(clave);
+    return { cancelada: true };
   }
 
   /** En qué va la respuesta que se está preparando. null = ninguna. */

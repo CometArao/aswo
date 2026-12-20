@@ -48,7 +48,10 @@ export class ErrorApi extends Error {
   }
 }
 
-async function pedir<T>(metodo: string, ruta: string, cuerpo?: object): Promise<T> {
+/** Lo que lanza una consulta que la persona canceló: no es un error que mostrar. */
+export const CANCELADO = 'Cancelado';
+
+async function pedir<T>(metodo: string, ruta: string, cuerpo?: object, senal?: AbortSignal): Promise<T> {
   const mira = metodo === 'GET';
   // Sin internet no se intenta: así nada importante sale solo cuando vuelve la señal.
   if (!hayInternet()) {
@@ -64,10 +67,12 @@ async function pedir<T>(metodo: string, ruta: string, cuerpo?: object): Promise<
   try {
     r = await fetch(`/api${ruta}`, {
       method: metodo,
+      ...(senal ? { signal: senal } : {}),
       ...(cuerpo && !esFormulario ? { headers: { 'content-type': 'application/json' } } : {}),
       ...(cuerpo ? { body: esFormulario ? cuerpo : JSON.stringify(cuerpo) } : {}),
     });
   } catch {
+    if (senal?.aborted) throw new ErrorApi(0, CANCELADO);
     void revisarRed();
     throw new ErrorApi(
       0,
@@ -203,8 +208,15 @@ export const api = {
   aprobarCubicacion: (id: string, d: AprobarCubicacion) =>
     pedir<VistaObra>('POST', obra(id, '/cubicaciones/aprobacion'), d),
   pasos: (id: string) => pedir<{ enCurso: AgenteEnCurso | null }>('GET', obra(id, '/pasos')),
-  conversar: (id: string, mensaje: string, viendoRecomendacion = false, pantalla: { viendo?: Panel; sigue?: Panel } = {}) =>
-    pedir<VistaObra>('POST', obra(id, '/mensajes'), { mensaje, viendoRecomendacion, ...pantalla }),
+  conversar: (
+    id: string,
+    mensaje: string,
+    viendoRecomendacion = false,
+    pantalla: { viendo?: Panel; sigue?: Panel } = {},
+    senal?: AbortSignal,
+  ) => pedir<VistaObra>('POST', obra(id, '/mensajes'), { mensaje, viendoRecomendacion, ...pantalla }, senal),
+  /** Corta la respuesta que el agente está preparando: no se guarda nada de ese mensaje. */
+  cancelarRespuesta: (id: string) => pedir<{ cancelada: boolean }>('POST', obra(id, '/mensajes/cancelar')),
   responder: (id: string, propuesta: string, d: Decision) =>
     pedir<VistaObra>('POST', obra(id, `/propuestas/${propuesta}/respuesta`), d),
 

@@ -18,6 +18,7 @@ import {
   ShieldCheck,
   ShoppingBag,
   Sparkles,
+  Square,
   Undo2,
   X,
 } from 'lucide-react';
@@ -40,7 +41,7 @@ import {
   type Recomendado,
   type VistaObra,
 } from '@aswo/contracts';
-import { api } from '../../lib/api';
+import { api, CANCELADO } from '../../lib/api';
 import { BotonEscuchar, BotonMicrofono, callarAgente, useRespuestasConVoz, useVozDisponible } from './voz';
 import { cola, dejarPendiente, usePendientes, usePendientesDe } from '../../lib/pendientes';
 import { hayInternet, useInternet } from '../../lib/red';
@@ -98,8 +99,11 @@ const ICONOS_PASO: Record<IconoPaso, typeof Sparkles> = {
   validar: ShieldCheck,
 };
 
+/** Lo que dice la persona para cortar una respuesta en curso. */
+const PIDE_CANCELAR = /\b(cancel\w*|det[eé]n\w*|para|parar|alto|olv[ií]dalo|me equivoqu[eé]|espera|stop)\b/i;
+
 /** La línea de pensamiento: lo que el agente va haciendo de verdad mientras prepara la respuesta. */
-function LineaPensamiento({ obra, mensaje }: { obra: VistaObra; mensaje: string }) {
+function LineaPensamiento({ obra, mensaje, cancelar }: { obra: VistaObra; mensaje: string; cancelar?: () => void }) {
   const { data } = useQuery({
     queryKey: ['pasos', obra.id],
     queryFn: () => api.pasos(obra.id),
@@ -126,6 +130,16 @@ function LineaPensamiento({ obra, mensaje }: { obra: VistaObra; mensaje: string 
         <span className="rounded-full bg-suave px-2 py-0.5 text-[11px] font-semibold text-tenue tabular-nums ring-1 ring-borde/80" aria-hidden>
           {segundos}s
         </span>
+        {cancelar ? (
+          <button
+            type="button"
+            onClick={cancelar}
+            title="Cancelar: no hago nada con este mensaje"
+            className="flex min-h-9 items-center gap-1.5 rounded-full border border-borde px-3 text-xs font-semibold text-tenue hover:border-red-300 hover:bg-red-50 hover:text-red-700"
+          >
+            <Square size={12} className="fill-current" aria-hidden /> Cancelar
+          </button>
+        ) : null}
       </div>
       <p role="status" className="sr-only">
         {ahora?.titulo}
@@ -973,11 +987,21 @@ export function Chat({
   const mutationKey = claveConversar(obra.id);
   const hayVoz = useVozDisponible();
   const escuchar = useRespuestasConVoz(setProblema);
+  /** Para cortar la respuesta en curso si la persona se equivocó. */
+  const control = useRef<AbortController | null>(null);
+  const cancelada = useRef(false);
+  const [cancelado, setCancelado] = useState(false);
   const conversar = useMutation({
     mutationKey,
-    mutationFn: (mensaje: string) => api.conversar(obra.id, mensaje, lugar.recomendar, { viendo: lugar.panel, sigue: paso?.panel ?? 'materiales' }),
+    mutationFn: (mensaje: string) => {
+      cancelada.current = false;
+      control.current = new AbortController();
+      return api.conversar(obra.id, mensaje, lugar.recomendar, { viendo: lugar.panel, sigue: paso?.panel ?? 'materiales' }, control.current.signal);
+    },
     onSuccess: (nueva) => {
       cache.setQueryData(['obra', obra.id], nueva);
+      // Cancelada: el servidor no guardó nada, así que no hay respuesta que decir ni pantalla a la que ir.
+      if (cancelada.current) return;
       void cache.invalidateQueries({ queryKey: ['obras'] });
       // Pudo cancelar el pedido.
       void cache.invalidateQueries({ queryKey: claveCotizaciones(obra.id) });
@@ -1002,6 +1026,24 @@ export function Chat({
     select: (m) => m.state.variables as string,
   });
   const enviando = escrito ?? saliendo;
+  const errorConversar = conversar.error?.message === CANCELADO ? null : conversar.error;
+
+  /** Corta lo que el agente está preparando. El servidor descarta la respuesta: la obra queda como estaba. */
+  const cancelar = async () => {
+    cancelada.current = true;
+    control.current?.abort();
+    callarAgente();
+    setProblema(null);
+    setCancelado(true);
+    await api.cancelarRespuesta(obra.id).catch(() => undefined);
+    void cache.invalidateQueries({ queryKey: ['obra', obra.id] });
+  };
+  /** Mientras responde, el micrófono sirve para cortar: «cancela», «detente», «me equivoqué». */
+  const porVoz = (texto: string) => {
+    if (!escrito) return enviar(texto);
+    if (texto.length <= 60 && PIDE_CANCELAR.test(texto)) return cancelar();
+    setProblema('Estoy respondiendo. Di «cancela» para cortar o espera a que termine.');
+  };
   // Agregar lo recomendado no cuenta como avanzar: la recomendación sigue a la vista.
   const ultimo = obra.mensajes.findLast((m) => m.hito !== 'lista' && m.hito !== 'descarte');
   // Los que ya estaban al abrir no se dicen de nuevo.
@@ -1029,6 +1071,7 @@ export function Chat({
   };
   const enviar = async (texto: string) => {
     setProblema(null);
+    setCancelado(false);
     callarAgente();
     const lista = listaPegada(texto);
     if (lista) return cargar(lista);
@@ -1140,7 +1183,7 @@ export function Chat({
         {enviando ? (
           <>
             <Burbuja m={{ ...DE_PERSONA, texto: enviando }} obra={obra} mostrar={mostrar} />
-            <LineaPensamiento obra={obra} mensaje={enviando} />
+            <LineaPensamiento obra={obra} mensaje={enviando} cancelar={escrito ? () => void cancelar() : undefined} />
           </>
         ) : paso && (breve || !diciendo) ? (
           <LoQueSigue obra={obra} paso={paso} lugar={lugar} accion={final?.accion ?? null} breve={breve} preguntar={(m) => void enviar(m).catch(() => undefined)} mostrar={mostrar} />
@@ -1148,9 +1191,14 @@ export function Chat({
         <li ref={fin} aria-hidden />
       </ul>
       <div className="space-y-2 border-t border-borde px-3 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-        <Aviso error={problema ?? conversar.error ?? subir.error} />
+        <Aviso error={problema ?? errorConversar ?? subir.error} />
+        {cancelado && !enviando ? (
+          <p role="status" className="text-sm text-tenue">
+            Listo, lo cancelé. No hice nada con ese mensaje: escríbeme de nuevo cuando quieras.
+          </p>
+        ) : null}
         {/* Lo dictado no queda escrito en ninguna parte: sin esto habría que decirlo todo de nuevo. */}
-        {conversar.isError && !problema && !enviando ? (
+        {errorConversar && conversar.variables && !problema && !enviando ? (
           <div className="flex items-center justify-between gap-3 text-sm">
             <p className="min-w-0 truncate text-tenue">«{conversar.variables}»</p>
             <Boton estilo="borde" onClick={() => void enviar(conversar.variables).catch(() => undefined)}>
@@ -1165,8 +1213,8 @@ export function Chat({
               <>
                 <BotonEscuchar activa={escuchar.activa} cambiar={escuchar.cambiar} />
                 <BotonMicrofono
-                  enviar={enviar}
-                  ocupado={Boolean(enviando) || !libre || subir.isPending}
+                  enviar={porVoz}
+                  ocupado={Boolean(saliendo && !escrito) || !libre || subir.isPending}
                   alFallar={setProblema}
                 />
               </>
