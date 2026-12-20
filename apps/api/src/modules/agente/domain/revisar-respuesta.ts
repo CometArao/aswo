@@ -54,8 +54,18 @@ export const ordenCorta = (mensaje: string) => {
 
 /** La persona pide cambiar lo que ya está en su lista, o acepta hacerlo. Un documento no puede pedirlo. */
 const PIDE_CAMBIAR =
-  /\b(quit|sac[ao]|sacar|elimin|borr|vaci|limpi|cambi|reemplaz|sustitu|modific|corrig|correg|ajust|dej[ao]|baj[ae]|sub[ae]|sum[ae]|rest[ae]|agreg|anad|anot|pon|aument|disminu|reduc|duplic|descart|retir)\w*|\b(el doble|la mitad|en vez|en lugar|que sean|ya no|no (lo |la |los |las )?(quiero|necesito)|\d+ (mas|menos))\b|\b(mejor|son|eran|solo)\s+\d|^\s*(si|dale|ok|okey|ya|bueno|claro|hazlo|confirmo|de acuerdo|perfecto)\b/;
+  /\b(quit|sac[ao]|sacar|elimin|borr|vaci|limpi|cambi|reemplaz|sustitu|modific|corrig|correg|ajust|dej[ao]|baj[ae]|sub[ae]|sum[ae]|rest[ae]|agreg|anad|anot|pon|aument|disminu|reduc|duplic|descart|retir)\w*|\b(el doble|la mitad|en vez|en lugar|que sean|ya no|no (lo |la |los |las )?(quiero|necesito)|\d+ (mas|menos))\b|\b(mejor|son|eran|solo)\s+\d|\bmejor\s+(dame|deme|pon|ponme|quiero|necesito|cambia\w*|un|una|unos|unas|el|la|los|las)\b|\ben cambio\b|^\s*(si|dale|ok|okey|ya|bueno|claro|hazlo|confirmo|de acuerdo|perfecto)\b/;
 export const pidioCambiar = (mensaje: string) => PIDE_CAMBIAR.test(simple(mensaje));
+
+/**
+ * Respuesta corta a una pregunta sobre un cambio que la persona pidió justo antes:
+ * «mejor dame una sierra» → «¿de mano o circular?» → «una circular».
+ */
+export const precisaCambio = (mensajes: string[]) => {
+  const [antes, ultimo] = [mensajes.at(-2) ?? '', mensajes.at(-1) ?? ''];
+  const t = simple(ultimo).trim();
+  return pidioCambiar(antes) && t.length > 0 && t.length <= 60 && !/[?¿]/.test(t) && !/^(no|nada|olvida|deja)\b/.test(t);
+};
 
 /** Dice que cambió la lista. Solo vale si el cambio viene en la respuesta. */
 const DICE_QUE_CAMBIO = /(?<!\p{L})(?:quité|saqué|reemplacé|(?:he|hemos)\s+(?:quitado|sacado|reemplazado))(?!\p{L})/iu;
@@ -67,7 +77,9 @@ function revisarCambios(r: RespuestaIA, ctx: Contexto, conocidos: Set<number>): 
   }
   const errores: string[] = [];
   const ultimo = ctx.mensajesPersona.at(-1) ?? '';
-  if (!pidioCambiar(ultimo)) errores.push('"cambios" va solo si la persona pidió cambiar su lista en su último mensaje.');
+  if (!pidioCambiar(ultimo) && !precisaCambio(ctx.mensajesPersona)) {
+    errores.push('"cambios" va solo si la persona pidió cambiar su lista en su último mensaje.');
+  }
   const dichos = new Set([...conocidos, ...numerosEscritos(ultimo)]);
   for (const { n, accion, cantidad, busqueda } of r.cambios) {
     if (n === null) {

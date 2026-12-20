@@ -7,6 +7,7 @@ import { OpenCode } from '../src/modules/agente/infrastructure/opencode.ts';
 import { numerosDe, numerosEscritos } from '../src/modules/especificacion/domain/citas.ts';
 import { armarFicha, evaluar } from '../src/modules/especificacion/domain/ficha.ts';
 import { fueraDePermiso } from '../src/modules/agente/domain/guardia.ts';
+import { REGLAS_CONVERSACION } from '../src/modules/agente/domain/reglas.ts';
 import { ordenCorta, pidioAgregar, revisarRespuesta } from '../src/modules/agente/domain/revisar-respuesta.ts';
 import { confirmaCancelar, dijoQueCancelo, pideCancelar } from '../src/modules/especificacion/domain/cancelar.ts';
 import { eligeOpcion } from '../src/modules/especificacion/domain/elegir.ts';
@@ -670,6 +671,26 @@ test('los cambios a la lista solo salen de lo que pidió la persona', () => {
   assert.match(revisar('quita el yeso', 7, 'quitar'), /No hay un material 7/);
   assert.match(revisar('cambia el cemento', 1, 'fijar', 55), /no dijo la cantidad 55/);
   assert.match(revisar('cambia el cemento', 1, 'fijar'), /Falta la cantidad/);
+});
+
+test('«mejor dame X» cambia la lista, y la respuesta corta a la pregunta del agente también', () => {
+  const lista = [{ clave: 'c', nombre: 'Cemento 25 kg', unidad: 'un', cantidad: 20, nota: '', referencia: null }];
+  const ctx = { paginas: [], ficha: { obra: {}, partidas: [] } as never, lista, pedido: {} as never, compra: null, hoy: '2026-12-19' };
+  const reemplazar = (...mensajesPersona: string[]) =>
+    revisarRespuesta(
+      { ...RESPUESTA, tipo: 'respuesta', mensaje: 'Listo.', cambios: [{ n: 1, accion: 'reemplazar', cantidad: null, busqueda: 'sierra circular', tienda: null }] },
+      { ...ctx, mensajesPersona },
+    ).join();
+  assert.equal(reemplazar('mejor dame una sierra'), '');
+  assert.equal(reemplazar('20 sacos de cemento', 'mejor dame una sierra', 'una circular'), '', 'contesta la pregunta del agente');
+  assert.match(reemplazar('mejor dame una sierra', 'no, olvídalo'), /solo si la persona/);
+  assert.match(reemplazar('hola', 'una circular'), /solo si la persona/, 'sin un cambio pedido antes, no cuenta');
+  assert.match(reemplazar('mejor dame una sierra', '¿cuál es más barata?'), /solo si la persona/);
+});
+
+test('no cambia por otra cosa un producto real que suena raro', () => {
+  assert.match(REGLAS_CONVERSACION, /tómalo tal cual/);
+  assert.match(REGLAS_CONVERSACION, /fuente de sirena/);
 });
 
 test('tiene un máximo de consultas y, si la IA se pierde, responde con lo averiguado', async () => {
