@@ -652,7 +652,9 @@ export class Obras {
     if (!items.length) {
       throw new ErrorNegocio(
         'invalido',
-        'No encontré el itemizado en el Excel: necesito una hoja con columnas de ítem (código), unidad y cantidad.',
+        /\.pdf$/i.test(archivo)
+          ? 'No encontré el itemizado en el PDF: necesito una tabla con columnas de ítem (código), unidad y cantidad. Si es una imagen escaneada, pide el Excel.'
+          : 'No encontré el itemizado en el Excel: necesito una hoja con columnas de ítem (código), unidad y cantidad.',
       );
     }
     return vista(

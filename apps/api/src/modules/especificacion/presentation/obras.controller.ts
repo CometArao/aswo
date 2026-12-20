@@ -43,6 +43,7 @@ import { MercadoPublico } from '../../licitaciones/infrastructure/mercado-public
 import { soloDibujo } from '../infrastructure/dibujo.ts';
 import { dwgADxf, esDwg } from '../infrastructure/dwg.ts';
 import { leerXlsx } from '../infrastructure/xlsx.ts';
+import { itemizadoDesdePdf, type TextoPdf } from '../domain/itemizado-pdf.ts';
 
 const MAX_PDF = 35 * 1024 * 1024;
 
@@ -65,6 +66,29 @@ function decodificar(datos: Uint8Array): string {
 
 /** Un plano en PDF solo aporta lo escrito: no trae líneas que se puedan medir. */
 const MAX_PLANO_PDF = 20 * 1024 * 1024;
+
+/** Las posiciones de cada texto del PDF, página a página, para rearmar la tabla del itemizado. */
+async function leerItemizadoPdf(bytes: Uint8Array, nombre: string) {
+  if (Buffer.from(bytes.subarray(0, 5)).toString('latin1') !== '%PDF-') {
+    throw new ErrorNegocio('invalido', `${nombre} no es un PDF.`);
+  }
+  let pdf;
+  try {
+    pdf = await getDocumentProxy(new Uint8Array(bytes));
+  } catch {
+    throw new ErrorNegocio('invalido', `No pude abrir ${nombre}. Si tiene clave, pide el Excel.`);
+  }
+  const paginas: TextoPdf[][] = [];
+  for (let n = 1; n <= Math.min(pdf.numPages, 60); n++) {
+    const contenido = await (await pdf.getPage(n)).getTextContent();
+    paginas.push(
+      contenido.items.flatMap((it) =>
+        'str' in it ? [{ str: it.str.replaceAll('\0', ''), x: it.transform[4], y: it.transform[5], w: it.width, h: it.height || Math.abs(it.transform[3]) }] : [],
+      ),
+    );
+  }
+  return itemizadoDesdePdf(paginas);
+}
 
 /** Plano DXF de texto, DWG o PDF. El DWG se convierte a DXF y se mide igual; del PDF se lee el texto. */
 async function leerPlano(
@@ -163,7 +187,7 @@ export class ObrasController {
     return this.obras.subirPlanos(quien, id, planos);
   }
 
-  /** Itemizado o presupuesto en Excel: se lee con código y no se guarda el archivo. */
+  /** Itemizado o presupuesto en Excel o PDF: se lee con código y no se guarda el archivo. */
   @Post(':id/itemizado')
   @UseInterceptors(FileInterceptor('archivo', { limits: { fileSize: MAX_ITEMIZADO, files: 1 } }))
   subirItemizado(
@@ -172,6 +196,11 @@ export class ObrasController {
     @UploadedFile() archivo?: { buffer: Uint8Array; originalname: string },
   ) {
     if (!archivo?.buffer.length) throw new ErrorNegocio('invalido', 'Falta el itemizado.');
+    if (/\.pdf$/i.test(archivo.originalname)) {
+      return leerItemizadoPdf(archivo.buffer, archivo.originalname).then((hojas) =>
+        this.obras.subirItemizado(quien, id, archivo.originalname, hojas),
+      );
+    }
     let hojas;
     try {
       hojas = leerXlsx(archivo.buffer);

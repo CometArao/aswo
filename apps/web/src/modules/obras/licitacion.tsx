@@ -37,6 +37,18 @@ function quedan(iso: string | null): string | null {
 // ── Lo que se ve de la licitación ────────────────────────────────────────────
 
 function EnlacesPortal({ l }: { l: VistaLicitacion }) {
+  if (l.compraAgil) {
+    return (
+      <a
+        href={l.url}
+        target="_blank"
+        rel="noreferrer noopener"
+        className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-marca px-4 text-sm font-semibold text-white hover:bg-marca-claro"
+      >
+        <ExternalLink size={16} aria-hidden /> Abrir la Compra Ágil en Mercado Público
+      </a>
+    );
+  }
   return (
     <div className="flex flex-wrap gap-2">
       <a
@@ -351,6 +363,14 @@ export function DesdeLicitacion({
               </div>
             ) : null}
             <Ficha l={l} />
+            <section className="space-y-2 rounded-xl border border-borde bg-suave p-4">
+              <h3 className="text-sm font-semibold">Bases y anexos</h3>
+              <p className="text-sm text-tenue">
+                Mercado Público pide una verificación para descargarlos, así que los bajas tú desde el portal. Después
+                los subes en Especificación: la especificación técnica, el itemizado y los planos.
+              </p>
+              <EnlacesPortal l={l} />
+            </section>
             {cerrada ? null : (
               <div className="flex flex-wrap items-center gap-3 border-t border-borde pt-4">
                 <Boton
@@ -380,7 +400,7 @@ export function DesdeLicitacion({
 function ArchivosQueFaltan({ obra, completa }: { obra: VistaObra; completa: boolean }) {
   const archivos: Array<[boolean, string, string]> = [
     [obra.paginas > 0, 'Especificación técnica (PDF)', 'De aquí salen las partidas, los materiales y sus marcas.'],
-    [Boolean(obra.itemizado), 'Itemizado (Excel)', 'Da la unidad de cada partida, aunque venga sin cantidades.'],
+    [Boolean(obra.itemizado), 'Itemizado (Excel o PDF)', 'Da la unidad de cada partida, aunque venga sin cantidades.'],
     [Boolean(obra.planos), 'Planos (DWG, DXF o PDF)', 'De aquí salen las superficies y medidas.'],
   ];
   return (

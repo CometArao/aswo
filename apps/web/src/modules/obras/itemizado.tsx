@@ -8,7 +8,7 @@ import { useCambiarObra } from './usar-obra';
 
 function revisar(a: File): string | null {
   if (/\.xls$/i.test(a.name)) return `${a.name} es un Excel antiguo (.xls). Ábrelo y guárdalo como .xlsx.`;
-  if (!/\.xlsx$/i.test(a.name)) return `${a.name} no es un Excel (.xlsx).`;
+  if (!/\.(xlsx|pdf)$/i.test(a.name)) return `${a.name} no es un Excel (.xlsx) ni un PDF.`;
   if (a.size > MAX_ITEMIZADO_MB * 1024 * 1024) return `${a.name} pesa más de ${MAX_ITEMIZADO_MB} MB.`;
   return null;
 }
@@ -32,10 +32,10 @@ function Subir({ obra, hay }: { obra: string; hay: boolean }) {
         } ${subir.isPending ? 'pointer-events-none opacity-60' : ''}`}
       >
         <Upload size={16} aria-hidden />
-        {subir.isPending ? 'Leyendo el itemizado…' : hay ? 'Subir otro itemizado' : 'Subir itemizado Excel'}
+        {subir.isPending ? 'Leyendo el itemizado…' : hay ? 'Subir otro itemizado' : 'Subir itemizado Excel o PDF'}
         <input
           type="file"
-          accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          accept=".xlsx,.pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/pdf"
           className="sr-only"
           disabled={subir.isPending}
           onChange={(e) => {
@@ -53,7 +53,7 @@ function Subir({ obra, hay }: { obra: string; hay: boolean }) {
   );
 }
 
-/** Cantidades por partida desde el itemizado o presupuesto en Excel. Se lee con código, sin IA. */
+/** Cantidades por partida desde el itemizado o presupuesto en Excel o PDF. Se lee con código, sin IA. */
 export function PanelItemizado({ obra }: { obra: VistaObra }) {
   const it = obra.itemizado;
   const nombres = new Map(obra.ficha.partidas.map((p) => [p.codigo, p.nombre]));
@@ -68,7 +68,7 @@ export function PanelItemizado({ obra }: { obra: VistaObra }) {
           <div className="space-y-1 text-sm">
             <h3 className="font-bold text-marca">Cantidades desde el itemizado</h3>
             <p className="text-tenue">
-              Sube el itemizado o presupuesto en Excel. Leo cada ítem con su cantidad y la paso a la partida con el mismo
+              Sube el itemizado o presupuesto en Excel o PDF. Leo cada ítem con su cantidad y la paso a la partida con el mismo
               código. Lo que ya confirmaste no se cambia.
             </p>
           </div>
