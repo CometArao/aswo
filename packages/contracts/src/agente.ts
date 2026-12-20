@@ -128,6 +128,8 @@ export interface Recomendado {
   cantidad: number | null;
   /** Lo que se encontró en el catálogo. Vacío = no hay nada parecido. */
   opciones: Producto[];
+  /** Sin opciones: un producto real del catálogo que se le parece. Lo decide la persona. */
+  parecido?: { producto: Producto; coincide: string[]; falta: string[] } | null;
 }
 
 export interface Propuesta {

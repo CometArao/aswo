@@ -26,6 +26,7 @@ import type {
   Registro,
   PortadaCatalogo,
   CruceCatalogo,
+  SugerenciaParecido,
   ResultadoCatalogo,
   ResumenObra,
   Usuario,
@@ -151,6 +152,9 @@ export const api = {
   vincularLicitacion: (id: string, codigo: string, partidas: boolean) =>
     pedir<VistaObra>('POST', obra(id, '/licitacion'), { texto: codigo, partidas }),
   licitacionAPartidas: (id: string) => pedir<VistaObra>('POST', obra(id, '/licitacion/partidas')),
+  parecidos: (id: string) => pedir<SugerenciaParecido[]>('GET', obra(id, '/lista/parecidos')),
+  usarParecido: (id: string, clave: string, producto: number) =>
+    pedir<VistaObra>('POST', obra(id, '/lista/parecidos'), { clave, producto }),
   licitacionADatos: (id: string) => pedir<VistaObra>('POST', obra(id, '/licitacion/datos')),
   licitacionALista: (id: string) => pedir<VistaObra>('POST', obra(id, '/licitacion/lista')),
   subirItemizado(id: string, archivo: File) {

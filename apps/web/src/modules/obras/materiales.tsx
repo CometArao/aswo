@@ -5,6 +5,7 @@ import { pesos } from '../../ui/formato';
 import { Aviso, Boton, Pestanas, TARJETA } from '../../ui/piezas';
 import { Explorador } from '../catalogo/explorador';
 import { AMano, Lineas } from '../cotizaciones/lista';
+import { PanelParecidos } from './parecidos';
 import { PanelSugeridos, ultimaSugerencia, useSugeridos } from './sugeridos';
 import { useLista } from './usar-obra';
 
@@ -80,6 +81,8 @@ export function PanelMateriales({ obra, cargar, seguir }: { obra: VistaObra; car
       <div className={parte === 'catalogo' ? '' : 'hidden'}>
         <Explorador lineas={lista} guardar={(l) => guardar(l)} quitar={quitar} />
       </div>
+
+      {parte === 'lista' ? <PanelParecidos obra={obra} /> : null}
 
       {parte === 'lista' ? (
         <section className={`${TARJETA} overflow-hidden`} aria-label="Tu lista">

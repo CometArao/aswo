@@ -187,3 +187,26 @@ test('cruza una lista cargada: iguales, parecidos con las mismas medidas y los q
   // Sin foto propia usa la del mismo producto en otra tienda, y si no hay, igual calza.
   assert.deepEqual(cruces.slice(1, 3).map((c) => c!.producto.imagen), ['https://img.aswo.test/arena.jpg', null]);
 });
+
+test('sugiere un producto real con foto parecido a lo pedido, y nada si no hay', async () => {
+  await catalogo.cargar([
+    producto('m1', 'Malla cerco galvanizada 1,80 x 2,50 m', 24990),
+    producto('m2', 'Malla cerco galvanizada 1,80 x 2,50 m', 19990, 'sodimac', null),
+    producto('m3', 'Malla raschel verde 80%', 12990),
+    producto('c1', 'Cemento especial 25 kg', 4990),
+    producto('f1', 'Fierro estriado 8 mm x 6 m', 3990),
+  ]);
+  const [malla, cemento, nada, exacto] = await catalogo.sugerir([
+    'Malla cerco urbano 1,80 x 2,50 mts galvanizado',
+    'Sacos cemento 25 kg',
+    'Ladrillo fiscal',
+    'Fierro estriado 8 mm x 6 m',
+  ]);
+  assert.equal(malla?.producto.sku, 'm1', 'el de foto, aunque otro sea más barato sin foto');
+  assert.equal(malla?.exacto, false);
+  assert.ok(malla.coincide.includes('malla') && malla.coincide.includes('1.80'));
+  assert.ok(malla.falta.includes('urbano'));
+  assert.equal(cemento?.producto.sku, 'c1');
+  assert.equal(nada, null, 'no inventa: sin el material en el catálogo no hay sugerencia');
+  assert.equal(exacto?.exacto, true);
+});

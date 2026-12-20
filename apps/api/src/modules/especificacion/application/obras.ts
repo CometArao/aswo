@@ -35,6 +35,8 @@ import {
   type RespuestaIA,
   type ResumenObra,
   type Usuario,
+  type SugerenciaParecido,
+  type UsarParecido,
   type VistaLicitacion,
   type VistaObra,
   type Hito,
@@ -65,6 +67,8 @@ import { datosDeLicitacion, lineasDeLicitacion, partidasDeLicitacion } from '../
 import { aplicarItemizado, leerItemizado, type HojaItemizado, type ItemizadoGuardado } from '../domain/itemizado.ts';
 import { cambiarParametro, leerPlanos, lineasDesdePlanos, vistaPlanos, type PlanosGuardados } from '../domain/planos.ts';
 
+/** Líneas sin producto que se revisan de una vez. */
+const MAX_PARECIDOS = 40;
 const ANTES_POSIBLE = /lo antes posible|cuanto antes|lo m[aá]s (?:pronto|r[aá]pido) posible/i;
 
 /** Al mejorar la lectura se sube la versión, para no reutilizar resultados de la anterior. */
@@ -157,7 +161,7 @@ export class Obras {
   readonly #agente: Agente;
   readonly #leerPdf: LeerPdf;
   readonly #extraerPdf?: ExtraerPdf;
-  readonly #catalogo: Pick<Catalogo, 'buscar' | 'recomendar'>;
+  readonly #catalogo: Pick<Catalogo, 'buscar' | 'recomendar'> & Partial<Pick<Catalogo, 'sugerir' | 'porIds'>>;
   /** Lo que va consultando el agente mientras responde, por obra. Se borra al terminar. */
   readonly #enCurso = new Map<string, AgenteEnCurso>();
 
@@ -165,7 +169,7 @@ export class Obras {
     repo: RepositorioObras,
     agente: Agente,
     leerPdf: LeerPdf,
-    catalogo: Pick<Catalogo, 'buscar' | 'recomendar'>,
+    catalogo: Pick<Catalogo, 'buscar' | 'recomendar'> & Partial<Pick<Catalogo, 'sugerir' | 'porIds'>>,
     extraerPdf?: ExtraerPdf,
   ) {
     this.#repo = repo;
@@ -507,10 +511,13 @@ export class Obras {
   /** La IA dice qué buscar; los productos y sus precios salen del catálogo. */
   #recomendados({ materiales }: RespuestaIA): Promise<Recomendado[]> {
     return Promise.all(
-      materiales.map(async ({ busqueda, ...m }) => ({
-        ...m,
-        opciones: (await this.#catalogo.recomendar(busqueda, m.nombre)).slice(0, OPCIONES),
-      })),
+      materiales.map(async ({ busqueda, ...m }) => {
+        const opciones = (await this.#catalogo.recomendar(busqueda, m.nombre)).slice(0, OPCIONES);
+        if (opciones.length || !this.#catalogo.sugerir) return { ...m, opciones };
+        // No está tal cual: se propone uno real del catálogo que se le parezca.
+        const [s] = await this.#catalogo.sugerir([busqueda || m.nombre]).catch(() => [null]);
+        return { ...m, opciones, parecido: s ? { producto: s.producto, coincide: s.coincide, falta: s.falta } : null };
+      }),
     );
   }
 
@@ -635,6 +642,41 @@ export class Obras {
     const lineas = lineasDeLicitacion(obra.licitacion);
     if (!lineas.length) throw new ErrorNegocio('invalido', 'Los ítems de la licitación no traen cantidades.');
     return this.guardarEnLista(quien, id, lineas);
+  }
+
+  /**
+   * Para las líneas de la lista sin producto del catálogo (pedidas a mano, por carga, por la
+   * licitación o la especificación), un producto real con foto que se les parezca. Solo propone.
+   */
+  async parecidosDeLista(quien: Usuario, id: string): Promise<SugerenciaParecido[]> {
+    const obra = await this.#obtener(quien, id);
+    const sueltas = obra.lista.filter((l) => !/^p\d+$/.test(l.clave)).slice(0, MAX_PARECIDOS);
+    if (!sueltas.length || !this.#catalogo.sugerir) return [];
+    const halladas = await this.#catalogo.sugerir(sueltas.map((l) => l.nombre));
+    const enLista = new Set(obra.lista.map((l) => l.clave));
+    return sueltas.flatMap((l, i) => {
+      const s = halladas[i];
+      return s && !enLista.has(`p${s.producto.id}`) ? [{ clave: l.clave, pedido: l.nombre, ...s }] : [];
+    });
+  }
+
+  /** La persona eligió el producto parecido: reemplaza la línea y conserva su cantidad y nota. */
+  async usarParecido(quien: Usuario, id: string, { clave, producto }: UsarParecido): Promise<VistaObra> {
+    const [real] = (await this.#catalogo.porIds?.([producto])) ?? [];
+    // Solo productos que existen en el catálogo y tienen foto.
+    if (!real) throw new ErrorNegocio('no_existe', 'Ese producto ya no está en el catálogo.');
+    return this.#cambiarLista(quien, id, (lista) => {
+      const linea = lista.find((l) => l.clave === clave);
+      if (!linea) throw new ErrorNegocio('no_existe', 'Ese material ya no está en tu lista.');
+      const nueva = lineaDeProducto(real, linea.cantidad);
+      const nota = [linea.nota, `Pedido: ${linea.nombre}`].filter(Boolean).join(' · ').slice(0, 1000);
+      const ya = lista.find((l) => l.clave === nueva.clave);
+      return lista.flatMap((l) =>
+        l.clave === clave
+          ? ya ? [] : [{ ...nueva, nota }]
+          : l.clave === nueva.clave ? [{ ...l, cantidad: l.cantidad + linea.cantidad }] : [l],
+      );
+    });
   }
 
   quitarDeLista(quien: Usuario, id: string, clave: string): Promise<VistaObra> {

@@ -4,6 +4,7 @@ import { estaDescartado, lineaDeProducto, mismoMaterial, NOMBRE_TIENDA, type Lin
 import { numero, pesos } from '../../ui/formato';
 import { Aviso, Boton, TARJETA } from '../../ui/piezas';
 import { DetalleProducto, FotoProducto } from '../catalogo/buscador';
+import { Parecido } from './parecidos';
 import { Sumar } from '../catalogo/explorador';
 import { useDescartes, useLista } from './usar-obra';
 
@@ -166,12 +167,35 @@ export function PanelSugeridos({ obra, recomendados: todos }: { obra: VistaObra;
                 ))}
               </ul>
             ) : (
-              <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm text-tenue">
-                No está en el catálogo, pero se puede cotizar igual.
-                {tiene(r) ? null : (
-                  <Boton estilo="borde" onClick={() => agregar(sugerida(r))}>
-                    Agregar igual
-                  </Boton>
+              <div className="space-y-3 px-4 py-3 text-sm">
+                {r.parecido && !tiene(r) && enLista(r.parecido.producto.id) === 0 ? (
+                  <>
+                    <p className="text-tenue">No está tal cual en el catálogo. Este es el más parecido:</p>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <Parecido producto={r.parecido.producto} coincide={r.parecido.coincide} falta={r.parecido.falta} />
+                      <div className="flex w-full gap-2 sm:w-auto">
+                        <Boton
+                          estilo="marca"
+                          className="flex-1 sm:flex-none"
+                          onClick={() => agregar({ ...lineaDeProducto(r.parecido!.producto, r.cantidad ?? 1), nota: `Pedido: ${r.nombre}`.slice(0, 1000) })}
+                        >
+                          Usar este
+                        </Boton>
+                        <Boton estilo="borde" className="flex-1 sm:flex-none" onClick={() => agregar(sugerida(r))}>
+                          Agregar el mío igual
+                        </Boton>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex flex-wrap items-center justify-between gap-3 text-tenue">
+                    No está en el catálogo, pero se puede cotizar igual.
+                    {tiene(r) ? null : (
+                      <Boton estilo="borde" onClick={() => agregar(sugerida(r))}>
+                        Agregar igual
+                      </Boton>
+                    )}
+                  </div>
                 )}
               </div>
             )}

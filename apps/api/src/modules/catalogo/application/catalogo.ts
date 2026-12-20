@@ -11,7 +11,7 @@ import {
 } from '@aswo/contracts';
 import { consultas } from '../domain/busqueda.ts';
 import { soloMaterial } from '../domain/material.ts';
-import { consultaCompleta, consultaParecida, elegirExacto, elegirParecido } from '../domain/cruce.ts';
+import { consultaCompleta, consultaParecida, elegirExacto, elegirParecido, elegirSugerencia, sinEmpaque } from '../domain/cruce.ts';
 
 const POR_PAGINA = 20;
 const DESTACADOS = 4;
@@ -137,6 +137,38 @@ export class Catalogo {
     const parecidos = sueltas.length ? await this.#repo.candidatos(sueltas.map((s) => s.consulta)) : [];
     sueltas.forEach(({ i }, n) => (completas[i] = parecidos[n]!));
     return cruces.map((c, i) => c ?? elegirParecido(nombres[i]!, completas[i]!));
+  }
+
+  /**
+   * Para cada nombre, un producto real del catálogo con foto que se le parezca, o null.
+   * Primero con todas las palabras; si no hay, con la mitad; y al final solo el material
+   * y sus medidas. Nunca inventa: todo sale de la tabla de productos.
+   */
+  async sugerir(nombres: string[]): Promise<Array<ReturnType<typeof elegirSugerencia>>> {
+    return Promise.all(
+      nombres.map(async (pedido) => {
+        const nombre = sinEmpaque(pedido);
+        const c = consultas(nombre);
+        if (!c.length) return null;
+        const filtro = { desde: 0, limite: A_REVISAR };
+        const intentos = [
+          () => this.#repo.buscar(c, { ...filtro, minimo: c.length }),
+          () => (c.length > 1 ? this.#repo.buscar(c, { ...filtro, minimo: Math.ceil(c.length / 2) }) : Promise.resolve([])),
+          () => {
+            const material = c.find((x) => !/^'\d/.test(x));
+            const numeros = c.filter((x) => /^'\d/.test(x));
+            return material ? this.#repo.buscar([material, ...numeros], { ...filtro, minimo: 1 }) : Promise.resolve([]);
+          },
+        ];
+        for (const intento of intentos) {
+          const hallados = await intento();
+          const propios = soloMaterial(nombre, hallados);
+          const elegido = elegirSugerencia(pedido, propios.length ? propios : hallados);
+          if (elegido) return elegido;
+        }
+        return null;
+      }),
+    );
   }
 
   cargar(productos: ProductoNuevo[]): Promise<void> {

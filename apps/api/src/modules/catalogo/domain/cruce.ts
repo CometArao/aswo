@@ -1,5 +1,5 @@
 import type { CruceCatalogo, Producto } from '@aswo/contracts';
-import { consultas, huellaNombre } from './busqueda.ts';
+import { consultas, huellaNombre, palabras } from './busqueda.ts';
 
 /** Con menos palabras en común que esto, ya es otro producto. */
 const MINIMO_COMUN = 0.6;
@@ -38,12 +38,77 @@ const descripcion = (texto: string) =>
       .map((p) => (/^[a-z]{4,}s$/.test(p) ? p.replace(/e?s$/, '') : p)),
   );
 
+/** Cómo viene envasado: «Sacos cemento 25 kg» es cemento, no un saco. */
+const EMPAQUE = /^(sacos?|bolsas?|cajas?|rollos?|tarros?|baldes?|galon(es)?|paquetes?|packs?|kits?|unidad(es)?|und|un|tiras?|barras?)\b\.?\s*(de\s+)?/i;
+
+/** El nombre sin el envase del comienzo. Si no queda nada, el nombre tal cual. */
+export const sinEmpaque = (nombre: string) => nombre.trim().replace(EMPAQUE, '').trim() || nombre.trim();
+
+/** Con menos de esto en común no se sugiere: sería sugerir otra cosa. */
+const MINIMO_SUGERENCIA = 0.34;
+
+/** Unidades y relleno: no son características del producto. */
+const UNIDADES = new Set(['mts', 'mt', 'mtr', 'mtrs', 'metro', 'metros', 'uni', 'unid', 'unidad', 'unidades', 'und', 'kgs', 'kilo', 'kilos', 'cms', 'mms', 'pulg', 'aprox', 'tipo', 'con', 'sin', 'para']);
+/** Raíz sin género ni número: «galvanizado» y «galvanizada» son lo mismo. */
+const raiz = (p: string) => (p.length > 5 ? p.replace(/(as|os|es|a|o|s)$/, '') : p);
+const caracteristicas = (texto: string) => new Set([...descripcion(texto)].filter((p) => !UNIDADES.has(p)));
+
+/** Medidas de un texto, como «1.80», «60», «25». */
+const medidas = (texto: string) => new Set(palabras(texto).filter((p) => /^\d/.test(p)));
+
+/**
+ * El producto más parecido a lo pedido entre productos reales con foto: tiene que ser el mismo
+ * material (la primera palabra) y compartir al menos un tercio de lo que se pidió, contando medidas.
+ */
+export function elegirSugerencia(
+  nombre: string,
+  candidatos: Producto[],
+): { producto: Producto; exacto: boolean; coincide: string[]; falta: string[] } | null {
+  const exacto = elegirExacto(nombre, candidatos.filter((p) => p.imagen));
+  nombre = sinEmpaque(nombre);
+  const pedidas = [...caracteristicas(nombre)];
+  const numeros = [...medidas(nombre)];
+  const material = [...nombre.split(/\s+/)].map((p) => [...descripcion(p)][0]).find(Boolean);
+  if (!material && !exacto) return null;
+  const evaluados = candidatos
+    .filter((p) => p.imagen && /^https?:\/\//i.test(p.imagen))
+    .map((producto) => {
+      const texto = `${producto.nombre} ${producto.marca ?? ''}`;
+      const suyas = caracteristicas(texto);
+      const raices = [...suyas].map(raiz);
+      const susMedidas = medidas(texto);
+      const coincide = [
+        ...pedidas.filter((p) => raices.some((r) => r.startsWith(raiz(p)) || raiz(p).startsWith(r))),
+        ...numeros.filter((n) => susMedidas.has(n)),
+      ];
+      const total = pedidas.length + numeros.length;
+      return {
+        producto,
+        coincide,
+        falta: [...pedidas, ...numeros].filter((p) => !coincide.includes(p)),
+        tieneMaterial: coincide.includes(material ?? ''),
+        parte: coincide.length / Math.max(1, total),
+        sobran: suyas.size - coincide.length,
+      };
+    })
+    .filter((c) => c.tieneMaterial && c.parte >= MINIMO_SUGERENCIA)
+    .sort((a, b) => b.parte - a.parte || a.sobran - b.sobran || preferido(a.producto, b.producto));
+  if (exacto?.producto) {
+    const e = evaluados.find((c) => c.producto.id === exacto.producto.id);
+    return { producto: exacto.producto, exacto: true, coincide: e?.coincide ?? pedidas, falta: [] };
+  }
+  const [mejor] = evaluados;
+  return mejor ? { producto: mejor.producto, exacto: false, coincide: mejor.coincide, falta: mejor.falta } : null;
+}
+
 /** El que comparte más palabras con la fila y agrega menos. */
 export function elegirParecido(nombre: string, candidatos: Producto[]): CruceCatalogo {
   const pedidas = descripcion(nombre);
   // La primera es el material: si no calza igual es porque la consulta usó un sinónimo.
   const material = [...nombre.split(/\s+/)].map((p) => [...descripcion(p)][0]).find(Boolean);
+  // Un parecido se propone solo si tiene foto: la persona tiene que poder ver qué es.
   const [mejor] = candidatos
+    .filter((p) => p.imagen)
     .map((producto) => {
       const suyas = descripcion(`${producto.nombre} ${producto.marca ?? ''}`);
       const comunes = [...pedidas].filter((p) => p === material || suyas.has(p)).length;

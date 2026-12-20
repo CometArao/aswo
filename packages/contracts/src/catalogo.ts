@@ -35,6 +35,30 @@ export type CruceCatalogo = {
   exacto: boolean;
 } | null;
 
+/**
+ * Producto real del catálogo, con foto, parecido a una línea de la lista que no tiene producto.
+ * Lo propone el agente; la persona decide si lo usa.
+ */
+export interface SugerenciaParecido {
+  /** Línea de la lista a la que se le sugiere. */
+  clave: string;
+  /** Lo que pidió la persona. */
+  pedido: string;
+  producto: Producto;
+  /** Se llama igual: es el mismo producto. */
+  exacto: boolean;
+  /** Características en las que coincide, como «malla», «galvanizada», «1.80». */
+  coincide: string[];
+  /** Lo que pidió y el producto no dice. */
+  falta: string[];
+}
+
+export const UsarParecido = z.object({
+  clave: z.string().regex(/^[\w-]{1,40}$/),
+  producto: z.number().int().positive(),
+});
+export type UsarParecido = z.infer<typeof UsarParecido>;
+
 export interface ResultadoCatalogo {
   productos: Producto[];
   hayMas: boolean;

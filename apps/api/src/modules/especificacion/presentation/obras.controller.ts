@@ -29,6 +29,7 @@ import {
   NuevaObra,
   NuevaPartida,
   VincularLicitacion,
+  UsarParecido,
   type Usuario,
 } from '@aswo/contracts';
 import { ErrorNegocio } from '../../../shared/error-negocio.ts';
@@ -232,6 +233,17 @@ export class ObrasController {
   @Put(':id/descartes')
   descartar(@Quien() quien: Usuario, @Param('id', ParseUUIDPipe) id: string, @Body() cuerpo: unknown) {
     return this.obras.descartar(quien, id, validar(Descarte, cuerpo));
+  }
+
+  /** Productos reales del catálogo parecidos a lo que no se encontró. Solo sugerencias. */
+  @Get(':id/lista/parecidos')
+  parecidosDeLista(@Quien() quien: Usuario, @Param('id', ParseUUIDPipe) id: string) {
+    return this.obras.parecidosDeLista(quien, id);
+  }
+
+  @Post(':id/lista/parecidos')
+  usarParecido(@Quien() quien: Usuario, @Param('id', ParseUUIDPipe) id: string, @Body() cuerpo: unknown) {
+    return this.obras.usarParecido(quien, id, validar(UsarParecido, cuerpo));
   }
 
   @Delete(':id/lista/:clave')

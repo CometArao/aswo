@@ -4,7 +4,7 @@ import { codigoLicitacion, enlaceFicha, type VistaLicitacion } from '@aswo/contr
 import { leerFichaPortal } from '../src/modules/licitaciones/domain/ficha-portal.ts';
 import { combinarLicitacion } from '../src/modules/licitaciones/domain/ocds.ts';
 import { lineasDeLicitacion, partidasDeLicitacion } from '../src/modules/especificacion/domain/licitacion.ts';
-import { armar } from './apoyo.ts';
+import { armar, catalogo } from './apoyo.ts';
 import { MercadoPublico } from '../src/modules/licitaciones/infrastructure/mercado-publico.ts';
 
 /** Forma de la respuesta OCDS de Mercado Público, con datos inventados. */
@@ -191,4 +191,26 @@ test('la obra guarda la licitación, toma la comuna y crea partidas de una vez',
 
   const sinPartidas = await o.vincularLicitacion((await o.crearSinDocumento()).id, l, false);
   assert.equal(sinPartidas.ficha.partidas.length, 0, 'con especificación, las partidas salen de ella');
+});
+
+test('propone productos parecidos para la lista y la persona decide si los usa', async () => {
+  await catalogo.cargar([
+    { tienda: 'easy', sku: 'pp1', nombre: 'Malla cerco galvanizada 1,80 x 2,50 m', marca: null, categoria: null, unidad: 'unidad', precio: 24990, precioAl: '2026-12-01', url: null, imagen: 'https://img.aswo.test/malla.jpg', grupo: null },
+  ]);
+  const ia = { responder: async () => { throw new Error('sin IA'); } } as unknown as Parameters<typeof armar>[0];
+  const o = await armar(ia, async () => []);
+  const obra = await o.crearSinDocumento();
+  await o.guardarEnLista(obra.id, { clave: 'lic-1', nombre: 'Malla cerco urbano 1,80 x 2,50 mts galvanizado', unidad: 'un', cantidad: 153, nota: 'Ítem 1', referencia: null });
+  const [s] = await o.parecidosDeLista(obra.id);
+  assert.equal(s?.clave, 'lic-1');
+  assert.equal(s?.producto.sku, 'pp1');
+  // Nada cambia hasta que la persona elige.
+  assert.equal((await o.ver(obra.id)).lista[0]!.clave, 'lic-1');
+  const v = await o.usarParecido(obra.id, { clave: 'lic-1', producto: s!.producto.id });
+  assert.equal(v.lista.length, 1);
+  assert.equal(v.lista[0]!.clave, `p${s!.producto.id}`);
+  assert.equal(v.lista[0]!.cantidad, 153, 'conserva la cantidad pedida');
+  assert.match(v.lista[0]!.nota, /Pedido: Malla cerco urbano/);
+  assert.deepEqual(await o.parecidosDeLista(obra.id), []);
+  await assert.rejects(o.usarParecido(obra.id, { clave: 'lic-1', producto: 999999 }), /ya no está en el catálogo/);
 });
