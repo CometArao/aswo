@@ -52,6 +52,30 @@ export const ordenCorta = (mensaje: string) => {
   );
 };
 
+/** Un trabajo por hacer: «arreglar el piso del baño», «quiero ampliar una pieza». */
+const DESCRIBE_OBRA =
+  /\b(?:arregl|mejor(?:ar|o|amos|amiento)|repar|constru|hacer|ampli|instal|pint(?:ar|o|emos)|remodel|renov|levant|cerrar|techar|embaldos|enchap|revest|impermeabiliz|aisl|radier|obra)\w*/;
+
+/**
+ * Dice con claridad qué quiere hacer o comprar, sin documento ni compra de por medio. Basta una
+ * respuesta directa: no hay nada que consultar, porque el catálogo lo busca el sistema después.
+ */
+export const pedidoSimple = (mensaje: string) => {
+  const t = simple(mensaje).trim();
+  return (
+    t.length >= 8 &&
+    t.length <= 240 &&
+    !/[?¿]|partida|especificac|documento|plano|licitac|barat|precio|presupuest|compar|cuant|cuest|marca|stock|proveedor|ferreter|oferta|cotiz|cancel|\b(?:que|cual) (?:me |nos )?falta/.test(t) &&
+    (DESCRIBE_OBRA.test(t) || /\b(?:necesit|quier|quisier|busc|compr|recom|suger)\w*\s+\w{3,}/.test(t))
+  );
+};
+
+/** Cuenta su proyecto sin pedir que se anote nada: se le recomienda y ella elige. */
+export const soloCuentaObra = (mensaje: string) => {
+  const t = simple(mensaje);
+  return DESCRIBE_OBRA.test(t) && !/\d|\b(?:agreg|anad|anot|sum[ae]|pon|incluy|compr)\w*/.test(t);
+};
+
 /** La persona pide cambiar lo que ya está en su lista, o acepta hacerlo. Un documento no puede pedirlo. */
 const PIDE_CAMBIAR =
   /\b(quit|sac[ao]|sacar|elimin|borr|vaci|limpi|cambi|reemplaz|sustitu|modific|corrig|correg|ajust|dej[ao]|baj[ae]|sub[ae]|sum[ae]|rest[ae]|agreg|anad|anot|pon|aument|disminu|reduc|duplic|descart|retir)\w*|\b(el doble|la mitad|en vez|en lugar|que sean|ya no|no (lo |la |los |las )?(quiero|necesito)|\d+ (mas|menos))\b|\b(mejor|son|eran|solo)\s+\d|\bmejor\s+(dame|deme|pon|ponme|quiero|necesito|cambia\w*|un|una|unos|unas|el|la|los|las)\b|\ben cambio\b|^\s*(si|dale|ok|okey|ya|bueno|claro|hazlo|confirmo|de acuerdo|perfecto)\b/;

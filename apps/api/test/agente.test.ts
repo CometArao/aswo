@@ -8,7 +8,7 @@ import { numerosDe, numerosEscritos } from '../src/modules/especificacion/domain
 import { armarFicha, evaluar } from '../src/modules/especificacion/domain/ficha.ts';
 import { fueraDePermiso } from '../src/modules/agente/domain/guardia.ts';
 import { REGLAS_CONVERSACION } from '../src/modules/agente/domain/reglas.ts';
-import { ordenCorta, pidioAgregar, revisarRespuesta } from '../src/modules/agente/domain/revisar-respuesta.ts';
+import { ordenCorta, pedidoSimple, pidioAgregar, revisarRespuesta, soloCuentaObra } from '../src/modules/agente/domain/revisar-respuesta.ts';
 import { confirmaCancelar, dijoQueCancelo, pideCancelar } from '../src/modules/especificacion/domain/cancelar.ts';
 import { eligeOpcion } from '../src/modules/especificacion/domain/elegir.ts';
 import { pideEmpezar } from '../src/modules/especificacion/domain/empezar.ts';
@@ -826,6 +826,45 @@ test('agregar por voz con tilde pasa a la primera y sin razonar', async () => {
   assert.equal(lista[0]!.cantidad, 20);
   assert.equal(pedidos.length, 1);
   assert.equal(pedidos[0]!.directo, true);
+});
+
+test('contar qué se va a hacer se contesta en una sola consulta y sin razonar', async () => {
+  for (const m of ['quiero arreglar piso de baño con cemento y otros', 'Necesito mejorar mi baño con cemento.', 'Voy a ampliar una pieza de 3 x 4', 'necesito cemento y arena']) {
+    assert.ok(pedidoSimple(m), m);
+  }
+  for (const m of ['¿qué cemento es más barato?', 'compara las ofertas', 'quiero cancelar el pedido', 'necesito saber el precio del cemento', 'qué me falta para hacer el baño', 'hola']) {
+    assert.ok(!pedidoSimple(m), m);
+  }
+  assert.ok(soloCuentaObra('Necesito mejorar mi baño con cemento.'));
+  assert.ok(!soloCuentaObra('necesito cemento y arena'));
+  assert.ok(!soloCuentaObra('agrega cemento para arreglar el piso'));
+
+  // Aunque la IA quiera anotarlos, quien solo cuenta su proyecto elige qué suma.
+  const sugiere = {
+    ...RESPUESTA,
+    tipo: 'materiales',
+    mensaje: 'Para el piso del baño, revisa esto.',
+    agregar: true,
+    materiales: [{ nombre: 'Cemento', busqueda: 'cemento', motivo: 'Para el mortero.', cantidad: null }],
+  };
+  const { ia, pedidos } = iaFija(sugiere);
+  const obras = await obrasCon(ia);
+  const { id } = await obras.crearSinDocumento();
+  const { lista, mensajes } = await obras.conversar(id, 'Necesito mejorar mi baño con cemento.');
+  assert.equal(pedidos.length, 1);
+  assert.equal(pedidos[0]!.directo, true);
+  assert.equal(pedidos[0]!.nombre, 'respuesta');
+  assert.equal(lista.length, 0);
+  assert.equal(mensajes.at(-1)!.recomendados.length, 1);
+});
+
+test('si la respuesta directa no sirve, sigue razonando', async () => {
+  const { ia, pedidos } = iaFija('no es json', 'tampoco', { ...RESPUESTA, herramienta: null, tipo: 'pregunta', mensaje: '¿De qué tamaño es el baño?' });
+  const obras = await obrasCon(ia);
+  const { id } = await obras.crearSinDocumento();
+  const { mensajes } = await obras.conversar(id, 'quiero arreglar el piso del baño');
+  assert.match(mensajes.at(-1)!.texto, /tamaño/);
+  assert.deepEqual(pedidos.map((p) => Boolean(p.directo)), [true, true, false]);
 });
 
 test('agrega una opción de las que mostró: por su lugar sin IA, o la que entendió la IA', async () => {

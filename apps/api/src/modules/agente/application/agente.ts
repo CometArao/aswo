@@ -39,7 +39,7 @@ import {
   type Herramientas,
 } from '../domain/herramientas.ts';
 import { fueraDePermiso, rechazo } from '../domain/guardia.ts';
-import { ordenCorta, revisarRespuesta } from '../domain/revisar-respuesta.ts';
+import { ordenCorta, pedidoSimple, revisarRespuesta, soloCuentaObra } from '../domain/revisar-respuesta.ts';
 import { ErrorIA, type ModeloIA, type Turno } from './modelo-ia.ts';
 import { pedirJson } from './pedir-json.ts';
 
@@ -64,6 +64,8 @@ const MAX_PASOS = 5;
 /** Pasado este tiempo responde con lo que ya averiguó. */
 const TOPE_PASOS_MS = 60_000;
 const MAX_RESULTADO = 12_000;
+/** Una respuesta directa toma pocos segundos: si no llega, se sigue por el camino largo. */
+const ESPERA_DIRECTA_MS = 20_000;
 const CONCURRENCIA_MAP = 8;
 const ESPERA_BLOQUE_MS = 45_000;
 /** Texto inicial que se revisa para los datos generales de la obra. */
@@ -530,6 +532,27 @@ export class Agente {
       ),
       pasos,
     });
+    const inicio = Date.now();
+    const medir = (modo: string) =>
+      console.info('Agente: respondió', { obra: sesion, modo, pasos: pasos.length, segundos: Math.round((Date.now() - inicio) / 100) / 10 });
+
+    // «Quiero arreglar el piso del baño» no necesita consultas ni razonar largo: se contesta de una vez.
+    const dicho = ultimo?.rol === 'persona' ? ultimo.texto : '';
+    if (!obra.paginas.length && !obra.compra && !obra.planos && pedidoSimple(dicho)) {
+      try {
+        const respuesta = await pedirJson(
+          this.#ia,
+          { sesion, nombre: 'respuesta', instrucciones: REGLAS_CONVERSACION, turnos: iniciales, formato: RespuestaIA, directo: true, esperaMs: ESPERA_DIRECTA_MS },
+          revisar,
+        );
+        medir('directo');
+        return { respuesta: soloCuentaObra(dicho) ? { ...respuesta, agregar: false } : respuesta, pasos };
+      } catch (e) {
+        if (!(e instanceof ErrorIA)) throw e;
+        console.warn('Agente: la respuesta directa no sirvió', { obra: sesion, motivo: e.message });
+      }
+    }
+
     const disponibles = Object.keys(herramientas) as NombreHerramienta[];
     if (!disponibles.length) return responder(iniciales);
 
@@ -546,7 +569,10 @@ export class Agente {
           { sesion, nombre: 'turno', instrucciones, turnos, formato: TurnoIA, directo },
           (t) => (t.herramienta ? revisarUso(t.herramienta, disponibles, usados) : revisar(t)),
         );
-        if (!herramienta) return { respuesta, pasos };
+        if (!herramienta) {
+          medir(directo ? 'orden' : 'consultas');
+          return { respuesta, pasos };
+        }
         usados.push(claveUso(herramienta));
         alAvanzar({ pasos: [...pasos], ahora: herramienta.nombre, consulta: herramienta.consulta?.trim() || null });
         const r = await herramientas[herramienta.nombre]!((herramienta.consulta ?? '').trim()).catch((e: unknown) => {
